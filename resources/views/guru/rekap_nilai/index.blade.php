@@ -12,6 +12,7 @@
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
         'hitung_kosong' => $hitungKosong !== 'abaikan' ? $hitungKosong : null,
+        'metode_hitung' => $metodeHitung !== 'rata' ? $metodeHitung : null,
         'sort_by' => $sortBy !== 'peringkat' ? $sortBy : null,
         'sort_dir' => ($sortBy !== 'peringkat' || $sortDir !== 'asc') ? $sortDir : null,
         'per_page' => $perPage !== 25 ? $perPage : null,
@@ -25,6 +26,7 @@
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
         'hitung_kosong' => $hitungKosong !== 'abaikan' ? $hitungKosong : null,
+        'metode_hitung' => $metodeHitung !== 'rata' ? $metodeHitung : null,
         'sort_by' => $sortBy !== 'peringkat' ? $sortBy : null,
         'sort_dir' => ($sortBy !== 'peringkat' || $sortDir !== 'asc') ? $sortDir : null,
     ], fn ($v) => $v !== null && $v !== '');
@@ -54,7 +56,7 @@
         return $sortDir === 'asc' ? 'fa-sort-up text-blue-600' : 'fa-sort-down text-blue-600';
     };
 
-    $hasActiveFilter = $selectedStatus !== 'semua' || $search !== '' || $hitungKosong !== 'abaikan' || $sortBy !== 'peringkat' || $sortDir !== 'asc';
+    $hasActiveFilter = $selectedStatus !== 'semua' || $search !== '' || $hitungKosong !== 'abaikan' || $metodeHitung !== 'rata' || $sortBy !== 'peringkat' || $sortDir !== 'asc';
 
     $rekapPerMapelById = $rekapPerMapel->keyBy('mapel_id');
     $rekapPerKelasById = $rekapPerKelas->keyBy('kelas_id');
@@ -63,7 +65,8 @@
         ->sortKeys(SORT_NATURAL);
 @endphp
 
-<div class="space-y-6 max-w-7xl mx-auto">
+<div class="space-y-6 max-w-7xl mx-auto"
+     x-data="{ exportModalOpen: false, pendingExportUrl: '', pendingExportLabel: '' }">
 
     <!-- Header & Action Buttons -->
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -90,6 +93,9 @@
                 @endif
                 @if($hitungKosong !== 'abaikan')
                     <input type="hidden" name="hitung_kosong" value="{{ $hitungKosong }}">
+                @endif
+                @if($metodeHitung !== 'rata')
+                    <input type="hidden" name="metode_hitung" value="{{ $metodeHitung }}">
                 @endif
                 @if($sortBy !== 'peringkat')
                     <input type="hidden" name="sort_by" value="{{ $sortBy }}">
@@ -120,20 +126,57 @@
                 </div>
             </form>
 
-            <a href="{{ route('guru.rekap-nilai.export-csv', $exportParams) }}"
-               class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0">
-                <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-                <span>Export CSV</span>
-            </a>
-            <a href="{{ route('guru.rekap-nilai.export-pdf', $exportParams) }}"
-               class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow-md transition-all whitespace-nowrap shrink-0">
-                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                </svg>
-                <span>Export PDF</span>
-            </a>
+            @php
+                $exportCsvUrl = route('guru.rekap-nilai.export-csv', $exportParams);
+                $exportPdfUrl = route('guru.rekap-nilai.export-pdf', $exportParams);
+                $isExportBlocked = !empty($exportReadiness['blocked']);
+                $isExportDraft = !empty($exportReadiness['is_draft']);
+            @endphp
+
+            @if($isExportBlocked)
+                <button type="button" disabled title="{{ $exportReadiness['block_reason'] }}"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-slate-100 text-slate-400 border border-slate-200 text-xs font-bold rounded-xl cursor-not-allowed whitespace-nowrap shrink-0">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Export CSV</span>
+                </button>
+                <button type="button" disabled title="{{ $exportReadiness['block_reason'] }}"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-slate-200 text-slate-400 text-xs font-bold rounded-xl cursor-not-allowed whitespace-nowrap shrink-0">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Export PDF</span>
+                </button>
+            @elseif($isExportDraft)
+                <button type="button"
+                        @click="pendingExportUrl = @js($exportCsvUrl); pendingExportLabel = 'CSV'; exportModalOpen = true;"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer">
+                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
+                <button type="button"
+                        @click="pendingExportUrl = @js($exportPdfUrl); pendingExportLabel = 'PDF'; exportModalOpen = true;"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow-md transition-all whitespace-nowrap shrink-0 cursor-pointer">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    <span>Export PDF</span>
+                </button>
+            @else
+                <a href="{{ $exportCsvUrl }}"
+                   class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0">
+                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Export CSV</span>
+                </a>
+                <a href="{{ $exportPdfUrl }}"
+                   class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow-md transition-all whitespace-nowrap shrink-0">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    <span>Export PDF</span>
+                </a>
+            @endif
         </div>
     </div>
 
@@ -325,7 +368,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
                 <!-- Cari Siswa -->
-                <div class="lg:col-span-5 relative">
+                <div class="lg:col-span-4 relative">
                     <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -346,13 +389,22 @@
                 </div>
 
                 <!-- Status Ketuntasan -->
-                <div class="lg:col-span-3">
+                <div class="lg:col-span-2">
                     <select id="status" name="status" onchange="this.form.submit()"
                             class="w-full py-2.5 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-700 font-semibold">
                         <option value="semua" {{ $selectedStatus === 'semua' ? 'selected' : '' }}>Semua Status</option>
                         <option value="tuntas" {{ $selectedStatus === 'tuntas' ? 'selected' : '' }}>Tuntas ({{ $summary['jumlah_tuntas'] }})</option>
                         <option value="belum_tuntas" {{ $selectedStatus === 'belum_tuntas' ? 'selected' : '' }}>Belum Tuntas ({{ $summary['jumlah_belum_tuntas'] }})</option>
                         <option value="belum_ada" {{ $selectedStatus === 'belum_ada' ? 'selected' : '' }}>Belum Ada Nilai ({{ $summary['jumlah_belum_ada'] }})</option>
+                    </select>
+                </div>
+
+                <!-- Metode Hitung -->
+                <div class="lg:col-span-2">
+                    <select id="metode_hitung" name="metode_hitung" onchange="this.form.submit()"
+                            class="w-full py-2.5 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-700 font-semibold">
+                        <option value="rata" {{ $metodeHitung === 'rata' ? 'selected' : '' }}>Hitung: Rata Setara</option>
+                        <option value="bobot" {{ $metodeHitung === 'bobot' ? 'selected' : '' }}>Hitung: Berbobot</option>
                     </select>
                 </div>
 
@@ -427,7 +479,10 @@
                         — Ketuntasan mengacu pada KKM masing-masing mata pelajaran yang Anda ampu.
                     @endif
                     @if($hitungKosong === 'nol')
-                        <span class="text-rose-600 font-semibold">Item belum dinilai dihitung 0.</span>
+                        <span class="text-rose-600 font-semibold">Item lewat tenggat yang kosong dihitung 0.</span>
+                    @endif
+                    @if(($summary['siswa_nonaktif_dikecualikan'] ?? 0) > 0)
+                        <span class="text-slate-400">({{ $summary['siswa_nonaktif_dikecualikan'] }} siswa non-aktif dikecualikan)</span>
                     @endif
                 </p>
             </div>
@@ -613,6 +668,11 @@
                                         <div class="text-slate-400">—</div>
                                     @endif
                                     <div class="text-[10px] text-slate-400 mt-0.5">{{ $row['tugas_dinilai'] }}/{{ $row['tugas_total'] }} dinilai</div>
+                                    @if(($row['tugas_menunggu'] ?? 0) > 0)
+                                        <div class="text-[10px] font-semibold text-amber-600 mt-0.5" title="Sudah dikumpulkan siswa, menunggu penilaian guru">
+                                            +{{ $row['tugas_menunggu'] }} blm dinilai
+                                        </div>
+                                    @endif
                                 </td>
 
                                 <!-- Kuis -->
@@ -769,5 +829,48 @@
             </div>
         @endif
     </div>
+
+    @if(!empty($exportReadiness['is_draft']))
+        <!-- Modal Konfirmasi Ekspor Draft (Nilai Belum Lengkap) -->
+        <div x-show="exportModalOpen" x-cloak
+             @keydown.escape.window="exportModalOpen = false"
+             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div @click.outside="exportModalOpen = false"
+                 class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-extrabold text-slate-900">Data Nilai Belum Lengkap</h3>
+                        <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                            Masih ditemukan beberapa siswa dengan komponen nilai yang belum lengkap pada lingkup ekspor ini:
+                        </p>
+                    </div>
+                </div>
+
+                <ul class="space-y-1.5 bg-amber-50/70 border border-amber-200/70 rounded-xl p-3.5 text-xs text-amber-900 list-disc pl-5">
+                    @foreach($exportReadiness['warnings'] as $warning)
+                        <li>{{ $warning }}</li>
+                    @endforeach
+                </ul>
+
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    Jika tetap melanjutkan, file <strong class="text-slate-700" x-text="pendingExportLabel"></strong> akan diberi penanda <strong class="text-amber-700">DRAFT (Belum Lengkap)</strong>. Anda juga dapat mengaktifkan filter <strong>Kosong: Hitung 0</strong> untuk menolkan item yang telah lewat tenggat.
+                </p>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" @click="exportModalOpen = false"
+                            class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer">
+                        Batal
+                    </button>
+                    <a :href="pendingExportUrl" @click="exportModalOpen = false"
+                       class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors">
+                        Tetap Ekspor (Draft)
+                    </a>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
 @endsection

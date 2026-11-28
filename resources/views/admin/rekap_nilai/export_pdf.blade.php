@@ -56,14 +56,24 @@
         <h1>SISTEM E-LEARNING SEKOLAH — LEARNPOINT</h1>
         <h2>
             {{ $mode === 'leger' ? 'LEGER PEREKAPAN NILAI KESELURUHAN PER KELAS' : 'LAPORAN PEREKAPAN NILAI KESELURUHAN SISWA' }}
+            @if(!empty($exportReadiness['is_draft']))
+                <span style="color: #b45309;">[DRAFT]</span>
+            @endif
         </h2>
         <p>Periode Akademik: {{ $selectedPeriod?->label ?? '-' }} | Dicetak: {{ now()->format('d/m/Y H:i') }} WIB</p>
     </div>
 
+    @if(!empty($exportReadiness['is_draft']))
+        <div style="border: 1px solid #f59e0b; background-color: #fffbeb; color: #92400e; padding: 6px 8px; margin-bottom: 10px; font-size: 9px;">
+            <strong>DRAFT — DATA NILAI BELUM LENGKAP:</strong>
+            {{ implode(' • ', $exportReadiness['warnings'] ?? []) }}
+        </div>
+    @endif
+
     <table class="meta">
         <tr>
             <td style="width: 15%;" class="font-bold">Kelas</td>
-            <td style="width: 35%;">: {{ $selectedKelas ? $selectedKelas->nama_kelas : 'Semua Kelas' }}</td>
+            <td style="width: 35%;">: {{ $selectedKelas ? $selectedKelas->nama_kelas : ($selectedTingkatan ? 'Semua Kelas Tingkat ' . $selectedTingkatan : 'Semua Kelas') }}</td>
             <td style="width: 18%;" class="font-bold">Total Siswa</td>
             <td style="width: 32%;">: {{ $rows->count() }} siswa (Tuntas: {{ $summary['jumlah_tuntas'] }}, Belum: {{ $summary['jumlah_belum_tuntas'] }})</td>
         </tr>
@@ -166,6 +176,8 @@
                         <td class="text-center">
                             @if($row['status_ketuntasan'] === 'tuntas')
                                 <span class="hijau">Tuntas</span>
+                            @elseif($row['status_ketuntasan'] === 'tuntas_parsial')
+                                <span style="color: #b45309; font-weight: bold;">Tuntas Sementara</span>
                             @elseif($row['status_ketuntasan'] === 'belum_tuntas')
                                 <span class="merah">Belum Tuntas</span>
                             @else
@@ -184,8 +196,8 @@
 
     <div class="footer-note">
         <strong>Keterangan:</strong>
-        Nilai Akhir dihitung dari rata-rata komponen penilaian (Tugas, Kuis, Ujian).
-        Item Belum Dinilai: {{ ($hitungKosong ?? 'abaikan') === 'nol' ? 'Dihitung 0' : 'Diabaikan' }}.
+        Metode Hitung: {{ ($metodeHitung ?? 'rata') === 'bobot' ? 'Berbobot (Tugas 30%, Kuis 20%, Ujian 50%)' : 'Rata-rata Setara (Tugas, Kuis, Ujian)' }}.
+        Item Belum Dinilai: {{ ($hitungKosong ?? 'abaikan') === 'nol' ? 'Item lewat tenggat dihitung 0' : 'Diabaikan' }}.
         Status ketuntasan per mata pelajaran mengacu pada nilai KKM masing-masing mata pelajaran.
         N/A menandakan mapel khusus agama yang tidak diikuti siswa.
     </div>
