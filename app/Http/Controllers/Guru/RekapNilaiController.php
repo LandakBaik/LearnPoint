@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Guru;
 use App\Models\Siswa;
 use App\Services\RekapNilaiService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
@@ -21,6 +22,7 @@ class RekapNilaiController extends Controller
         'search',
         'mode',
         'hitung_kosong',
+        'metode_hitung',
         'sort_by',
         'sort_dir',
     ];
@@ -93,7 +95,8 @@ class RekapNilaiController extends Controller
         );
 
         $hitungKosong = (string) $request->input('hitung_kosong', 'abaikan');
-        $data = $this->rekapNilaiService->buildGuruSiswaDetail($guru->id, $siswa, $periodId, $hitungKosong, 'rata');
+        $metodeHitung = (string) $request->input('metode_hitung', 'rata');
+        $data = $this->rekapNilaiService->buildGuruSiswaDetail($guru->id, $siswa, $periodId, $hitungKosong, $metodeHitung);
 
         $returnFilters = array_filter(
             $request->only(array_merge(self::FILTER_KEYS, ['per_page', 'page'])),
@@ -121,13 +124,20 @@ class RekapNilaiController extends Controller
         $data = $this->rekapNilaiService->buildGuruRekap($guru->id, $request->only(self::FILTER_KEYS));
         $data['guru'] = $guru;
 
+        if (!empty($data['exportReadiness']['blocked'])) {
+            return redirect()
+                ->route('guru.rekap-nilai.index', $request->only(self::FILTER_KEYS))
+                ->with('error', $data['exportReadiness']['block_reason']);
+        }
+
         $periodSlug = Str::slug(
             ($data['selectedPeriod']?->tahun_ajaran ?? 'periode') . '-' . ($data['selectedPeriod']?->semester ?? '')
         );
         $mapelSlug = $data['selectedMapel'] ? Str::slug($data['selectedMapel']->nama_mapel) : 'mapel';
         $kelasSlug = $data['selectedKelas'] ? Str::slug($data['selectedKelas']->nama_kelas) : 'kelas';
+        $draftPrefix = !empty($data['exportReadiness']['is_draft']) ? 'DRAFT-' : '';
 
-        $filename = "Rekap-Nilai-{$mapelSlug}-{$kelasSlug}-{$periodSlug}.pdf";
+        $filename = "{$draftPrefix}Rekap-Nilai-{$mapelSlug}-{$kelasSlug}-{$periodSlug}.pdf";
         $orientation = 'landscape';
 
         if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
@@ -143,17 +153,24 @@ class RekapNilaiController extends Controller
     /**
      * Export Perekapan Nilai Guru ke CSV (UTF-8 BOM untuk Microsoft Excel).
      */
-    public function exportCsv(Request $request): StreamedResponse
+    public function exportCsv(Request $request): StreamedResponse|RedirectResponse
     {
         $guru = $this->resolveGuru($request);
         $data = $this->rekapNilaiService->buildGuruRekap($guru->id, $request->only(self::FILTER_KEYS));
+
+        if (!empty($data['exportReadiness']['blocked'])) {
+            return redirect()
+                ->route('guru.rekap-nilai.index', $request->only(self::FILTER_KEYS))
+                ->with('error', $data['exportReadiness']['block_reason']);
+        }
 
         $periodSlug = Str::slug(
             ($data['selectedPeriod']?->tahun_ajaran ?? 'periode') . '-' . ($data['selectedPeriod']?->semester ?? '')
         );
         $mapelSlug = $data['selectedMapel'] ? Str::slug($data['selectedMapel']->nama_mapel) : 'mapel';
         $kelasSlug = $data['selectedKelas'] ? Str::slug($data['selectedKelas']->nama_kelas) : 'kelas';
-        $filename = "Rekap-Nilai-{$mapelSlug}-{$kelasSlug}-{$periodSlug}.csv";
+        $draftPrefix = !empty($data['exportReadiness']['is_draft']) ? 'DRAFT-' : '';
+        $filename = "{$draftPrefix}Rekap-Nilai-{$mapelSlug}-{$kelasSlug}-{$periodSlug}.csv";
 
         $headers = [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -164,6 +181,12 @@ class RekapNilaiController extends Controller
             $handle = fopen('php://output', 'w');
             // UTF-8 BOM agar Excel membaca karakter dengan benar
             fwrite($handle, "\xEF\xBB\xBF");
+
+            if (!empty($data['exportReadiness']['is_draft'])) {
+                fputcsv($handle, ['STATUS DOKUMEN: DRAFT - DATA NILAI BELUM LENGKAP']);
+                fputcsv($handle, ['Catatan: ' . implode(' | ', $data['exportReadiness']['warnings'] ?? [])]);
+                fputcsv($handle, []);
+            }
 
             $safe = static function ($value): string {
                 $str = (string) $value;
@@ -209,6 +232,7 @@ class RekapNilaiController extends Controller
                     $csvRow[] = "{$row['mapel_tuntas']}/{$row['mapel_wajib']}";
                     $csvRow[] = match ($row['status_ketuntasan']) {
                         'tuntas' => 'Tuntas',
+                        'tuntas_parsial' => 'Tuntas Sementara',
                         'belum_tuntas' => 'Belum Tuntas',
                         default => 'Belum Ada Nilai',
                     };
@@ -252,6 +276,7 @@ class RekapNilaiController extends Controller
                         !empty($row['mapel_belum_tuntas_list']) ? $safe(implode(', ', $row['mapel_belum_tuntas_list'])) : '-',
                         match ($row['status_ketuntasan']) {
                             'tuntas' => 'Tuntas',
+                            'tuntas_parsial' => 'Tuntas Sementara',
                             'belum_tuntas' => 'Belum Tuntas',
                             default => 'Belum Ada Nilai',
                         },
@@ -280,8 +305,20 @@ class RekapNilaiController extends Controller
         );
 
         $hitungKosong = (string) $request->input('hitung_kosong', 'abaikan');
-        $data = $this->rekapNilaiService->buildGuruSiswaDetail($guru->id, $siswa, $periodId, $hitungKosong, 'rata');
+        $metodeHitung = (string) $request->input('metode_hitung', 'rata');
+        $data = $this->rekapNilaiService->buildGuruSiswaDetail($guru->id, $siswa, $periodId, $hitungKosong, $metodeHitung);
         $data['guru'] = $guru;
+
+        if (!empty($data['transkripReadiness']['blocked'])) {
+            return redirect()
+                ->route('guru.rekap-nilai.siswa', array_filter([
+                    'siswa' => $siswa->id,
+                    'academic_period_id' => $periodId,
+                    'hitung_kosong' => $hitungKosong,
+                    'metode_hitung' => $metodeHitung,
+                ], fn ($v) => $v !== null && $v !== ''))
+                ->with('error', $data['transkripReadiness']['block_reason']);
+        }
 
         $namaSlug = Str::slug($siswa->nama_siswa ?? ('siswa-' . $siswa->id));
         $periodSlug = Str::slug(

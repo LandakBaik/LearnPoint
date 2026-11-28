@@ -56,9 +56,19 @@
         <h1>SISTEM E-LEARNING SEKOLAH — LEARNPOINT</h1>
         <h2>
             {{ $mode === 'leger' ? 'LEGER PEREKAPAN NILAI MAPEL DIAMPU PER KELAS' : 'LAPORAN PEREKAPAN NILAI SISWA (GURU PENGAMPU)' }}
+            @if(!empty($exportReadiness['is_draft']))
+                <span style="color: #b45309;">[DRAFT]</span>
+            @endif
         </h2>
         <p>Periode Akademik: {{ $selectedPeriod?->label ?? '-' }} | Dicetak: {{ now()->format('d/m/Y H:i') }} WIB</p>
     </div>
+
+    @if(!empty($exportReadiness['is_draft']))
+        <div style="border: 1px solid #f59e0b; background-color: #fffbeb; color: #92400e; padding: 6px 8px; margin-bottom: 10px; font-size: 9px;">
+            <strong>DRAFT — DATA NILAI BELUM LENGKAP:</strong>
+            {{ implode(' • ', $exportReadiness['warnings'] ?? []) }}
+        </div>
+    @endif
 
     <table class="meta">
         <tr>
@@ -189,8 +199,8 @@
     <div class="footer-note">
         <strong>Keterangan:</strong>
         Rekap ini hanya mencakup mata pelajaran dan kelas yang diampu oleh guru bersangkutan.
-        Nilai Akhir dihitung dari rata-rata komponen penilaian (Tugas, Kuis, Ujian).
-        Item Belum Dinilai: {{ ($hitungKosong ?? 'abaikan') === 'nol' ? 'Dihitung 0' : 'Diabaikan' }}.
+        Metode Hitung: {{ ($metodeHitung ?? 'rata') === 'bobot' ? 'Berbobot (Tugas 30%, Kuis 20%, Ujian 50%)' : 'Rata-rata Setara (Tugas, Kuis, Ujian)' }}.
+        Item Belum Dinilai: {{ ($hitungKosong ?? 'abaikan') === 'nol' ? 'Item lewat tenggat dihitung 0' : 'Diabaikan' }}.
         Status ketuntasan per mata pelajaran mengacu pada nilai KKM masing-masing mata pelajaran.
     </div>
 </body>

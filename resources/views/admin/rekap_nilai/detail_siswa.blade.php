@@ -25,7 +25,7 @@
         <div class="flex flex-wrap items-center gap-2">
             <form method="GET" action="{{ route('admin.rekap-nilai.siswa', $siswa->id) }}" class="flex flex-wrap items-center gap-2">
                 @foreach(($returnFilters ?? []) as $rk => $rv)
-                    @if(!in_array($rk, ['academic_period_id', 'hitung_kosong'], true))
+                    @if(!in_array($rk, ['academic_period_id', 'hitung_kosong', 'metode_hitung'], true))
                         <input type="hidden" name="{{ $rk }}" value="{{ $rv }}">
                     @endif
                 @endforeach
@@ -37,6 +37,11 @@
                         </option>
                     @endforeach
                 </select>
+                <select name="metode_hitung" onchange="this.form.submit()"
+                        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs focus:border-blue-500 focus:outline-none">
+                    <option value="rata" {{ ($metodeHitung ?? 'rata') === 'rata' ? 'selected' : '' }}>Hitung: Rata Setara</option>
+                    <option value="bobot" {{ ($metodeHitung ?? 'rata') === 'bobot' ? 'selected' : '' }}>Hitung: Berbobot</option>
+                </select>
                 <select name="hitung_kosong" onchange="this.form.submit()"
                         class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs focus:border-blue-500 focus:outline-none">
                     <option value="abaikan" {{ ($hitungKosong ?? 'abaikan') === 'abaikan' ? 'selected' : '' }}>Kosong: Abaikan</option>
@@ -44,15 +49,42 @@
                 </select>
             </form>
 
-            <a href="{{ route('admin.rekap-nilai.siswa.pdf', ['siswa' => $siswa->id, 'academic_period_id' => $selectedPeriodId, 'hitung_kosong' => $hitungKosong ?? 'abaikan']) }}"
-               class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all hover:-translate-y-0.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                </svg>
-                <span>Export PDF Transkrip</span>
-            </a>
+            @if(!empty($transkripReadiness['blocked']))
+                <button type="button" disabled title="{{ $transkripReadiness['block_reason'] }}"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-200 text-slate-500 text-xs font-bold cursor-not-allowed">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Export PDF Transkrip</span>
+                </button>
+            @else
+                <a href="{{ route('admin.rekap-nilai.siswa.pdf', ['siswa' => $siswa->id, 'academic_period_id' => $selectedPeriodId, 'hitung_kosong' => $hitungKosong ?? 'abaikan', 'metode_hitung' => $metodeHitung ?? 'rata']) }}"
+                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 transition-all hover:-translate-y-0.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    <span>Export PDF Transkrip</span>
+                </a>
+            @endif
         </div>
     </div>
+
+    @if(!empty($transkripReadiness['blocked']))
+        <div class="rounded-2xl bg-amber-50 border border-amber-200/80 px-4 py-3.5 text-xs text-amber-900 space-y-1.5">
+            <div class="flex items-center gap-2 font-bold text-amber-800">
+                <i class="fa-solid fa-lock text-amber-600"></i>
+                <span>Export PDF Transkrip Dikunci Sementara (Nilai Siswa Belum Lengkap)</span>
+            </div>
+            <ul class="list-disc pl-5 space-y-0.5 text-amber-800/90">
+                @foreach($transkripReadiness['reasons'] as $reason)
+                    <li>{{ $reason }}</li>
+                @endforeach
+            </ul>
+            @if(($transkripReadiness['tugas_menunggu'] ?? 0) === 0 && ($hitungKosong ?? 'abaikan') === 'abaikan')
+                <p class="text-[11px] text-amber-700 pt-0.5">
+                    Tips: Jika item yang kosong memang sudah melewati tenggat dan tidak dikerjakan siswa, Anda dapat mengubah opsi menjadi <strong>Kosong: Hitung 0</strong> untuk memfinalisasi nilai.
+                </p>
+            @endif
+        </div>
+    @endif
 
     <!-- Student Identity Card (Konsisten dengan Gaya Admin) -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 sm:p-6">
