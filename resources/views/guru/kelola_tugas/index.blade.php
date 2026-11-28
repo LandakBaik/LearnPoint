@@ -112,7 +112,7 @@
     </div>
 
     {{-- RINGKASAN --}}
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <section class="grid grid-cols-2 gap-4 lg:grid-cols-4">
 
         {{-- TOTAL TUGAS --}}
         <button type="button"
@@ -136,6 +136,7 @@
                     </svg>
                 </div>
             </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Seluruh penugasan</p>
         </button>
 
         {{-- TUGAS AKTIF --}}
@@ -160,6 +161,7 @@
                     </svg>
                 </div>
             </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Belum melewati deadline</p>
         </button>
 
         {{-- PERLU DINILAI --}}
@@ -184,6 +186,7 @@
                     </svg>
                 </div>
             </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Menunggu penilaian</p>
         </button>
 
         {{-- DEADLINE TERDEKAT --}}
@@ -213,6 +216,7 @@
                     </svg>
                 </div>
             </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Berakhir dalam 24 jam</p>
         </button>
     </div>
 

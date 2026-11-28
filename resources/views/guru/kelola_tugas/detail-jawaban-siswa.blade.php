@@ -38,7 +38,7 @@ $belumDijawab = $totalSoal - $jumlahTerjawab;
 $daftarPilihan = ['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D', 'e' => 'E'];
 @endphp
 
-<div class="space-y-5 text-slate-800">
+<div class="space-y-6 max-w-7xl mx-auto text-slate-800">
 
     {{-- HEADER --}}
     <div>
