@@ -196,6 +196,62 @@
 
 <body>
 
+    {{-- DATA CADANGAN AGAR VARIABEL TIDAK UNDEFINED --}}
+    @php
+        $daftarSiswa = collect($daftarSiswa ?? []);
+
+        // Mengambil nilai siswa yang sudah tersedia.
+        $nilaiSiswa = $daftarSiswa
+            ->map(function ($siswa) {
+                $nilai = data_get($siswa, 'nilai');
+
+                return is_numeric($nilai) ? (float) $nilai : null;
+            })
+            ->filter(fn ($nilai) => $nilai !== null)
+            ->values();
+
+        // Total seluruh siswa dalam daftar.
+        $totalSiswa = $totalSiswa ?? $daftarSiswa->count();
+
+        // Jumlah siswa yang sudah mengumpulkan.
+        $sudahKumpul = $sudahKumpul ?? $daftarSiswa
+            ->filter(fn ($siswa) => !empty(data_get($siswa, 'pengumpulan_id')))
+            ->count();
+
+        // Jumlah siswa yang belum mengumpulkan.
+        $belumKumpul = $belumKumpul ?? max(0, $totalSiswa - $sudahKumpul);
+
+        // Jumlah siswa yang sudah memperoleh nilai.
+        $sudahDinilai = $sudahDinilai ?? $nilaiSiswa->count();
+
+        // Jumlah pengumpulan yang belum mendapatkan nilai.
+        $perluDiperiksa = $perluDiperiksa ?? $daftarSiswa
+            ->filter(function ($siswa) {
+                return !empty(data_get($siswa, 'pengumpulan_id'))
+                    && data_get($siswa, 'nilai') === null;
+            })
+            ->count();
+
+        // Statistik nilai.
+        $rataRata = $rataRata ?? (
+            $nilaiSiswa->isNotEmpty()
+                ? $nilaiSiswa->avg()
+                : null
+        );
+
+        $nilaiTertinggi = $nilaiTertinggi ?? (
+            $nilaiSiswa->isNotEmpty()
+                ? $nilaiSiswa->max()
+                : null
+        );
+
+        $nilaiTerendah = $nilaiTerendah ?? (
+            $nilaiSiswa->isNotEmpty()
+                ? $nilaiSiswa->min()
+                : null
+        );
+    @endphp
+
     {{-- HEADER --}}
     <div class="header">
         <h2>SISTEM E-LEARNING SEKOLAH — LEARNPOINT</h2>
@@ -312,10 +368,10 @@
 
             {{-- Khusus Tugas Upload --}}
             @if ($tugas->tipe !== 'pilihan_ganda')
-            <td>
-                <div class="summary-label">Perlu Diperiksa</div>
-                <div class="summary-value">{{ $perluDiperiksa }}</div>
-            </td>
+                <td>
+                    <div class="summary-label">Perlu Diperiksa</div>
+                    <div class="summary-value">{{ $perluDiperiksa }}</div>
+                </td>
             @endif
 
             <td>
@@ -401,60 +457,60 @@
 
         <tbody>
             @forelse ($daftarSiswa as $index => $siswa)
-            <tr>
-                <td class="text-center">{{ $index + 1 }}</td>
+                <tr>
+                    <td class="text-center">{{ $index + 1 }}</td>
 
-                <td class="text-center">
-                    {{ $siswa['nis'] ?? '-' }}
-                </td>
+                    <td class="text-center">
+                        {{ $siswa['nis'] ?? '-' }}
+                    </td>
 
-                <td class="text-left">
-                    {{ $siswa['nama'] ?? '-' }}
-                </td>
+                    <td class="text-left">
+                        {{ $siswa['nama'] ?? '-' }}
+                    </td>
 
-                <td class="text-center">
-                    {{ $siswa['waktu_raw'] ?? '-' }}
-                </td>
+                    <td class="text-center">
+                        {{ $siswa['waktu_raw'] ?? '-' }}
+                    </td>
 
-                {{-- STATUS KETEPATAN --}}
-                <td class="status">
-                    @if (empty($siswa['pengumpulan_id']))
-                    -
-                    @elseif (!empty($siswa['terlambat']))
-                    Terlambat
-                    @else
-                    Tepat Waktu
-                    @endif
-                </td>
+                    {{-- STATUS KETEPATAN --}}
+                    <td class="status">
+                        @if (empty($siswa['pengumpulan_id']))
+                            -
+                        @elseif (!empty($siswa['terlambat']))
+                            Terlambat
+                        @else
+                            Tepat Waktu
+                        @endif
+                    </td>
 
-                {{-- NILAI --}}
-                <td class="text-center">
-                    {{ $siswa['nilai'] !== null
+                    {{-- NILAI --}}
+                    <td class="text-center">
+                        {{ ($siswa['nilai'] ?? null) !== null
                             ? number_format($siswa['nilai'], 2, ',', '.')
                             : '-' }}
-                </td>
+                    </td>
 
-                {{-- STATUS --}}
-                <td class="status">
-                    @if ($tugas->tipe === 'pilihan_ganda')
-                    @if (empty($siswa['pengumpulan_id']))
-                    Belum Mengerjakan
-                    @elseif ($siswa['nilai'] !== null)
-                    Dinilai Otomatis
-                    @else
-                    Belum Tersedia
-                    @endif
-                    @else
-                    {{ $siswa['status_penilaian'] ?? '-' }}
-                    @endif
-                </td>
-            </tr>
+                    {{-- STATUS --}}
+                    <td class="status">
+                        @if ($tugas->tipe === 'pilihan_ganda')
+                            @if (empty($siswa['pengumpulan_id']))
+                                Belum Mengerjakan
+                            @elseif (($siswa['nilai'] ?? null) !== null)
+                                Dinilai Otomatis
+                            @else
+                                Belum Tersedia
+                            @endif
+                        @else
+                            {{ $siswa['status_penilaian'] ?? '-' }}
+                        @endif
+                    </td>
+                </tr>
             @empty
-            <tr>
-                <td colspan="7" class="empty">
-                    Belum terdapat data siswa pada kelas ini.
-                </td>
-            </tr>
+                <tr>
+                    <td colspan="7" class="empty">
+                        Belum terdapat data siswa pada kelas ini.
+                    </td>
+                </tr>
             @endforelse
         </tbody>
     </table>
@@ -477,11 +533,11 @@
 
         <p>
             @if ($tugas->tipe === 'pilihan_ganda')
-            Keterangan: Nilai pilihan ganda dihitung secara otomatis oleh sistem
-            berdasarkan jawaban siswa dan kunci jawaban yang telah ditentukan.
+                Keterangan: Nilai pilihan ganda dihitung secara otomatis oleh sistem
+                berdasarkan jawaban siswa dan kunci jawaban yang telah ditentukan.
             @else
-            Keterangan: Status "Perlu Diperiksa" menandakan siswa telah mengumpulkan
-            tugas namun belum memperoleh nilai dari guru.
+                Keterangan: Status "Perlu Diperiksa" menandakan siswa telah mengumpulkan
+                tugas namun belum memperoleh nilai dari guru.
             @endif
         </p>
     </div>

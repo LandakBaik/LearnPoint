@@ -883,8 +883,9 @@ class TugasController extends Controller
             ->with('success', 'Nilai siswa berhasil disimpan!');
     }
 
-    // 13. Export rekap pengumpulan tugas ke CSV
-    public function exportCsv(Request $request, string $id)
+
+    // 13. Mengambil data pengumpulan siswa untuk kebutuhan export
+    private function dataExportPengumpulan(Request $request, string $id)
     {
         $user = $request->user();
         $guru_id = $user?->guru?->id;
@@ -894,6 +895,7 @@ class TugasController extends Controller
         $tugas = Tugas::with([
             'pengampuKelas.guruMapel.mapel',
             'pengampuKelas.kelas',
+            'soals'
         ])->findOrFail($id);
 
         abort_unless(
@@ -902,114 +904,15 @@ class TugasController extends Controller
             'Akses ditolak.'
         );
 
-        $daftarSiswa = $this->dataExportPengumpulan($tugas);
-
-        $namaFile = 'Rekap_Tugas_' . $tugas->id . '_' . now()->format('Ymd_His') . '.csv';
-
-        return response()->streamDownload(function () use ($tugas, $daftarSiswa) {
-            $output = fopen('php://output', 'w');
-
-            fwrite($output, "\xEF\xBB\xBF");
-
-            // Header CSV
-            fputcsv($output, [
-                'Nama Tugas',
-                'Mata Pelajaran',
-                'Kelas',
-                'Nama Siswa',
-                'NIS',
-                'Status Pengumpulan',
-                'Waktu Pengumpulan',
-                'Status Ketepatan',
-                'Nilai',
-                'Status Penilaian',
-            ], ';');
-
-            foreach ($daftarSiswa as $siswa) {
-                $sudahKumpul = !empty($siswa['pengumpulan_id']);
-
-                fputcsv($output, [
-                    $tugas->judul ?? '-',
-                    $tugas->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-',
-                    $tugas->pengampuKelas?->kelas?->nama_kelas ?? '-',
-                    $siswa['nama'] ?? '-',
-                    $siswa['nis'] ?? '-',
-                    $sudahKumpul ? 'Sudah Kumpul' : 'Belum Kumpul',
-                    $siswa['waktu_raw'] ?? '-',
-                    $sudahKumpul
-                        ? ($siswa['terlambat'] ? 'Terlambat' : 'Tepat Waktu')
-                        : '-',
-                    $siswa['nilai'] !== null ? $siswa['nilai'] : '-',
-                    $siswa['status_penilaian'] ?? '-',
-                ], ';');
-            }
-
-            fclose($output);
-        }, $namaFile, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-        ]);
-    }
-    // 14. Export rekap pengumpulan tugas ke PDF
-    public function exportPdf(Request $request, string $id)
-    {
-        $user = $request->user();
-        $guru_id = $user?->guru?->id;
-
-        abort_unless($user?->role === 'guru' && $guru_id, 403);
-
-        $tugas = Tugas::with([
-            'pengampuKelas.guruMapel.mapel',
-            'pengampuKelas.kelas',
-        ])->findOrFail($id);
-
-        abort_unless(
-            $tugas->pengampuKelas?->guruMapel?->guru_id == $guru_id,
-            403,
-            'Akses ditolak.'
-        );
-
-        $daftarSiswa = $this->dataExportPengumpulan($tugas);
-
-        $totalSiswa = $daftarSiswa->count();
-        $sudahKumpul = $daftarSiswa
-            ->filter(fn($siswa) => !empty($siswa['pengumpulan_id']))
-            ->count();
-        $belumKumpul = $totalSiswa - $sudahKumpul;
-        $sudahDinilai = $daftarSiswa
-            ->filter(fn($siswa) => $siswa['nilai'] !== null)
-            ->count();
-        $perluDiperiksa = $sudahKumpul - $sudahDinilai;
-        $nilaiSiswa = $daftarSiswa->where('nilai', '!=', null)->pluck('nilai');
-        $rataRata = $nilaiSiswa->count() ? round($nilaiSiswa->avg(), 2) : null;
-        $nilaiTertinggi = $nilaiSiswa->count() ? $nilaiSiswa->max() : null;
-        $nilaiTerendah = $nilaiSiswa->count() ? $nilaiSiswa->min() : null;
-
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('guru.kelola_tugas.export-pdf', compact(
-            'tugas',
-            'daftarSiswa',
-            'totalSiswa',
-            'sudahKumpul',
-            'belumKumpul',
-            'sudahDinilai',
-            'perluDiperiksa',
-            'rataRata',
-            'nilaiTertinggi',
-            'nilaiTerendah'
-        ))->setPaper('a4', 'landscape');
-
-        return $pdf->download('rekap_pengumpulan_' . $tugas->id . '.pdf');
-    }
-
-    // Data rekap pengumpulan untuk CSV dan PDF.
-    private function dataExportPengumpulan(Tugas $tugas)
-    {
         $kelas = $tugas->pengampuKelas?->kelas;
+
         abort_unless($kelas, 404, 'Kelas tugas tidak ditemukan.');
 
         $periodId = $tugas->pengampuKelas?->academic_period_id
             ?? \App\Models\AcademicPeriod::currentId();
 
-        $targetAgama = $tugas->pengampuKelas?->guruMapel?->mapel?->target_agama;
+        $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
+        $targetAgama = $mapel?->target_agama;
 
         $siswas = $kelas->siswas()
             ->wherePivot('academic_period_id', $periodId)
@@ -1020,9 +923,12 @@ class TugasController extends Controller
             ->orderBy('siswas.nama_siswa')
             ->get();
 
-        $pengumpulans = Nilai::where('tugas_id', $tugas->id)
+        $pengumpulans = Nilai::with('siswa')
+            ->where('tugas_id', $tugas->id)
             ->orderByDesc('id')
-            ->get()
+            ->get();
+
+        $pengumpulanBySiswa = $pengumpulans
             ->unique('siswa_id')
             ->keyBy('siswa_id');
 
@@ -1030,8 +936,11 @@ class TugasController extends Controller
             ? Carbon::parse($tugas->deadline)
             : null;
 
-        return $siswas->map(function ($siswa) use ($pengumpulans, $deadline) {
-            $pengumpulan = $pengumpulans->get($siswa->id);
+        $daftarSiswa = $siswas->map(function ($siswa) use (
+            $pengumpulanBySiswa,
+            $deadline
+        ) {
+            $pengumpulan = $pengumpulanBySiswa->get($siswa->id);
 
             $waktuKumpul = $pengumpulan?->created_at
                 ? Carbon::parse($pengumpulan->created_at)
@@ -1041,19 +950,119 @@ class TugasController extends Controller
                 ? $waktuKumpul->greaterThan($deadline)
                 : false;
 
+            if (!$pengumpulan) {
+                $status = 'Belum Mengerjakan';
+            } elseif ($pengumpulan->nilai !== null) {
+                $status = 'Sudah Dinilai';
+            } else {
+                $status = 'Perlu Diperiksa';
+            }
+
             return [
-                'nama' => $siswa->nama_siswa,
                 'nis' => $siswa->nis ?? '-',
-                'pengumpulan_id' => $pengumpulan?->id,
-                'waktu_raw' => $waktuKumpul
+                'nama' => $siswa->nama_siswa,
+                'waktu' => $waktuKumpul
                     ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i')
-                    : null,
+                    : '-',
                 'terlambat' => (bool) $terlambat,
+                'status' => $status,
                 'nilai' => $pengumpulan?->nilai,
-                'status_penilaian' => !$pengumpulan
-                    ? 'Belum Kumpul'
-                    : ($pengumpulan->nilai !== null ? 'Sudah Dinilai' : 'Perlu Diperiksa'),
             ];
         })->values();
+
+        return compact(
+            'tugas',
+            'kelas',
+            'mapel',
+            'daftarSiswa'
+        );
+    }
+
+    // Export rekap pengumpulan tugas ke PDF
+    public function exportPdf(Request $request, string $id)
+    {
+        $data = $this->dataExportPengumpulan($request, $id);
+
+        $filename = 'Rekap-Pengumpulan-' .
+            \Illuminate\Support\Str::slug($data['tugas']->judul) .
+            '.pdf';
+
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView(
+                'guru.kelola_tugas.export-pdf',
+                $data
+            )->setPaper('a4', 'landscape');
+
+            return $pdf->download($filename);
+        }
+
+        return view(
+            'guru.kelola_tugas.export-pdf',
+            array_merge($data, ['autoPrint' => true])
+        );
+    }
+
+    //14. Export rekap pengumpulan tugas ke CSV
+    public function exportCsv(Request $request, string $id)
+    {
+        $data = $this->dataExportPengumpulan($request, $id);
+
+        $filename = 'Rekap-Pengumpulan-' .
+            \Illuminate\Support\Str::slug($data['tugas']->judul) .
+            '.csv';
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ];
+
+        return response()->stream(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+
+            // BOM agar karakter terbaca dengan benar di Microsoft Excel.
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            $safe = static function ($value): string {
+                $str = (string) ($value ?? '');
+
+                if (
+                    $str !== '' &&
+                    in_array($str[0], ['=', '+', '-', '@'], true) &&
+                    !is_numeric($str)
+                ) {
+                    return "'" . $str;
+                }
+
+                return $str;
+            };
+
+            fputcsv($handle, [
+                'No',
+                'NIS',
+                'Nama Siswa',
+                'Waktu Pengumpulan',
+                'Keterangan',
+                'Status',
+                'Nilai',
+            ]);
+
+            foreach ($data['daftarSiswa'] as $index => $siswa) {
+                fputcsv($handle, [
+                    $index + 1,
+                    $safe($siswa['nis']),
+                    $safe($siswa['nama']),
+                    $siswa['waktu'],
+                    $siswa['terlambat'] ? 'Terlambat' : (
+                        $siswa['waktu'] === '-' ? '-' : 'Tepat Waktu'
+                    ),
+                    $siswa['status'],
+                    $siswa['nilai'] !== null
+                        ? number_format((float) $siswa['nilai'], 2, '.', '')
+                        : '-',
+                ]);
+            }
+
+            fclose($handle);
+        }, 200, $headers);
     }
 }
