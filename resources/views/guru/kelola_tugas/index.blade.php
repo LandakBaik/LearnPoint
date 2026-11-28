@@ -21,11 +21,12 @@
             const sekarang = Math.floor(Date.now() / 1000);
 
             return cards.filter(card => {
-                const judul = card.dataset.judul || '';
-                const kelas = card.dataset.kelas || '';
+                const judul = (card.dataset.judul || '').toLowerCase();
+                const kelas = (card.dataset.kelas || '').split(',');
                 const mapel = card.dataset.mapel || '';
                 const tipe = card.dataset.tipe || '';
-                const deadline = Number(card.dataset.deadline);
+                const deadline = Number(card.dataset.deadline || 0);
+
                 const aktif = card.dataset.aktif === '1';
                 const perluDinilai = card.dataset.perluDinilai === '1';
                 const selesai = card.dataset.selesai === '1';
@@ -37,14 +38,19 @@
                     (this.selectedStatus === 'selesai' && selesai);
 
                 const cocokSearch = judul.includes(this.searchQuery.toLowerCase());
-                const cocokKelas = !this.selectedKelas || kelas === this.selectedKelas;
+                const cocokKelas = !this.selectedKelas || kelas.includes(this.selectedKelas);
                 const cocokMapel = !this.selectedMapel || mapel === this.selectedMapel;
                 const cocokTipe = !this.selectedTipe || tipe === this.selectedTipe;
 
                 const cocokDeadline = !this.deadlineFilter ||
                     (deadline >= sekarang && deadline <= sekarang + 86400);
 
-                return cocokStatus && cocokSearch && cocokKelas && cocokMapel && cocokTipe && cocokDeadline;
+                return cocokStatus &&
+                    cocokSearch &&
+                    cocokKelas &&
+                    cocokMapel &&
+                    cocokTipe &&
+                    cocokDeadline;
             });
         },
 
@@ -52,13 +58,14 @@
             const cards = [...this.filteredCards];
 
             cards.sort((a, b) => {
-                const A = Number(a.dataset.created);
-                const B = Number(b.dataset.created);
-                const D1 = Number(a.dataset.deadline);
-                const D2 = Number(b.dataset.deadline);
+                const A = Number(a.dataset.created || 0);
+                const B = Number(b.dataset.created || 0);
+                const D1 = Number(a.dataset.deadline || 0);
+                const D2 = Number(b.dataset.deadline || 0);
 
                 if (this.sortBy === 'terlama') return A - B;
                 if (this.sortBy === 'deadline') return D1 - D2;
+
                 return B - A;
             });
 
@@ -132,11 +139,11 @@
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                            d="M9 12h6m-6 4h6m2 5H7a2 2  0 01-2-2V5a2 2  00 01-2-2h5.586a1 1  0 01.707.293l5.414 5.414a1 1  0 01.293.707V19a2 2  0 01-2 2z" />
+                            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                 </div>
             </div>
-            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Seluruh penugasan</p>
+            <p class="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-400 truncate">Seluruh penugasan</p>
         </button>
 
         {{-- TUGAS AKTIF --}}
@@ -157,11 +164,11 @@
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9  0 0118 0z" />
+                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
                 </div>
             </div>
-            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Belum melewati deadline</p>
+            <p class="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-400 truncate">Belum melewati deadline</p>
         </button>
 
         {{-- PERLU DINILAI --}}
@@ -182,11 +189,11 @@
                 <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                            d="M11 5H6a2 2 0 00-2 2v11a2 2  0 002 2h11a2 2  00 002-2v-5m-1.414-9.414a2.121 2.121  0 11-3 3L11.828 15H9v-2.828z" />
+                            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2.121 2.121 0 113 3L11.828 15H9v-2.828z" />
                     </svg>
                 </div>
             </div>
-            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Menunggu penilaian</p>
+            <p class="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-400 truncate">Menunggu penilaian</p>
         </button>
 
         {{-- DEADLINE TERDEKAT --}}
@@ -201,8 +208,8 @@
                 <div>
                     <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Deadline Terdekat</p>
 
-                    <p class="mt-1 text-xl font-extrabold text-slate-900"
-                        x-text="filteredCards.length">
+                    {{-- ANGKA TETAP, TIDAK IKUT BERUBAH SAAT FILTER DIKLIK --}}
+                    <p class="mt-1 text-xl font-extrabold text-slate-900">
                         {{ $deadlineTerdekat ?? 0 }}
                     </p>
 
@@ -216,9 +223,9 @@
                     </svg>
                 </div>
             </div>
-            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">Berakhir dalam 24 jam</p>
+            <p class="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-400 truncate">Berakhir dalam 24 jam</p>
         </button>
-    </div>
+    </section>
 
     {{-- FILTER DAN PENCARIAN --}}
     <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
@@ -234,8 +241,8 @@
             <button type="button"
                 @click="selectedStatus = '{{ $status }}'; deadlineFilter = false; resetPage()"
                 :class="selectedStatus === '{{ $status }}' && !deadlineFilter
-                        ? 'bg-blue-700 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700'"
+                    ? 'bg-blue-700 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700'"
                 class="whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition">
                 {{ $label }}
             </button>
@@ -248,7 +255,7 @@
                 <svg class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
                     fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M21 21l-6-6m2-5a7 7  0 11-14 0 7 7  0 0114 0z" />
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                 </svg>
 
                 <input type="text"
@@ -262,7 +269,7 @@
             <select x-model="selectedKelas" @change="resetPage()"
                 class="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600 focus:border-blue-400 focus:outline-none">
                 <option value="">Semua Kelas</option>
-                @foreach($kelases as $kelas)
+                @foreach($kelases ?? [] as $kelas)
                 <option value="{{ $kelas->id }}">{{ $kelas->nama_kelas }}</option>
                 @endforeach
             </select>
@@ -271,7 +278,7 @@
             <select x-model="selectedMapel" @change="resetPage()"
                 class="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600 focus:border-blue-400 focus:outline-none">
                 <option value="">Semua Mata Pelajaran</option>
-                @foreach($mapels as $mapel)
+                @foreach($mapels ?? [] as $mapel)
                 <option value="{{ $mapel->id }}">{{ $mapel->nama_mapel }}</option>
                 @endforeach
             </select>
@@ -308,7 +315,7 @@
                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M4 4v5h.582m15.356 2A8.001 8.001  0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003  0 01-15.357-2m15.357 2H15" />
+                        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
             </button>
         </div>
@@ -342,9 +349,11 @@
             $totalDinilai = $tugas->pengumpulans_dinilai_count ?? 0;
             $belumDinilai = max(0, $totalKumpul - $totalDinilai);
 
-            $statusDeadline = $tugas->deadline
-            ? \Carbon\Carbon::parse($tugas->deadline)->isFuture()
-            : false;
+            $deadlineTimestamp = $tugas->deadline
+            ? \Carbon\Carbon::parse($tugas->deadline)->timestamp
+            : 0;
+
+            $statusDeadline = $deadlineTimestamp >= now()->timestamp;
 
             $statusPenilaian = $belumDinilai > 0;
             $statusSelesai = !$statusDeadline && !$statusPenilaian;
@@ -361,7 +370,6 @@
 
             $mapelLabel = $tugas->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? 'Mapel';
 
-            // Normalisasi tipe agar filter hanya memiliki dua kategori
             $tipeFilter = ($tugas->tipe ?? '') === 'upload'
             ? 'upload'
             : 'pilihan_ganda';
@@ -370,7 +378,7 @@
             {{-- CARD TUGAS --}}
             <article
                 data-created="{{ $tugas->created_at?->timestamp ?? 0 }}"
-                data-deadline="{{ $tugas->deadline ? \Carbon\Carbon::parse($tugas->deadline)->timestamp : 0 }}"
+                data-deadline="{{ $deadlineTimestamp }}"
                 data-judul="{{ $judulTugas }}"
                 data-kelas="{{ $kelasIds }}"
                 data-mapel="{{ $namaMapel }}"
@@ -393,7 +401,7 @@
                             <span class="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
                                 Belum Ada Pengumpulan
                             </span>
-                            @elseif ($totalDinilai == $totalKumpul)
+                            @elseif ($totalDinilai >= $totalKumpul)
                             <span class="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700">
                                 {{ $totalDinilai }} Selesai Dinilai
                             </span>
@@ -428,14 +436,13 @@
                             <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z" />
+                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
-
 
                             <span>
                                 {{ $tugas->deadline
-                                        ? \Carbon\Carbon::parse($tugas->deadline)->locale('id')->translatedFormat('d M Y, H:i')
-                                        : 'Tidak ada deadline' }}
+                                    ? \Carbon\Carbon::parse($tugas->deadline)->locale('id')->translatedFormat('d M Y, H:i')
+                                    : 'Tidak ada deadline' }}
                             </span>
                         </div>
                     </div>
@@ -457,7 +464,7 @@
                             class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-600 hover:underline">
                             <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                    d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2  0oa-2-2V5a2 2  0oa2-2h5.586a1 1  0oa.707.293l5.414 5.414a1 1  0oa.293.707V19a2 2  0oa-2 2z" />
+                                    d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                             </svg>
                             Lihat Berkas Lampiran
                         </a>
@@ -520,7 +527,7 @@
                             <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg"
                                 fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                    d="M16.862 4.487l1.687-1.687a2.121 2.121 0 0 1 3 3l-9.5 9.5a4 4 0 0 1-1.897 1.13l-3.152.9.9-3.152a4 4 0 0 1 1.13-1.897l7.832-7.794z" />
+                                    d="M16.862 4.487l1.687-1.687a2.121 2.121 0 013 3l-9.5 9.5a4 4 0 01-1.897 1.13l-3.152.9.9-3.152a4 4 0 011.13-1.897l7.832-7.794z" />
                             </svg>
 
                             Edit
@@ -533,7 +540,7 @@
                             <svg class="h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg"
                                 fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                    d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" />
+                                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                     d="M2.458 12C3.732 7.943 7.523 5 12 5s8.268 2.943 9.542 7c-1.274 4.057-5.065 7-9.542 7s-8.268-2.943-9.542-7z" />
                             </svg>
@@ -560,7 +567,7 @@
                 <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
                     <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                            d="M9 5H7a2 2  0oa-2 2v12a2 2  0oa2 2h10a2 2  0oa2-2V7a2 2  0oa-2-2h-2M9 5a2 2  0oa2 2h2a2 2  0oa2 2m-6 9l2 2 4-4" />
+                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2m-6 9l2 2 4-4" />
                     </svg>
                 </div>
 
@@ -573,6 +580,7 @@
 
         {{-- EMPTY FILTER --}}
         <div x-show="filteredCards.length === 0 && {{ $tugases->count() > 0 ? 'true' : 'false' }}"
+            x-cloak
             class="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center">
             <p class="text-sm font-semibold text-slate-700">Tugas tidak ditemukan</p>
             <p class="mt-1 text-xs text-slate-400">Coba ubah pencarian atau filter yang digunakan.</p>
@@ -580,6 +588,7 @@
 
         {{-- PAGINATION --}}
         <div x-show="filteredCards.length > 0"
+            x-cloak
             class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
 
             <p class="text-xs text-slate-500">

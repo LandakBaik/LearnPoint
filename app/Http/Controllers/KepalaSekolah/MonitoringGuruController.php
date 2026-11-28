@@ -65,10 +65,14 @@ class MonitoringGuruController extends Controller
             ])
         );
 
+        // Menyiapkan variabel yang dibutuhkan Blade PDF.
+        $data['mode'] = $data['mode'] ?? 'rekap';
+        $data['legerMapels'] = $data['legerMapels'] ?? collect();
+
         $periodSlug = Str::slug(
             ($data['selectedPeriod']?->tahun_ajaran ?? 'periode')
-            . '-'
-            . ($data['selectedPeriod']?->semester ?? '')
+                . '-'
+                . ($data['selectedPeriod']?->semester ?? '')
         );
 
         $filename = "Monitoring-Aktivitas-Guru-{$periodSlug}.pdf";
@@ -105,8 +109,8 @@ class MonitoringGuruController extends Controller
 
         $periodSlug = Str::slug(
             ($data['selectedPeriod']?->tahun_ajaran ?? 'periode')
-            . '-'
-            . ($data['selectedPeriod']?->semester ?? '')
+                . '-'
+                . ($data['selectedPeriod']?->semester ?? '')
         );
 
         $filename = "Monitoring-Aktivitas-Guru-{$periodSlug}.csv";
@@ -119,7 +123,6 @@ class MonitoringGuruController extends Controller
         return response()->stream(function () use ($data) {
             $handle = fopen('php://output', 'w');
 
-            // UTF-8 BOM agar terbaca dengan baik di Excel
             fwrite($handle, "\xEF\xBB\xBF");
 
             fputcsv($handle, [
@@ -193,8 +196,8 @@ class MonitoringGuruController extends Controller
 
         $periodSlug = Str::slug(
             ($data['selectedPeriod']?->tahun_ajaran ?? 'periode')
-            . '-'
-            . ($data['selectedPeriod']?->semester ?? '')
+                . '-'
+                . ($data['selectedPeriod']?->semester ?? '')
         );
 
         $filename = "Laporan-Aktivitas-Guru-{$namaSlug}-{$periodSlug}.pdf";
