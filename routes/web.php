@@ -93,7 +93,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'update'])->name('guru.materi.update');
         Route::delete('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'destroy'])->name('guru.materi.destroy');
 
-        //HALAMAN GURU TUGAS
+        //KELOLA TUGAS GURU
         Route::get('/guru/tugas', [GuruTugasController::class, 'index'])->name('guru.tugas');
         Route::get('/guru/tugas/create', [GuruTugasController::class, 'create'])
             ->name('guru.tugas.create');
@@ -105,6 +105,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         // DETAIL TUGAS
         Route::get('/guru/tugas/{id}', [GuruTugasController::class, 'show'])
             ->name('guru.tugas.show');
+        // LAPORAN / EXPORT CSV & PDF
+        Route::get('/guru/tugas/{tugas}/export-csv', [GuruTugasController::class, 'exportCsv'])
+            ->name('guru.tugas.export-csv');
+        Route::get('/guru/tugas/{tugas}/export-pdf', [GuruTugasController::class, 'exportPdf'])
+            ->name('guru.tugas.export-pdf');
         // SIMPAN / PERBARUI NILAI SISWA
         Route::post('/guru/pengumpulan/{id}/nilai', [GuruTugasController::class, 'berikanNilai'])
             ->name('guru.pengumpulan.nilai');
