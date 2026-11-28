@@ -882,4 +882,178 @@ class TugasController extends Controller
         return redirect()->back()
             ->with('success', 'Nilai siswa berhasil disimpan!');
     }
+
+    // 13. Export rekap pengumpulan tugas ke CSV
+    public function exportCsv(Request $request, string $id)
+    {
+        $user = $request->user();
+        $guru_id = $user?->guru?->id;
+
+        abort_unless($user?->role === 'guru' && $guru_id, 403);
+
+        $tugas = Tugas::with([
+            'pengampuKelas.guruMapel.mapel',
+            'pengampuKelas.kelas',
+        ])->findOrFail($id);
+
+        abort_unless(
+            $tugas->pengampuKelas?->guruMapel?->guru_id == $guru_id,
+            403,
+            'Akses ditolak.'
+        );
+
+        $daftarSiswa = $this->dataExportPengumpulan($tugas);
+
+        $namaFile = 'Rekap_Tugas_' . $tugas->id . '_' . now()->format('Ymd_His') . '.csv';
+
+        return response()->streamDownload(function () use ($tugas, $daftarSiswa) {
+            $output = fopen('php://output', 'w');
+
+            fwrite($output, "\xEF\xBB\xBF");
+
+            // Header CSV
+            fputcsv($output, [
+                'Nama Tugas',
+                'Mata Pelajaran',
+                'Kelas',
+                'Nama Siswa',
+                'NIS',
+                'Status Pengumpulan',
+                'Waktu Pengumpulan',
+                'Status Ketepatan',
+                'Nilai',
+                'Status Penilaian',
+            ], ';');
+
+            foreach ($daftarSiswa as $siswa) {
+                $sudahKumpul = !empty($siswa['pengumpulan_id']);
+
+                fputcsv($output, [
+                    $tugas->judul ?? '-',
+                    $tugas->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-',
+                    $tugas->pengampuKelas?->kelas?->nama_kelas ?? '-',
+                    $siswa['nama'] ?? '-',
+                    $siswa['nis'] ?? '-',
+                    $sudahKumpul ? 'Sudah Kumpul' : 'Belum Kumpul',
+                    $siswa['waktu_raw'] ?? '-',
+                    $sudahKumpul
+                        ? ($siswa['terlambat'] ? 'Terlambat' : 'Tepat Waktu')
+                        : '-',
+                    $siswa['nilai'] !== null ? $siswa['nilai'] : '-',
+                    $siswa['status_penilaian'] ?? '-',
+                ], ';');
+            }
+
+            fclose($output);
+        }, $namaFile, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+    // 14. Export rekap pengumpulan tugas ke PDF
+    public function exportPdf(Request $request, string $id)
+    {
+        $user = $request->user();
+        $guru_id = $user?->guru?->id;
+
+        abort_unless($user?->role === 'guru' && $guru_id, 403);
+
+        $tugas = Tugas::with([
+            'pengampuKelas.guruMapel.mapel',
+            'pengampuKelas.kelas',
+        ])->findOrFail($id);
+
+        abort_unless(
+            $tugas->pengampuKelas?->guruMapel?->guru_id == $guru_id,
+            403,
+            'Akses ditolak.'
+        );
+
+        $daftarSiswa = $this->dataExportPengumpulan($tugas);
+
+        $totalSiswa = $daftarSiswa->count();
+        $sudahKumpul = $daftarSiswa
+            ->filter(fn($siswa) => !empty($siswa['pengumpulan_id']))
+            ->count();
+        $belumKumpul = $totalSiswa - $sudahKumpul;
+        $sudahDinilai = $daftarSiswa
+            ->filter(fn($siswa) => $siswa['nilai'] !== null)
+            ->count();
+        $perluDiperiksa = $sudahKumpul - $sudahDinilai;
+        $nilaiSiswa = $daftarSiswa->where('nilai', '!=', null)->pluck('nilai');
+        $rataRata = $nilaiSiswa->count() ? round($nilaiSiswa->avg(), 2) : null;
+        $nilaiTertinggi = $nilaiSiswa->count() ? $nilaiSiswa->max() : null;
+        $nilaiTerendah = $nilaiSiswa->count() ? $nilaiSiswa->min() : null;
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('guru.kelola_tugas.export-pdf', compact(
+            'tugas',
+            'daftarSiswa',
+            'totalSiswa',
+            'sudahKumpul',
+            'belumKumpul',
+            'sudahDinilai',
+            'perluDiperiksa',
+            'rataRata',
+            'nilaiTertinggi',
+            'nilaiTerendah'
+        ))->setPaper('a4', 'landscape');
+
+        return $pdf->download('rekap_pengumpulan_' . $tugas->id . '.pdf');
+    }
+
+    // Data rekap pengumpulan untuk CSV dan PDF.
+    private function dataExportPengumpulan(Tugas $tugas)
+    {
+        $kelas = $tugas->pengampuKelas?->kelas;
+        abort_unless($kelas, 404, 'Kelas tugas tidak ditemukan.');
+
+        $periodId = $tugas->pengampuKelas?->academic_period_id
+            ?? \App\Models\AcademicPeriod::currentId();
+
+        $targetAgama = $tugas->pengampuKelas?->guruMapel?->mapel?->target_agama;
+
+        $siswas = $kelas->siswas()
+            ->wherePivot('academic_period_id', $periodId)
+            ->when(
+                filled($targetAgama),
+                fn($q) => $q->where('siswas.agama', $targetAgama)
+            )
+            ->orderBy('siswas.nama_siswa')
+            ->get();
+
+        $pengumpulans = Nilai::where('tugas_id', $tugas->id)
+            ->orderByDesc('id')
+            ->get()
+            ->unique('siswa_id')
+            ->keyBy('siswa_id');
+
+        $deadline = $tugas->deadline
+            ? Carbon::parse($tugas->deadline)
+            : null;
+
+        return $siswas->map(function ($siswa) use ($pengumpulans, $deadline) {
+            $pengumpulan = $pengumpulans->get($siswa->id);
+
+            $waktuKumpul = $pengumpulan?->created_at
+                ? Carbon::parse($pengumpulan->created_at)
+                : null;
+
+            $terlambat = $waktuKumpul && $deadline
+                ? $waktuKumpul->greaterThan($deadline)
+                : false;
+
+            return [
+                'nama' => $siswa->nama_siswa,
+                'nis' => $siswa->nis ?? '-',
+                'pengumpulan_id' => $pengumpulan?->id,
+                'waktu_raw' => $waktuKumpul
+                    ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i')
+                    : null,
+                'terlambat' => (bool) $terlambat,
+                'nilai' => $pengumpulan?->nilai,
+                'status_penilaian' => !$pengumpulan
+                    ? 'Belum Kumpul'
+                    : ($pengumpulan->nilai !== null ? 'Sudah Dinilai' : 'Perlu Diperiksa'),
+            ];
+        })->values();
+    }
 }

@@ -431,7 +431,7 @@ $monitoringGuruSummary = $monitoringGuruSummary ?? [];
             </p>
 
             @if(\Illuminate\Support\Facades\Route::has('admin.monitoring-guru.index'))
-            <a href="{{ route('admin.monitoring-guru.index') }}"
+            <a href="{{ route('kepala_sekolah.monitoring-guru.index') }}"
                 class="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 hover:text-blue-800">
                 Lihat Monitoring Lengkap
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -73,7 +73,9 @@
             @endphp
 
             <!-- Card Tugas -->
-            <div class="bg-white p-5 rounded-2xl border border-blue-200/80 shadow-xs hover:shadow-md transition flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div
+                class="bg-white p-5 rounded-2xl border border-blue-200/80 shadow-xs hover:shadow-md transition flex flex-col md:flex-row md:items-center justify-between gap-4"
+                data-deadline="{{ $tugas->deadline ? \Carbon\Carbon::parse($tugas->deadline)->toIso8601String() : '' }}">
 
                 <div class="flex items-start gap-4">
 
@@ -104,15 +106,12 @@
                                 <i class="fa-regular fa-clock mr-1"></i>
                                 Tenggat: {{ $tenggatFormatted }}
                             </span>
+
                         </div>
 
                         <h3 class="text-base font-bold text-slate-800">
                             {{ $tugas->judul }}
                         </h3>
-
-                        <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
-                            {{ $tugas->deskripsi ?? 'Tidak ada deskripsi tugas.' }}
-                        </p>
 
                         @if($tugas->file_lampiran)
                         <a href="{{ route('file.tugas', $tugas->id) }}"
@@ -126,13 +125,22 @@
                     </div>
                 </div>
 
-                <!-- Tombol Kerjakan -->
-                <div class="shrink-0 self-end md:self-center">
+                <!-- Timer dan Tombol Kerjakan -->
+                <div class="shrink-0 self-end md:self-center flex flex-col items-end gap-3">
+
+                    <!-- Countdown Timer -->
+                    <span class="text-xs font-bold text-orange-600 countdown-timer text-right">
+                        <i class="fa-solid fa-hourglass-half mr-1"></i>
+                        Menghitung waktu...
+                    </span>
+
+                    <!-- Tombol Kerjakan -->
                     <a href="{{ route('siswa.tugas.show', $tugas->id) }}"
                         class="px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition flex items-center gap-2 shadow-md">
                         <i class="fa-solid fa-arrow-up-from-bracket"></i>
                         Kerjakan
                     </a>
+
                 </div>
 
             </div>
@@ -168,4 +176,63 @@
     </div>
 
 </div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+
+        function updateCountdown() {
+            document.querySelectorAll('[data-deadline]').forEach(card => {
+
+                const timer = card.querySelector('.countdown-timer');
+                const deadline = card.dataset.deadline;
+
+                if (!timer) return;
+
+                if (!deadline) {
+                    timer.innerHTML =
+                        '<i class="fa-regular fa-clock mr-1"></i> Tidak ada batas waktu';
+
+                    timer.classList.remove('text-orange-600', 'text-red-600');
+                    timer.classList.add('text-slate-400');
+                    return;
+                }
+
+                const selisih = new Date(deadline).getTime() - Date.now();
+
+                if (selisih <= 0) {
+                    timer.innerHTML =
+                        '<i class="fa-solid fa-circle-exclamation mr-1"></i> Waktu telah habis';
+
+                    timer.classList.remove('text-orange-600', 'text-slate-400');
+                    timer.classList.add('text-red-600');
+                    return;
+                }
+
+                const hari = Math.floor(selisih / (1000 * 60 * 60 * 24));
+
+                timer.classList.remove('text-red-600', 'text-slate-400');
+                timer.classList.add('text-orange-600');
+
+                if (hari >= 1) {
+                    timer.innerHTML =
+                        '<i class="fa-solid fa-hourglass-half mr-1"></i> Sisa waktu: ' +
+                        `${hari} hari`;
+                } else {
+                    const jam = Math.floor(selisih / (1000 * 60 * 60));
+                    const menit = Math.floor((selisih / (1000 * 60)) % 60);
+                    const detik = Math.floor((selisih / 1000) % 60);
+
+                    timer.innerHTML =
+                        '<i class="fa-solid fa-hourglass-half mr-1"></i> Sisa waktu: ' +
+                        `${jam} jam ${menit} menit ${detik} detik`;
+                }
+            });
+        }
+
+        updateCountdown();
+        setInterval(updateCountdown, 1000);
+
+    });
+</script>
+
 @endsection

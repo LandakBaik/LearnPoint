@@ -9,21 +9,49 @@
     hasFile: false,
     fileName: '',
     fileSize: '',
+    waktuMulai: '',
+    deadline: '',
+
     handleFileChange(event) {
-        const file = event.target.files[0];
-        if (file) {
-            this.fileName = file.name;
-            this.fileSize = (file.size / (1024 * 1024)).toFixed(1) + ' MB • Siap diunggah';
-            this.hasFile = true;
-        } else {
-            this.hasFile = false;
+    const file = event.target.files[0];
+
+    if (file) {
+        const maksimalUkuran = 10 * 1024 * 1024; // 10 MB
+
+        if (file.size > maksimalUkuran) {
+            alert('Ukuran file terlalu besar! Maksimal ukuran file adalah 10 MB.');
+
+            event.target.value = '';
             this.fileName = '';
             this.fileSize = '';
+            this.hasFile = false;
+
+            return;
         }
+
+        this.fileName = file.name;
+        this.fileSize = (file.size / (1024 * 1024)).toFixed(1) + ' MB • Siap diunggah';
+        this.hasFile = true;
+    } else {
+        this.hasFile = false;
+        this.fileName = '';
+        this.fileSize = '';
+    }
+},
+
+    hapusFile() {
+        this.hasFile = false;
+        this.fileName = '';
+        this.fileSize = '';
+
+        const input = document.getElementById('file_tugas_input');
+        if (input) input.value = '';
     },
+
     tambahSoal() {
         this.daftarSoal.push({ pertanyaan: '', pilihan: { a: '', b: '', c: '', d: '', e: '' }, kunci_jawaban: '' });
     },
+
     hapusSoal(index) {
         if (this.daftarSoal.length > 1) this.daftarSoal.splice(index, 1);
     }
@@ -41,7 +69,6 @@
             Kembali
         </a>
     </div>
-
 
     <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <form action="{{ route('guru.tugas.store') }}" method="POST" enctype="multipart/form-data" id="formBuatTugas" class="space-y-6 p-6 sm:p-8">
@@ -65,6 +92,7 @@
             <div class="space-y-2">
                 <label class="block text-sm font-semibold text-slate-700">Jenis Tugas <span class="text-red-500">*</span></label>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
                     <!-- UPLOAD FILE -->
                     <button type="button" @click="jenisTugas='upload'" :class="jenisTugas==='upload' ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50'" class="rounded-xl border p-3 text-left transition">
                         <div class="flex items-start gap-3">
@@ -113,6 +141,7 @@
                 </div>
 
                 <div class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3 md:grid-cols-2">
+
                     <!-- MATA PELAJARAN -->
                     <div class="space-y-2">
                         <label class="block text-xs font-semibold text-slate-700">Mata Pelajaran <span class="text-red-500">*</span></label>
@@ -174,9 +203,23 @@
                         <p class="mt-1 text-xs text-slate-400">Unggah dokumen pendukung untuk membantu siswa mengerjakan tugas.</p>
                     </div>
 
-                    <div class="relative overflow-hidden rounded-xl border-2 border-dashed border-blue-200 bg-slate-50 p-5 text-center transition hover:border-blue-400 hover:bg-blue-50/40">
-                        <input type="file" name="file_tugas_input" id="file_tugas_input" accept=".pdf,.docx,.jpg,.jpeg,.png" @change="handleFileChange($event)" class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0">
-                        <div class="pointer-events-none flex flex-col items-center">
+                    <!-- CARD UPLOAD DINAMIS -->
+                    <div
+                        class="relative overflow-hidden rounded-xl border-2 border-dashed p-5 text-center transition"
+                        :class="hasFile
+                            ? 'border-blue-300 bg-blue-50'
+                            : 'border-blue-200 bg-slate-50 hover:border-blue-400 hover:bg-blue-50/40'">
+
+                        <input
+                            type="file"
+                            name="file_tugas_input"
+                            id="file_tugas_input"
+                            accept=".pdf,.docx,.jpg,.jpeg,.png"
+                            @change="handleFileChange($event)"
+                            class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0">
+
+                        <!-- TAMPILAN SEBELUM FILE DIPILIH -->
+                        <div x-show="!hasFile" class="pointer-events-none flex flex-col items-center">
                             <div class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-blue-600">
                                 <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5a1 1 0 001 1h12a1 1 0 001-1v-5" />
@@ -186,31 +229,34 @@
                             <p class="mt-2 text-xs text-slate-400">Maksimal ukuran file: 10 MB (.pdf, .docx, .jpg, .png)</p>
                             <p class="mt-3 text-xs font-semibold text-blue-600">Pilih berkas dari perangkat</p>
                         </div>
-                    </div>
 
-                    <template x-if="hasFile">
-                        <div class="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 p-3">
-                            <div class="flex min-w-0 items-center gap-3">
-                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-600">
-                                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5M9 13h6M9 17h6" />
-                                    </svg>
-                                </div>
-                                <div class="min-w-0">
-                                    <p class="truncate text-sm font-bold text-slate-800" x-text="fileName"></p>
-                                    <p class="mt-1 text-xs text-slate-500" x-text="fileSize"></p>
-                                </div>
-                            </div>
-                            <button type="button" @click="hasFile=false; fileName=''; fileSize=''; document.getElementById('file_tugas_input').value=''" class="relative z-20 shrink-0 rounded-lg p-2 text-red-500 transition hover:bg-red-50 hover:text-red-700">
-                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        <!-- TAMPILAN SETELAH FILE DIPILIH -->
+                        <div x-show="hasFile" class="pointer-events-none flex flex-col items-center">
+                            <div class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-white text-blue-600 shadow-sm">
+                                <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5M9 13h6M9 17h6" />
                                 </svg>
-                            </button>
+                            </div>
+                            <p class="text-xs font-semibold text-blue-600">File berhasil dipilih</p>
+                            <p class="mt-1 max-w-full truncate text-sm font-bold text-slate-800" x-text="fileName"></p>
+                            <p class="mt-1 text-xs text-slate-500" x-text="fileSize"></p>
+                            <p class="mt-2 text-xs text-blue-600">Klik area ini untuk mengganti file</p>
                         </div>
-                    </template>
+
+                        <!-- TOMBOL HAPUS FILE -->
+                        <button
+                            type="button"
+                            x-show="hasFile"
+                            @click.stop="hapusFile()"
+                            class="absolute right-3 top-3 z-20 rounded-lg bg-white p-2 text-red-500 shadow-sm transition hover:bg-red-50 hover:text-red-700"
+                            title="Hapus file">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                 </div>
             </template>
-
 
             <!-- SOAL PILIHAN GANDA -->
             <template x-if="jenisTugas==='pilihan_ganda'">
@@ -297,15 +343,63 @@
                 </div>
             </template>
 
-
-            <!-- DEADLINE -->
+            <!-- WAKTU MULAI DAN DEADLINE -->
             <div class="space-y-3">
                 <div class="border-t border-slate-100 pt-4">
-                    <label class="block text-sm font-semibold text-slate-700">Batas Waktu Pengumpulan (Deadline) <span class="text-red-500">*</span></label>
-                    <p class="mt-1 text-xs text-slate-400">Tentukan batas waktu pengerjaan tugas.</p>
+                    <h4 class="text-sm font-semibold text-slate-800">Pengaturan Waktu Tugas</h4>
+                    <p class="mt-1 text-xs text-slate-400">Tentukan kapan tugas mulai dipublikasikan dan batas akhir pengumpulannya.</p>
                 </div>
-                <input type="datetime-local" name="deadline" id="deadline" required class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
-                <p id="deadlineError" class="hidden text-xs text-red-500">Deadline harus setelah waktu sekarang.</p>
+
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+
+                    <!-- WAKTU MULAI -->
+                    <div class="space-y-2">
+                        <label for="waktu_mulai" class="block text-sm font-semibold text-slate-700">
+                            Waktu Mulai <span class="text-red-500">*</span>
+                        </label>
+
+                        <input
+                            type="datetime-local"
+                            name="waktu_mulai"
+                            id="waktu_mulai"
+                            x-model="waktuMulai"
+                            step="60"
+                            required
+                            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+
+                        <p class="text-xs text-slate-400">
+                            Kapan tugas mulai ditampilkan kepada siswa.
+                        </p>
+
+                        <p id="waktuMulaiError" class="hidden text-xs font-medium text-red-500">
+                            Waktu mulai tidak boleh lebih awal dari waktu sekarang.
+                        </p>
+                    </div>
+
+                    <!-- DEADLINE -->
+                    <div class="space-y-2">
+                        <label for="deadline" class="block text-sm font-semibold text-slate-700">
+                            Deadline <span class="text-red-500">*</span>
+                        </label>
+
+                        <input
+                            type="datetime-local"
+                            name="deadline"
+                            id="deadline"
+                            x-model="deadline"
+                            step="60"
+                            required
+                            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+
+                        <p class="text-xs text-slate-400">
+                            Batas terakhir siswa mengumpulkan tugas.
+                        </p>
+
+                        <p id="deadlineError" class="hidden text-xs font-medium text-red-500">
+                            Deadline tidak boleh sebelum waktu sekarang dan harus setelah waktu mulai.
+                        </p>
+                    </div>
+                </div>
             </div>
 
             <!-- TOMBOL AKSI -->
@@ -321,6 +415,7 @@
         </form>
     </div>
 </div>
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         const filterMapel = document.getElementById('filterMapel');
@@ -336,6 +431,11 @@
         const jumlahTerpilih = document.getElementById('jumlahTerpilih');
         const form = document.getElementById('formBuatTugas');
 
+        const waktuMulaiInput = document.getElementById('waktu_mulai');
+        const deadlineInput = document.getElementById('deadline');
+        const waktuMulaiError = document.getElementById('waktuMulaiError');
+        const deadlineError = document.getElementById('deadlineError');
+
         if (!filterMapel || !btnBukaKelas || !dropdownKelas || !form) {
             console.error('Elemen pemilih kelas tidak ditemukan.');
             return;
@@ -348,6 +448,36 @@
         const semuaCheckbox = Array.from(
             daftarPengampu.querySelectorAll('.checkbox-pengampu')
         );
+
+        // Mengubah waktu lokal menjadi format YYYY-MM-DDTHH:mm
+        function getWaktuLokalSekarang() {
+            const sekarang = new Date();
+            sekarang.setSeconds(0, 0);
+
+            const tahun = sekarang.getFullYear();
+            const bulan = String(sekarang.getMonth() + 1).padStart(2, '0');
+            const hari = String(sekarang.getDate()).padStart(2, '0');
+            const jam = String(sekarang.getHours()).padStart(2, '0');
+            const menit = String(sekarang.getMinutes()).padStart(2, '0');
+
+            return `${tahun}-${bulan}-${hari}T${jam}:${menit}`;
+        }
+
+        // Mengatur batas minimal waktu mulai agar tidak memilih waktu yang lewat
+        function perbaruiMinimalWaktuMulai() {
+            waktuMulaiInput.min = getWaktuLokalSekarang();
+        }
+
+        // Mengatur minimal deadline agar tidak memilih waktu yang lewat
+        // dan harus setelah waktu mulai
+        function perbaruiMinimalDeadline() {
+            const sekarang = getWaktuLokalSekarang();
+            const waktuMulai = waktuMulaiInput.value;
+
+            deadlineInput.min = waktuMulai && waktuMulai > sekarang ?
+                waktuMulai :
+                sekarang;
+        }
 
         // Membuka dan menutup dropdown kelas
         btnBukaKelas.addEventListener('click', function() {
@@ -508,11 +638,92 @@
             });
         });
 
+        // Validasi waktu mulai dan deadline
+        function validasiWaktu() {
+            const waktuSekarang = getWaktuLokalSekarang();
+            const waktuMulai = waktuMulaiInput.value;
+            const deadline = deadlineInput.value;
+
+            // Waktu mulai tidak boleh lebih awal dari waktu sekarang
+            const waktuMulaiTidakValid = waktuMulai && waktuMulai < waktuSekarang;
+
+            // Deadline tidak boleh lebih awal dari waktu sekarang
+            const deadlineLewat = deadline && deadline < waktuSekarang;
+
+            // Deadline harus setelah waktu mulai
+            const deadlineSebelumMulai = waktuMulai && deadline &&
+                deadline <= waktuMulai;
+
+            const deadlineTidakValid = deadlineLewat || deadlineSebelumMulai;
+
+            waktuMulaiError.classList.toggle('hidden', !waktuMulaiTidakValid);
+            deadlineError.classList.toggle('hidden', !deadlineTidakValid);
+
+            return !waktuMulaiTidakValid && !deadlineTidakValid;
+        }
+
+        waktuMulaiInput.addEventListener('focus', function() {
+            perbaruiMinimalWaktuMulai();
+        });
+
+        waktuMulaiInput.addEventListener('change', function() {
+            perbaruiMinimalWaktuMulai();
+            perbaruiMinimalDeadline();
+            validasiWaktu();
+        });
+
+        waktuMulaiInput.addEventListener('input', function() {
+            perbaruiMinimalDeadline();
+            validasiWaktu();
+        });
+
+        deadlineInput.addEventListener('focus', function() {
+            perbaruiMinimalDeadline();
+        });
+
+        deadlineInput.addEventListener('change', function() {
+            validasiWaktu();
+        });
+
+        deadlineInput.addEventListener('input', function() {
+            validasiWaktu();
+        });
+
         // Validasi sebelum tugas disimpan
         form.addEventListener('submit', function(event) {
             const mapelId = filterMapel.value;
 
             const kelasTerpilih = semuaCheckbox.filter(cb => cb.checked);
+
+            // Perbarui batas waktu sebelum validasi terakhir
+            perbaruiMinimalWaktuMulai();
+            perbaruiMinimalDeadline();
+
+            if (!waktuMulaiInput.value) {
+                event.preventDefault();
+                waktuMulaiInput.focus();
+                return;
+            }
+
+            if (!deadlineInput.value) {
+                event.preventDefault();
+                deadlineInput.focus();
+                return;
+            }
+
+            if (!validasiWaktu()) {
+                event.preventDefault();
+
+                const waktuSekarang = getWaktuLokalSekarang();
+
+                if (waktuMulaiInput.value < waktuSekarang) {
+                    waktuMulaiInput.focus();
+                } else {
+                    deadlineInput.focus();
+                }
+
+                return;
+            }
 
             if (!mapelId) {
                 event.preventDefault();
@@ -542,6 +753,9 @@
         });
 
         // Inisialisasi awal
+        perbaruiMinimalWaktuMulai();
+        perbaruiMinimalDeadline();
+
         isiFilterTingkat(getItemMapel());
         tampilkanKelas();
     });
