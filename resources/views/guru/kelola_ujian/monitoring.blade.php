@@ -213,7 +213,7 @@
                                             </svg>
                                             <span>Jadwal Sesi:</span>
                                             <strong class="text-slate-700 font-semibold"
-                                                x-text="item.jam_mulai + ' – ' + item.jam_selesai + ' WIB'"></strong>
+                                                x-text="(item.tanggal_sesi ? item.tanggal_sesi + ' • ' : '') + item.jam_mulai + ' – ' + item.jam_selesai + ' WIB'"></strong>
                                         </p>
                                     </div>
 
@@ -263,8 +263,7 @@
             </div>
 
             {{-- MODAL PENGATURAN PEMBAGIAN SESI KELAS --}}
-            <div x-show="showModalSesi" x-cloak x-transition.opacity
-                @keydown.escape.window="showModalSesi = false"
+            <div x-show="showModalSesi" x-cloak x-transition.opacity @keydown.escape.window="showModalSesi = false"
                 class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[2px] p-4">
                 <div @click.away="showModalSesi = false"
                     class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200/80 overflow-hidden">
@@ -320,28 +319,31 @@
 
                             <div class="space-y-2.5 pt-4 border-t border-slate-100">
                                 <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                                    2. Jam Mulai per Sesi (Opsional)
+                                    2. Tanggal &amp; Jam Mulai per Sesi (Opsional)
                                 </p>
-                                <div class="grid grid-cols-2 gap-2.5">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     @for ($s = 1; $s <= 4; $s++)
                                         @php
                                             $sampleSesi = $grupUjians->where('sesi', $s)->first();
-                                            $defaultJam =
+                                            $defaultJadwal =
                                                 $sampleSesi && $sampleSesi->waktu_mulai_sesi
-                                                    ? \Carbon\Carbon::parse($sampleSesi->waktu_mulai_sesi)->format('H:i')
+                                                    ? \Carbon\Carbon::parse($sampleSesi->waktu_mulai_sesi)->format(
+                                                        'Y-m-d\TH:i',
+                                                    )
                                                     : '';
                                         @endphp
                                         <div
-                                            class="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-2">
-                                            <span class="text-xs font-semibold text-slate-700">Sesi {{ $s }}:</span>
-                                            <input type="time" name="jam_sesi[{{ $s }}]"
-                                                value="{{ $defaultJam }}"
-                                                class="text-xs font-mono font-bold text-slate-800 bg-white border border-slate-200/80 rounded-lg px-2 py-1 focus:border-blue-500 outline-none">
+                                            class="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-1.5">
+                                            <span class="block text-xs font-semibold text-slate-700">Sesi
+                                                {{ $s }}:</span>
+                                            <input type="datetime-local" name="jam_sesi[{{ $s }}]"
+                                                value="{{ $defaultJadwal }}"
+                                                class="w-full text-xs font-mono font-bold text-slate-800 bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5 focus:border-blue-500 outline-none">
                                         </div>
                                     @endfor
                                 </div>
                                 <p class="text-[11px] text-slate-400 leading-relaxed">
-                                    *Jika jam dikosongkan, jadwal sesi dihitung berurutan otomatis sesuai durasi ujian
+                                    *Jika dikosongkan, jadwal sesi dihitung berurutan otomatis sesuai durasi ujian
                                     ({{ $ujian->durasi_menit }} menit/sesi).
                                 </p>
                             </div>
@@ -374,7 +376,8 @@
                     <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Peserta</span>
                     <div
                         class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-100/80 shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8"
+                            viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
@@ -433,7 +436,8 @@
                     <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Telah Mengumpulkan</span>
                     <div
                         class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 border border-sky-200/60 shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8"
+                            viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
@@ -452,7 +456,8 @@
                     </span>
                     <div
                         class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/60 shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8"
+                            viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                         </svg>
@@ -471,7 +476,8 @@
                     <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Siswa Melanggar</span>
                     <div
                         class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/60 shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8"
+                            viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                         </svg>
@@ -522,8 +528,9 @@
                         <button type="button"
                             @click="filterStatus = (filterStatus === 'pelanggaran' ? '' : 'pelanggaran'); currentPage = 1"
                             :class="filterStatus === 'pelanggaran'
-                                ? 'bg-rose-600 text-white border-rose-600'
-                                : 'bg-rose-50 text-rose-600 border-rose-200/80 hover:bg-rose-100'"
+                                ?
+                                'bg-rose-600 text-white border-rose-600' :
+                                'bg-rose-50 text-rose-600 border-rose-200/80 hover:bg-rose-100'"
                             class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer">
                             <span>Hanya Melanggar (<span x-text="stats.pelanggaran"></span>)</span>
                         </button>
@@ -589,10 +596,15 @@
                                     <span
                                         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs"
                                         :class="{
-                                            'bg-blue-50 text-blue-600 border-blue-200/70': peserta.status === 'sedang_mengerjakan' && peserta.sisa_detik > 0,
-                                            'bg-emerald-50 text-emerald-700 border-emerald-200/70': peserta.status === 'selesai',
-                                            'bg-rose-50 text-rose-600 border-rose-200/70': peserta.status === 'terkunci',
-                                            'bg-slate-100 text-slate-600 border-slate-200/80': peserta.status === 'belum_mulai' || (peserta.status === 'sedang_mengerjakan' && peserta.sisa_detik <= 0)
+                                            'bg-blue-50 text-blue-600 border-blue-200/70': peserta
+                                                .status === 'sedang_mengerjakan' && peserta.sisa_detik > 0,
+                                            'bg-emerald-50 text-emerald-700 border-emerald-200/70': peserta
+                                                .status === 'selesai',
+                                            'bg-rose-50 text-rose-600 border-rose-200/70': peserta
+                                                .status === 'terkunci',
+                                            'bg-slate-100 text-slate-600 border-slate-200/80': peserta
+                                                .status === 'belum_mulai' || (peserta
+                                                    .status === 'sedang_mengerjakan' && peserta.sisa_detik <= 0)
                                         }">
                                         <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
                                         <span x-text="peserta.status_label"></span>
@@ -625,7 +637,8 @@
                                     @else
                                         <template x-if="peserta.status === 'sedang_mengerjakan' && peserta.sisa_detik > 0">
                                             <span class="font-mono font-bold text-xs"
-                                                :class="peserta.sisa_detik < 300 ? 'text-rose-600 animate-pulse' : 'text-slate-800'"
+                                                :class="peserta.sisa_detik < 300 ? 'text-rose-600 animate-pulse' :
+                                                    'text-slate-800'"
                                                 x-text="formatWaktu(peserta.sisa_detik)"></span>
                                         </template>
                                         <template x-if="peserta.status === 'selesai'">
@@ -642,11 +655,11 @@
                                     <div class="inline-flex flex-col items-center gap-1">
                                         <span
                                             class="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs"
-                                            :class="peserta.total_pelanggaran >= 3
-                                                ? 'bg-rose-600 text-white border-rose-600'
-                                                : (peserta.total_pelanggaran > 0
-                                                    ? 'bg-rose-50 text-rose-600 border-rose-200/80'
-                                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200/70')">
+                                            :class="peserta.total_pelanggaran >= 3 ?
+                                                'bg-rose-600 text-white border-rose-600' :
+                                                (peserta.total_pelanggaran > 0 ?
+                                                    'bg-rose-50 text-rose-600 border-rose-200/80' :
+                                                    'bg-emerald-50 text-emerald-700 border-emerald-200/70')">
                                             <template x-if="peserta.total_pelanggaran > 0">
                                                 <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor"
                                                     stroke-width="2" viewBox="0 0 24 24">
@@ -770,9 +783,9 @@
                         <template x-for="page in totalPages" :key="page">
                             <button type="button" @click="currentPage = page"
                                 class="w-8 h-8 inline-flex items-center justify-center rounded-lg text-xs transition-colors cursor-pointer"
-                                :class="safePage === page
-                                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                                    : 'border border-slate-200/80 text-slate-600 hover:bg-slate-50 font-semibold'"
+                                :class="safePage === page ?
+                                    'bg-blue-600 text-white font-bold shadow-xs' :
+                                    'border border-slate-200/80 text-slate-600 hover:bg-slate-50 font-semibold'"
                                 x-text="page"></button>
                         </template>
 
@@ -831,9 +844,9 @@
                             class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/70">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
-                                    :class="modalAlert.variant === 'danger'
-                                        ? 'bg-rose-50 text-rose-600 border-rose-200/70'
-                                        : 'bg-blue-50 text-blue-600 border-blue-100/80'">
+                                    :class="modalAlert.variant === 'danger' ?
+                                        'bg-rose-50 text-rose-600 border-rose-200/70' :
+                                        'bg-blue-50 text-blue-600 border-blue-100/80'">
                                     <template x-if="modalAlert.infoCard.icon === 'play'">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
                                             viewBox="0 0 24 24">
@@ -874,7 +887,8 @@
                             <template x-if="modalAlert.infoCard.badge">
                                 <span
                                     class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border shrink-0"
-                                    :class="modalAlert.infoCard.badgeClass || 'bg-emerald-50 text-emerald-700 border-emerald-200/80'"
+                                    :class="modalAlert.infoCard.badgeClass ||
+                                        'bg-emerald-50 text-emerald-700 border-emerald-200/80'"
                                     x-text="modalAlert.infoCard.badge"></span>
                             </template>
                         </div>
@@ -882,9 +896,9 @@
 
                     {{-- Callout Box Peringatan --}}
                     <div class="flex items-start gap-3 p-4 rounded-xl border text-xs sm:text-[13px] leading-relaxed"
-                        :class="modalAlert.calloutVariant === 'danger'
-                            ? 'bg-rose-50/90 border-rose-200 text-rose-800'
-                            : 'bg-amber-50/85 border-amber-200/90 text-amber-900'">
+                        :class="modalAlert.calloutVariant === 'danger' ?
+                            'bg-rose-50/90 border-rose-200 text-rose-800' :
+                            'bg-amber-50/85 border-amber-200/90 text-amber-900'">
                         <svg class="w-5 h-5 shrink-0 mt-0.5"
                             :class="modalAlert.calloutVariant === 'danger' ? 'text-rose-600' : 'text-amber-600'"
                             fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -908,9 +922,9 @@
 
                     <button type="button" :disabled="modalAlert.loading" @click="executeModalConfirm()"
                         class="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white transition shadow-xs cursor-pointer disabled:opacity-60"
-                        :class="modalAlert.variant === 'danger'
-                            ? 'bg-rose-600 hover:bg-rose-700'
-                            : 'bg-blue-600 hover:bg-blue-700'">
+                        :class="modalAlert.variant === 'danger' ?
+                            'bg-rose-600 hover:bg-rose-700' :
+                            'bg-blue-600 hover:bg-blue-700'">
                         <span x-text="modalAlert.loading ? 'Memproses...' : modalAlert.actionText"></span>
                         <template x-if="!modalAlert.loading && modalAlert.showArrow">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -1130,11 +1144,14 @@
                     }
                     const rows = this.filteredPesertas;
                     if (rows.length === 0) {
-                        this.openErrorModal('Tidak Ada Data untuk Diekspor', 'Belum ada data peserta yang tampil pada tabel saat ini.');
+                        this.openErrorModal('Tidak Ada Data untuk Diekspor',
+                            'Belum ada data peserta yang tampil pada tabel saat ini.');
                         return;
                     }
 
-                    const headers = ['No', 'Nama Siswa', 'NISN', 'Kelas', 'Sesi', 'Status', 'Dijawab', 'Total Soal', 'Progres (%)', 'Pelanggaran'];
+                    const headers = ['No', 'Nama Siswa', 'NISN', 'Kelas', 'Sesi', 'Status', 'Dijawab', 'Total Soal',
+                        'Progres (%)', 'Pelanggaran'
+                    ];
                     const csvLines = [headers.join(',')];
 
                     rows.forEach((p, idx) => {
@@ -1153,7 +1170,9 @@
                         csvLines.push(cols.join(','));
                     });
 
-                    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                    const blob = new Blob(['\uFEFF' + csvLines.join('\n')], {
+                        type: 'text/csv;charset=utf-8;'
+                    });
                     const url = URL.createObjectURL(blob);
                     const link = document.createElement('a');
                     link.href = url;
@@ -1205,7 +1224,8 @@
                             this.openErrorModal('Gagal Membuka Kunci', data.message || 'Gagal membuka kunci sesi.');
                         }
                     } catch (e) {
-                        this.openErrorModal('Gagal Membuka Kunci', 'Terjadi kesalahan jaringan saat membuka kunci sesi.');
+                        this.openErrorModal('Gagal Membuka Kunci',
+                            'Terjadi kesalahan jaringan saat membuka kunci sesi.');
                     }
                 },
 
@@ -1249,10 +1269,12 @@
                             this.fetchDataMonitoring();
                         } else {
                             const data = await res.json().catch(() => ({}));
-                            this.openErrorModal('Gagal Paksa Kumpul', data.message || 'Gagal menyelesaikan ujian siswa.');
+                            this.openErrorModal('Gagal Paksa Kumpul', data.message ||
+                                'Gagal menyelesaikan ujian siswa.');
                         }
                     } catch (e) {
-                        this.openErrorModal('Gagal Paksa Kumpul', 'Terjadi kesalahan jaringan saat menyelesaikan ujian siswa.');
+                        this.openErrorModal('Gagal Paksa Kumpul',
+                            'Terjadi kesalahan jaringan saat menyelesaikan ujian siswa.');
                     }
                 },
 
@@ -1336,10 +1358,12 @@
                             this.fetchDataMonitoring();
                             alert(data.message);
                         } else {
-                            this.openErrorModal('Gagal Memperbarui Token', data.message || 'Gagal memperbarui token sesi.');
+                            this.openErrorModal('Gagal Memperbarui Token', data.message ||
+                                'Gagal memperbarui token sesi.');
                         }
                     } catch (e) {
-                        this.openErrorModal('Gagal Memperbarui Token', 'Terjadi kesalahan jaringan saat memperbarui token sesi.');
+                        this.openErrorModal('Gagal Memperbarui Token',
+                            'Terjadi kesalahan jaringan saat memperbarui token sesi.');
                     }
                 },
 
@@ -1389,10 +1413,12 @@
                             this.unlockCode = data.unlock_code;
                             this.closeModalAlert();
                         } else {
-                            this.openErrorModal('Gagal Memperbarui Kode', data.message || 'Gagal memperbarui kode buka blokir.');
+                            this.openErrorModal('Gagal Memperbarui Kode', data.message ||
+                                'Gagal memperbarui kode buka blokir.');
                         }
                     } catch (e) {
-                        this.openErrorModal('Gagal Memperbarui Kode', 'Terjadi kesalahan jaringan saat memperbarui kode buka blokir.');
+                        this.openErrorModal('Gagal Memperbarui Kode',
+                            'Terjadi kesalahan jaringan saat memperbarui kode buka blokir.');
                     } finally {
                         this.isRefreshingUnlock = false;
                     }
@@ -1437,10 +1463,12 @@
                             this.fetchDataMonitoring();
                             alert(data.message);
                         } else {
-                            this.openErrorModal('Gagal Membuka Kembali Ujian', data.message || 'Gagal membuka kembali ujian siswa.');
+                            this.openErrorModal('Gagal Membuka Kembali Ujian', data.message ||
+                                'Gagal membuka kembali ujian siswa.');
                         }
                     } catch (e) {
-                        this.openErrorModal('Gagal Membuka Kembali Ujian', 'Terjadi kesalahan jaringan saat membuka kembali ujian.');
+                        this.openErrorModal('Gagal Membuka Kembali Ujian',
+                            'Terjadi kesalahan jaringan saat membuka kembali ujian.');
                     }
                 }
             };
