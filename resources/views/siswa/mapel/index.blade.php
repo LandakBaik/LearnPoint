@@ -44,7 +44,7 @@
                 $namaGuru = $guruModel->nama ?? $guruModel->name ?? 'Guru Pengampu';
 
                 // Ambil daftar materi unik untuk mata pelajaran ini pada kelas siswa secara riil
-                $materiList = $mapel->pengampuKelases->flatMap->materis->unique('id_grub_materi');
+                $materiList = $mapel->pengampuKelases->flatMap->materis->unique('id');
                 $jumlahMateri = $materiList->count();
                 $jumlahBab = $jumlahMateri > 0 ? $jumlahMateri : 0;
                 $latestMateri = $materiList->sortByDesc('created_at')->first();
