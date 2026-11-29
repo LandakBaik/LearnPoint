@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\SendPushNotificationJob;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -38,6 +39,21 @@ class Notifikasi extends Model
         'pengingat_deadline',
         'pengingat_ujian',
         'pengingat_koreksi',
+    ];
+
+    /**
+     * Tipe notifikasi siswa yang diteruskan sebagai push notification mobile (FCM).
+     */
+    public const TIPE_PUSH_SISWA = [
+        'materi_baru',
+        'tugas_baru',
+        'nilai_tugas',
+        'pengingat_deadline',
+        'kuis_baru',
+        'ujian_baru',
+        'ujian_remidi',
+        'nilai_ujian',
+        'pengingat_ujian',
     ];
 
     protected $fillable = [
@@ -139,7 +155,7 @@ class Notifikasi extends Model
      */
     public static function kirim(int $userId, string $judul, string $pesan, string $tipe = 'info', ?string $url = null, ?int $idReferensi = null, ?array $data = null): ?self
     {
-        return self::create([
+        $notifikasi = self::create([
             'user_id'      => $userId,
             'judul'        => $judul,
             'pesan'        => $pesan,
@@ -149,6 +165,10 @@ class Notifikasi extends Model
             'data'         => $data,
             'is_read'      => false,
         ]);
+
+        self::dispatchPushIfEligible([$userId], $judul, $pesan, $tipe, $url, $idReferensi, $data, $notifikasi->id);
+
+        return $notifikasi;
     }
 
     /**
@@ -331,7 +351,36 @@ class Notifikasi extends Model
             self::insert($chunk);
         }
 
+        self::dispatchPushIfEligible($uniqueUserIds, $judul, $pesan, $tipe, $url, $idReferensi, $data);
+
         return count($rows);
+    }
+
+    /**
+     * Kirim push notification melalui queue jika tipe notifikasi termasuk target push siswa.
+     */
+    protected static function dispatchPushIfEligible(
+        array $userIds,
+        string $judul,
+        string $pesan,
+        string $tipe,
+        ?string $url = null,
+        ?int $idReferensi = null,
+        ?array $data = null,
+        ?int $notifikasiId = null
+    ): void {
+        if (empty($userIds) || !in_array($tipe, self::TIPE_PUSH_SISWA, true)) {
+            return;
+        }
+
+        $payload = array_merge($data ?? [], array_filter([
+            'notifikasi_id' => $notifikasiId,
+            'tipe'          => $tipe,
+            'url'           => $url,
+            'id_referensi'  => $idReferensi,
+        ], fn ($value) => $value !== null && $value !== ''));
+
+        SendPushNotificationJob::dispatch($userIds, $judul, $pesan, $payload);
     }
 
     /**
