@@ -4,358 +4,315 @@
 
 @section('content')
 @php
-$namaSiswa = $siswa?->nama_siswa ?? 'Nama tidak tersedia';
-$inisialSiswa = collect(explode(' ', trim($namaSiswa)))
-->filter()
-->take(2)
-->map(fn($part) => strtoupper(mb_substr($part, 0, 1)))
-->implode('') ?: 'S';
+    $namaSiswa = $siswa?->nama_siswa ?? 'Nama tidak tersedia';
+    $inisialSiswa = collect(explode(' ', trim($namaSiswa)))
+        ->filter()
+        ->take(2)
+        ->map(fn ($part) => strtoupper(mb_substr($part, 0, 1)))
+        ->implode('') ?: 'S';
 
-$deadline = $tugas->deadline ? \Carbon\Carbon::parse($tugas->deadline) : null;
-$waktuKumpul = $pengumpulan?->created_at ? \Carbon\Carbon::parse($pengumpulan->created_at) : null;
-$terlambat = $waktuKumpul && $deadline ? $waktuKumpul->greaterThan($deadline) : false;
+    $deadline = $tugas->deadline ? \Carbon\Carbon::parse($tugas->deadline) : null;
+    $waktuKumpul = $pengumpulan?->created_at ? \Carbon\Carbon::parse($pengumpulan->created_at) : null;
+    $terlambat = $waktuKumpul && $deadline ? $waktuKumpul->greaterThan($deadline) : false;
 
-$totalSoal = $soals->count();
-$jumlahTerjawab = 0;
-$jumlahBenar = 0;
-$jumlahSalah = 0;
+    $totalSoal = $soals->count();
+    $jumlahTerjawab = 0;
+    $jumlahBenar = 0;
+    $jumlahSalah = 0;
 
-foreach ($soals as $soal) {
-$jawabanSiswa = $jawabans->get($soal->id);
+    foreach ($soals as $soal) {
+        $jawabanSiswa = $jawabans->get($soal->id);
 
-if ($jawabanSiswa && $jawabanSiswa->jawaban_dipilih) {
-$jumlahTerjawab++;
+        if ($jawabanSiswa && $jawabanSiswa->jawaban_dipilih) {
+            $jumlahTerjawab++;
 
-if ($jawabanSiswa->benar) {
-$jumlahBenar++;
-} else {
-$jumlahSalah++;
-}
-}
-}
+            if ($jawabanSiswa->benar) {
+                $jumlahBenar++;
+            } else {
+                $jumlahSalah++;
+            }
+        }
+    }
 
-$belumDijawab = $totalSoal - $jumlahTerjawab;
+    $belumDijawab = $totalSoal - $jumlahTerjawab;
+    $nilaiAkhir = (float) ($pengumpulan->nilai ?? 0);
+    $nilaiFormatted = fmod($nilaiAkhir, 1.0) === 0.0
+        ? (string) ((int) $nilaiAkhir)
+        : number_format($nilaiAkhir, 2, ',', '.');
+    $daftarPilihan = ['a' => 'A', 'b' => 'B', 'c' => 'C', 'd' => 'D', 'e' => 'E'];
 @endphp
 
-<div class="space-y-5 text-slate-800">
+<div class="space-y-6 max-w-7xl mx-auto text-slate-900"
+     x-data="{ filterSoal: 'semua' }">
 
-    {{-- Breadcrumb dan Status Tugas --}}
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <nav class="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-                <a href="{{ route('guru.tugas') }}"
-                    class="inline-flex items-center gap-2 transition hover:text-blue-700">
-                    <i class="fas fa-tasks text-base"></i>
-                    Kelola Tugas
-                </a>
+    <!-- Top Action Bar -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <a href="{{ route('guru.tugas.show', $tugas->id) }}"
+           class="h-10 inline-flex w-fit items-center gap-2 px-4 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm transition-all">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+            </svg>
+            <span>Kembali ke Daftar Pengumpulan</span>
+        </a>
 
-                <i class="fas fa-chevron-right text-xs text-slate-400"></i>
-
-                <a href="{{ route('guru.tugas.show', $tugas->id) }}"
-                    class="transition hover:text-blue-700">
-                    Detail Pengumpulan
-                </a>
-
-                <i class="fas fa-chevron-right text-xs text-slate-400"></i>
-
-                <span class="font-semibold text-blue-800">
-                    Detail Jawaban Siswa
-                </span>
-            </nav>
-
-            <h1 class="mt-3 text-2xl font-bold text-slate-800">
-                {{ $tugas->judul }}
-            </h1>
-
-            <p class="mt-1 text-sm text-slate-500">
-                Hasil pengerjaan soal pilihan ganda siswa.
-            </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="w-fit rounded-full bg-blue-100 px-3 py-1.5 text-sm font-semibold text-blue-700">
-                Pilihan Ganda
-            </span>
-
-            <a href="{{ route('guru.tugas.kunci-jawaban', $tugas->id) }}"
-                class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700">
-                <i class="fas fa-key"></i>
-                Lihat Kunci Jawaban
-            </a>
-        </div>
+        <a href="{{ route('guru.tugas.kunci-jawaban', $tugas->id) }}"
+           class="h-10 inline-flex w-fit items-center justify-center gap-2 px-4 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold shadow-xs transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+            </svg>
+            <span>Kunci Jawaban</span>
+        </a>
     </div>
 
-    {{-- Informasi Siswa & Nilai --}}
-    <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-center gap-3.5">
-                <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-800">
+    <!-- Informasi Siswa & Tugas -->
+    <section class="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-start sm:items-center gap-3.5 min-w-0">
+                <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-700 border border-blue-100 flex items-center justify-center text-sm font-extrabold shrink-0 shadow-xs">
                     {{ $inisialSiswa }}
                 </div>
-
-                <div>
-                    <h2 class="text-lg font-bold text-slate-900">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100 text-[10px] font-bold">
+                            Pilihan Ganda
+                        </span>
+                        <span class="text-xs text-slate-400 truncate">{{ $tugas->judul }}</span>
+                    </div>
+                    <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight truncate mt-0.5">
                         {{ $namaSiswa }}
-                    </h2>
+                    </h1>
+                    <p class="text-xs text-slate-500">NIS: {{ $siswa?->nis ?? '-' }}</p>
+                </div>
+            </div>
 
-                    <p class="text-xs text-slate-500">
-                        NIS: {{ $siswa?->nis ?? '-' }}
+            <!-- Nilai Akhir Box -->
+            <div class="flex sm:flex-col items-center sm:items-end justify-between gap-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 shrink-0">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-blue-700">Nilai Akhir</span>
+                <p class="text-2xl font-extrabold text-slate-900 leading-tight tabular-nums">
+                    {{ $nilaiFormatted }}
+                    <span class="text-xs font-semibold text-slate-400">/ 100</span>
+                </p>
+            </div>
+        </div>
+
+        <!-- 3 Info Tiles -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-100">
+            <div class="flex items-center gap-3 rounded-xl bg-slate-50/80 border border-slate-100 px-3.5 py-3">
+                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold text-slate-400">Mata Pelajaran</p>
+                    <p class="truncate text-xs font-bold text-slate-800 mt-0.5">
+                        {{ $tugas->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-' }}
                     </p>
                 </div>
             </div>
 
-            <div class="flex items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50 px-5 py-3">
-                <div>
-                    <p class="text-xs font-semibold text-indigo-600">Nilai Akhir</p>
-                    <p class="text-2xl font-extrabold text-indigo-800">
-                        {{ number_format((float) ($pengumpulan->nilai ?? 0), 2, ',', '.') }}
-                        <span class="text-xs font-semibold text-indigo-400">/ 100</span>
+            <div class="flex items-center gap-3 rounded-xl bg-slate-50/80 border border-slate-100 px-3.5 py-3">
+                <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold text-slate-400">Kelas</p>
+                    <p class="truncate text-xs font-bold text-slate-800 mt-0.5">
+                        {{ $tugas->pengampuKelas?->kelas?->nama_kelas ?? '-' }}
                     </p>
                 </div>
             </div>
-        </div>
 
-        <div class="mt-4 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3">
-            <div>
-                <p class="text-xs text-slate-500">Mata Pelajaran</p>
-                <p class="mt-1 font-semibold text-slate-800">
-                    {{ $tugas->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-' }}
-                </p>
-            </div>
-
-            <div>
-                <p class="text-xs text-slate-500">Kelas</p>
-                <p class="mt-1 font-semibold text-slate-800">
-                    {{ $tugas->pengampuKelas?->kelas?->nama_kelas ?? '-' }}
-                </p>
-            </div>
-
-            <div>
-                <p class="text-xs text-slate-500">Waktu Pengumpulan</p>
-                <div class="mt-1 flex flex-wrap items-center gap-2">
-                    <span class="font-semibold text-slate-800">
-                        {{ $waktuKumpul ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i') : '-' }}
-                    </span>
-
-                    @if ($waktuKumpul)
-                    <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold {{ $terlambat ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-700' }}">
-                        {{ $terlambat ? 'Terlambat' : 'Tepat Waktu' }}
-                    </span>
-                    @endif
+            <div class="flex items-center gap-3 rounded-xl bg-slate-50/80 border border-slate-100 px-3.5 py-3">
+                <div class="w-9 h-9 rounded-xl {{ $terlambat ? 'bg-rose-50 text-rose-600 border-rose-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100' }} border flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-[11px] font-semibold text-slate-400">Waktu Pengumpulan</p>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span class="text-xs font-bold text-slate-800">
+                            {{ $waktuKumpul ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i') : '-' }}
+                        </span>
+                        @if($waktuKumpul)
+                            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold {{ $terlambat ? 'bg-rose-50 text-rose-600 border border-rose-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-100' }}">
+                                {{ $terlambat ? 'Terlambat' : 'Tepat Waktu' }}
+                            </span>
+                        @endif
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
+    </section>
 
-    {{-- Ringkasan Jawaban --}}
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-sm text-slate-500">Total Soal</p>
-            <p class="mt-2 text-2xl font-bold text-slate-800">
-                {{ $totalSoal }}
-            </p>
-        </div>
+    <!-- Daftar Hasil Jawaban -->
+    <section class="space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+            <div>
+                <h2 class="text-sm font-extrabold text-slate-900">Rincian Jawaban Siswa</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Perbandingan pilihan jawaban siswa dengan kunci jawaban guru.</p>
+            </div>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-sm text-slate-500">Terjawab</p>
-            <p class="mt-2 text-2xl font-bold text-blue-600">
-                {{ $jumlahTerjawab }}
-            </p>
-            @if ($belumDijawab > 0)
-            <p class="mt-1 text-xs text-amber-600">{{ $belumDijawab }} belum dijawab</p>
-            @endif
-        </div>
-
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-sm text-slate-500">Jawaban Benar</p>
-            <p class="mt-2 text-2xl font-bold text-emerald-600">
-                {{ $jumlahBenar }}
-            </p>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-sm text-slate-500">Jawaban Salah</p>
-            <p class="mt-2 text-2xl font-bold text-red-600">
-                {{ $jumlahSalah }}
-            </p>
-        </div>
-    </div>
-
-    {{-- Daftar Jawaban --}}
-    <div class="space-y-4">
-        <div>
-            <h2 class="text-lg font-bold text-slate-800">
-                Hasil Jawaban
-            </h2>
-            <p class="mt-1 text-sm text-slate-500">
-                Perbandingan jawaban siswa dengan kunci jawaban guru.
-            </p>
+            <!-- Filter Pills -->
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button type="button" @click="filterSoal = 'semua'"
+                        :class="filterSoal === 'semua' ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200/80 text-slate-600 hover:bg-blue-50 hover:text-blue-700'"
+                        class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+                    Semua ({{ $totalSoal }})
+                </button>
+                <button type="button" @click="filterSoal = 'benar'"
+                        :class="filterSoal === 'benar' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200/80 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'"
+                        class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+                    Benar ({{ $jumlahBenar }})
+                </button>
+                <button type="button" @click="filterSoal = 'salah'"
+                        :class="filterSoal === 'salah' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border border-slate-200/80 text-slate-600 hover:bg-rose-50 hover:text-rose-700'"
+                        class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+                    Salah ({{ $jumlahSalah }})
+                </button>
+                @if($belumDijawab > 0)
+                    <button type="button" @click="filterSoal = 'belum'"
+                            :class="filterSoal === 'belum' ? 'bg-amber-500 text-white shadow-sm' : 'bg-white border border-slate-200/80 text-slate-600 hover:bg-amber-50 hover:text-amber-700'"
+                            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap">
+                        Belum Dijawab ({{ $belumDijawab }})
+                    </button>
+                @endif
+            </div>
         </div>
 
         @forelse ($soals as $index => $soal)
-        @php
-        $pilihan = $soal->pilihan ?? [];
-        if (is_string($pilihan)) {
-        $pilihan = json_decode($pilihan, true) ?? [];
-        }
+            @php
+                $pilihan = $soal->pilihan ?? [];
+                $pilihan = is_string($pilihan) ? (json_decode($pilihan, true) ?? []) : $pilihan;
 
-        $jawabanSiswa = $jawabans->get($soal->id);
-        $dipilih = strtolower(trim((string) ($jawabanSiswa?->jawaban_dipilih ?? '')));
+                $jawabanSiswa = $jawabans->get($soal->id);
+                $dipilih = strtolower(trim((string) ($jawabanSiswa?->jawaban_dipilih ?? '')));
 
-        $kunci = $soal->kunci_jawaban ?? '';
-        if (is_array($kunci)) {
-        $kunci = $kunci['jawaban'] ?? $kunci[0] ?? '';
-        }
-        $kunci = strtolower(trim((string) $kunci));
+                $kunci = $soal->kunci_jawaban ?? '';
+                $kunci = is_array($kunci) ? ($kunci['jawaban'] ?? $kunci[0] ?? '') : $kunci;
+                $kunci = strtolower(trim((string) $kunci));
 
-        $sudahMenjawab = $dipilih !== '';
-        $benar = $sudahMenjawab && $jawabanSiswa->benar;
+                $sudahMenjawab = $dipilih !== '';
+                $benar = $sudahMenjawab && $jawabanSiswa->benar;
+                $statusKey = !$sudahMenjawab ? 'belum' : ($benar ? 'benar' : 'salah');
+            @endphp
 
-        $daftarPilihan = [
-        'a' => 'A',
-        'b' => 'B',
-        'c' => 'C',
-        'd' => 'D',
-        'e' => 'E',
-        ];
-        @endphp
+            <article x-show="filterSoal === 'semua' || filterSoal === '{{ $statusKey }}'"
+                     class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4">
 
-        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-
-            {{-- Pertanyaan --}}
-            <div class="border-b border-slate-100 p-5">
-                <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2">
-                        <span class="rounded-lg bg-blue-100 px-3 py-1.5 text-sm font-bold text-blue-700">
+                <!-- Header Soal -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">
                             Soal {{ $index + 1 }}
                         </span>
-
-                        <span class="text-xs font-medium text-slate-500">
-                            Bobot: {{ number_format((float) ($soal->bobot ?? 0), 2, ',', '.') }} poin
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold">
+                            Bobot {{ number_format((float) ($soal->bobot ?? 0), 2, ',', '.') }} poin
                         </span>
                     </div>
 
                     @if (!$sudahMenjawab)
-                    <span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
-                        Belum Dijawab
-                    </span>
+                        <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200/70 px-2.5 py-1 text-[11px] font-bold text-amber-700">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            Belum Dijawab
+                        </span>
                     @elseif ($benar)
-                    <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
-                        Jawaban Benar
-                    </span>
+                        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            Jawaban Benar
+                        </span>
                     @else
-                    <span class="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
-                        Jawaban Salah
-                    </span>
+                        <span class="inline-flex items-center gap-1.5 rounded-full bg-rose-50 border border-rose-200/70 px-2.5 py-1 text-[11px] font-bold text-rose-600">
+                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                            Jawaban Salah
+                        </span>
                     @endif
                 </div>
 
-                <p class="whitespace-pre-line text-base font-semibold leading-relaxed text-slate-800">
+                <!-- Teks Pertanyaan -->
+                <p class="whitespace-pre-line text-sm font-semibold text-slate-900 leading-relaxed">
                     {{ $soal->pertanyaan }}
                 </p>
 
-                {{-- Gambar Soal --}}
+                <!-- Gambar Soal -->
                 @if ($soal->gambar)
-                <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <p class="mb-2 text-xs font-semibold text-slate-500">
-                        Gambar Soal
-                    </p>
-
-                    <img
-                        src="{{ \Illuminate\Support\Facades\Storage::url($soal->gambar) }}"
-                        alt="Gambar soal {{ $index + 1 }}"
-                        class="block max-h-80 max-w-full rounded-lg object-contain"
-                        loading="lazy">
-                </div>
+                    <div class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 w-fit">
+                        <img src="{{ \Illuminate\Support\Facades\Storage::url($soal->gambar) }}"
+                             alt="Gambar soal {{ $index + 1 }}"
+                             class="max-h-72 max-w-full rounded-lg object-contain"
+                             loading="lazy">
+                    </div>
                 @endif
 
-                {{-- Pilihan Jawaban --}}
-                <div class="space-y-3 p-5">
+                <!-- Daftar Pilihan -->
+                <div class="space-y-2">
                     @foreach ($daftarPilihan as $key => $label)
-                    @php
-                    $teksPilihan = $pilihan[$key] ?? null;
-                    $isKunci = $kunci === $key;
-                    $isDipilih = $dipilih === $key;
-                    @endphp
+                        @php
+                            $teksPilihan = $pilihan[$key] ?? null;
+                            $isKunci = $kunci === $key;
+                            $isDipilih = $dipilih === $key;
+                        @endphp
 
-                    @if ($teksPilihan !== null && $teksPilihan !== '')
-                    <div class="flex items-start gap-3 rounded-xl border p-4
-                                @if ($isKunci)
-                                    border-emerald-300 bg-emerald-50
-                                @elseif ($isDipilih)
-                                    border-red-300 bg-red-50
-                                @else
-                                    border-slate-200 bg-white
-                                @endif">
+                        @if ($teksPilihan !== null && trim((string) $teksPilihan) !== '')
+                            <div class="flex items-start gap-3 rounded-xl border px-3.5 py-2.5 transition-colors {{ $isKunci ? 'border-emerald-300 bg-emerald-50/70' : ($isDipilih ? 'border-rose-300 bg-rose-50/70' : 'border-slate-200/80 bg-white') }}">
+                                <span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 {{ $isKunci ? 'bg-emerald-600 text-white' : ($isDipilih ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600') }}">
+                                    {{ $label }}
+                                </span>
 
-                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold
+                                <p class="flex-1 text-sm leading-relaxed pt-0.5 {{ $isKunci ? 'font-semibold text-emerald-900' : ($isDipilih ? 'font-semibold text-rose-900' : 'text-slate-700') }}">
+                                    {{ $teksPilihan }}
+                                </p>
+
+                                <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0 pt-0.5">
                                     @if ($isKunci)
-                                        bg-emerald-600 text-white
-                                    @elseif ($isDipilih)
-                                        bg-red-600 text-white
-                                    @else
-                                        bg-slate-100 text-slate-600
-                                    @endif">
-                            {{ $label }}
-                        </span>
+                                        <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                            Kunci Jawaban
+                                        </span>
+                                    @endif
 
-                        <div class="min-w-0 flex-1 pt-1">
-                            <p class="text-sm leading-relaxed
-                                        @if ($isKunci)
-                                            font-semibold text-emerald-800
-                                        @elseif ($isDipilih)
-                                            font-semibold text-red-800
-                                        @else
-                                            text-slate-700
-                                        @endif">
-                                {{ $teksPilihan }}
-                            </p>
-                        </div>
-
-                        <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                            @if ($isKunci)
-                            <span class="rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
-                                Kunci Jawaban
-                            </span>
-                            @endif
-
-                            @if ($isDipilih)
-                            <span class="rounded-full {{ $isKunci ? 'bg-blue-600' : 'bg-red-600' }} px-3 py-1 text-xs font-semibold text-white">
-                                Dipilih Siswa
-                            </span>
-                            @endif
-                        </div>
-                    </div>
-                    @endif
+                                    @if ($isDipilih)
+                                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold {{ $isKunci ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700' }}">
+                                            Pilihan Siswa
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+                        @endif
                     @endforeach
 
                     @if (!$sudahMenjawab)
-                    <div class="rounded-lg bg-amber-50 p-3 text-sm text-amber-700">
-                        Siswa belum memilih jawaban untuk soal ini.
-                    </div>
+                        <div class="flex items-center gap-2 rounded-xl bg-amber-50/70 border border-amber-200/70 px-3.5 py-2 text-xs font-medium text-amber-800">
+                            <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                            </svg>
+                            <span>Siswa tidak memilih jawaban pada soal ini.</span>
+                        </div>
                     @endif
                 </div>
+            </article>
+        @empty
+            <div class="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+                <div class="py-10 px-4 text-center bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
+                    <p class="text-sm font-bold text-slate-800">Belum Ada Soal</p>
+                    <p class="mt-1 text-xs text-slate-500">Belum ada butir soal pada tugas pilihan ganda ini.</p>
+                </div>
             </div>
-            @empty
-            <div class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-                <p class="font-semibold text-slate-700">
-                    Belum Ada Soal
-                </p>
-                <p class="mt-1 text-sm text-slate-500">
-                    Belum ada soal pada tugas ini.
-                </p>
-            </div>
-            @endforelse
-        </div>
+        @endforelse
+    </section>
 
-        {{-- Tombol Kembali --}}
-        <div class="flex justify-end pt-2">
-            <a href="{{ route('guru.tugas.show', $tugas->id) }}"
-                class="inline-flex items-center gap-2 rounded-xl bg-slate-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800">
-                <i class="fas fa-arrow-left text-xs"></i>
-                Kembali ke Detail Pengumpulan
-            </a>
-        </div>
-
+    <!-- Bottom Back Button -->
+    <div class="flex justify-end">
+        <a href="{{ route('guru.tugas.show', $tugas->id) }}"
+           class="h-10 inline-flex items-center gap-2 px-4 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm transition-all">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
+            </svg>
+            <span>Kembali ke Daftar Pengumpulan</span>
+        </a>
     </div>
-    @endsection
+
+</div>
+@endsection

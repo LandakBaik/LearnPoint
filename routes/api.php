@@ -79,6 +79,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/materi', [MateriController::class, 'guruStore']);
         Route::post('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']); // Support multipart/form-data
         Route::put('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']);
+        Route::post('/materi/{id_grub_materi}/publish', [MateriController::class, 'guruPublish']);
         Route::delete('/materi/{id_grub_materi}', [MateriController::class, 'guruDestroy']);
 
         // Tugas Guru
@@ -172,6 +173,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Kuis Petualangan Siswa
         Route::get('/kuis', [QuizController::class, 'siswaIndex']);
+        Route::get('/kuis/leaderboard', [QuizController::class, 'siswaLeaderboard']);
         Route::get('/kuis/panduan', [QuizController::class, 'siswaPanduan']);
         Route::get('/kuis/{quiz}', [QuizController::class, 'siswaShow']);
         Route::get('/kuis/{quiz}/kerjakan', [QuizController::class, 'siswaKerjakan']);

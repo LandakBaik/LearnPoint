@@ -15,7 +15,6 @@
         bukaModal(data) {
             this.editData = JSON.parse(JSON.stringify(data || {}));
 
-            // Jenis tugas
             let tipe = String(
                 data.tipe ?? data.tipe_tugas ?? data.jenis_tugas ?? ''
             ).toLowerCase().trim();
@@ -25,18 +24,14 @@
                 : 'upload';
 
             this.editData.tipe = this.jenisTugas;
-
-            // Deskripsi
             this.editData.deskripsi = this.editData.deskripsi ?? '';
 
-            // Deadline
             if (this.editData.deadline) {
                 this.editData.deadline = String(this.editData.deadline)
                     .replace(' ', 'T')
                     .substring(0, 16);
             }
 
-            // Soal pilihan ganda
             if (this.jenisTugas === 'pilihan_ganda') {
                 let soals = this.editData.soals || [];
 
@@ -96,21 +91,16 @@
                 this.fileSizeEdit = 'File lampiran tersimpan';
             }
 
-            // Kelas terpilih
-            let ids =
-                data.pengampu_kelas_ids ??
+            // Satu kelas untuk tugas yang sedang diedit
+            let idKelas =
                 data.pengampu_kelas_id ??
-                data.pengampu_kelases?.map(item => item.id) ??
-                data.pengampu_kelases?.map(item => item.pivot?.pengampu_kelas_id) ??
-                [];
+                data.pengampu_kelas?.id ??
+                data.pengampuKelas?.id ??
+                data.pengampu_kelases?.[0]?.id ??
+                data.pengampu_kelases?.[0]?.pivot?.pengampu_kelas_id ??
+                '';
 
-            if (!Array.isArray(ids)) {
-                ids = [ids];
-            }
-
-            this.editData.kelasTerpilih = ids
-                .filter(id => id !== null && id !== undefined && id !== '')
-                .map(String);
+            this.editData.kelasTerpilih = idKelas ? String(idKelas) : '';
 
             this.showEditModal = true;
 
@@ -122,13 +112,11 @@
                 if (dropdown) dropdown.classList.add('hidden');
                 if (selectTingkat) selectTingkat.value = '';
 
-                // Sinkronkan checkbox kelas
-                document.querySelectorAll('.checkboxPengampuEdit').forEach(cb => {
-                    cb.checked = this.editData.kelasTerpilih.includes(String(cb.value));
+                document.querySelectorAll('.radioPengampuEdit').forEach(radio => {
+                    radio.checked = String(radio.value) === this.editData.kelasTerpilih;
                 });
 
-                // Otomatis pilih mapel dari kelas yang tersimpan
-                if (this.editData.kelasTerpilih.length > 0) {
+                if (this.editData.kelasTerpilih) {
                     window.setMapelKelasEdit?.(this.editData.kelasTerpilih);
                 } else {
                     if (selectMapel) selectMapel.value = '';
@@ -188,21 +176,28 @@
         }
     }"
     x-init="bukaModal(@js($tugas))"
-    class="space-y-6 text-slate-900">
+    class="space-y-6 max-w-7xl mx-auto text-slate-900">
 
     {{-- HEADER --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-                Edit Tugas
-            </h1>
-            <p class="text-sm text-gray-500 mt-1">
-                Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
-            </p>
+        <div class="flex items-start sm:items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0 shadow-sm">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                    Edit Tugas
+                </h1>
+                <p class="text-sm text-slate-500 mt-0.5">
+                    Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
+                </p>
+            </div>
         </div>
 
         <a href="{{ route('guru.tugas') }}"
-            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50 transition-colors shadow-sm">
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors shadow-sm shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -211,7 +206,7 @@
         </a>
     </div>
 
-    <div class="w-full rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div class="w-full rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
 
         {{-- FORM EDIT --}}
         <form
@@ -348,7 +343,7 @@
                         Mata Pelajaran & Kelas <span class="text-red-500">*</span>
                     </label>
                     <p class="mt-1 text-xs text-slate-400">
-                        Pilih mata pelajaran dan kelas sasaran tugas ini.
+                        Pilih mata pelajaran dan satu kelas sasaran tugas ini.
                     </p>
                 </div>
 
@@ -384,9 +379,9 @@
                             id="editBtnBukaKelas"
                             class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500 transition hover:border-blue-300">
 
-                            <span id="editTeksPilihKelas">Pilih Kelas</span>
+                            <span id="editTeksPilihKelas" class="truncate">Pilih Kelas</span>
 
-                            <svg id="editIconKelas" class="h-4 w-4 transition-transform"
+                            <svg id="editIconKelas" class="h-4 w-4 shrink-0 transition-transform"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="m19 9-7 7-7-7" />
@@ -409,13 +404,6 @@
                             <option value="">Semua Tingkat</option>
                         </select>
 
-                        {{-- PILIH SEMUA --}}
-                        <label class="flex cursor-pointer items-center gap-3 rounded-lg bg-blue-50 p-3 transition hover:bg-blue-100/70">
-                            <input type="checkbox" id="editPilihSemua"
-                                class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
-                            <span class="text-sm font-semibold text-blue-700">Pilih Semua</span>
-                        </label>
-
                         {{-- DAFTAR KELAS --}}
                         <div id="editDaftarPengampu"
                             class="grid max-h-48 grid-cols-2 gap-2.5 overflow-y-auto sm:grid-cols-3">
@@ -423,13 +411,13 @@
                             @foreach($pengampuKelases as $pk)
                             <label
                                 class="itemPengampuEdit flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white p-3 transition hover:border-blue-300 hover:bg-blue-50/70"
-                                data-tingkat="{{ preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}"
+                                data-tingkat="{{ $pk->kelas?->tingkatan ?? preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}"
                                 data-mapel="{{ (string) ($pk->guruMapel?->mapel_id ?? '') }}">
 
-                                <input type="checkbox"
-                                    name="pengampu_kelas_id[]"
+                                <input type="radio"
+                                    name="pengampu_kelas_id"
                                     value="{{ $pk->id }}"
-                                    class="checkboxPengampuEdit h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                    class="radioPengampuEdit h-4 w-4 shrink-0 border-slate-300 text-blue-600 focus:ring-blue-500">
 
                                 <span class="namaKelasEdit ml-2.5 text-xs font-semibold text-slate-800">
                                     {{ $pk->kelas?->nama_kelas ?? 'Nama kelas tidak tersedia' }}
@@ -638,7 +626,7 @@
                                         <input type="text"
                                             :name="'soal['+index+'][pilihan]['+huruf+']'"
                                             x-model="soal.pilihan[huruf]"
-                                            :placeholder="'Pilihan '+huruf.toUpperCase()'"
+                                            :placeholder="'Pilihan '+huruf.toUpperCase()"
                                             class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
                                     </div>
                                 </template>
@@ -708,25 +696,22 @@
             {{-- TOMBOL --}}
             <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100 pt-4">
 
-                {{-- HAPUS (form terpisah, tidak bersarang) --}}
                 <button
                     type="submit"
                     form="formHapusTugasEdit"
                     onclick="return confirm('Yakin ingin menghapus tugas ini?')"
-                    class="inline-flex items-center justify-center rounded-xl border border-red-100 bg-red-50 px-5 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
+                    class="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-100 cursor-pointer">
                     Hapus Tugas
                 </button>
 
                 <div class="flex flex-col-reverse sm:flex-row gap-3">
-                    {{-- BATAL --}}
                     <a href="{{ route('guru.tugas') }}"
                         class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
                         Batal
                     </a>
 
-                    {{-- SIMPAN --}}
                     <button type="submit"
-                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98]">
+                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98] cursor-pointer">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M5 13l4 4L19 7" />
@@ -756,7 +741,6 @@
             const teksTombol = document.getElementById('editTeksPilihKelas');
             const icon = document.getElementById('editIconKelas');
             const tingkat = document.getElementById('editFilterTingkat');
-            const pilihSemua = document.getElementById('editPilihSemua');
             const daftar = document.getElementById('editDaftarPengampu');
             const pesanMapel = document.getElementById('editPesanPilihMapel');
             const pesanKosong = document.getElementById('editPesanKelasKosong');
@@ -769,8 +753,8 @@
                 daftar.querySelectorAll('.itemPengampuEdit')
             );
 
-            const semuaCheckbox = Array.from(
-                daftar.querySelectorAll('.checkboxPengampuEdit')
+            const semuaRadio = Array.from(
+                daftar.querySelectorAll('.radioPengampuEdit')
             );
 
             tombol.addEventListener('click', function() {
@@ -794,32 +778,25 @@
                 nilaiTingkat.forEach(nilai => {
                     const option = document.createElement('option');
                     option.value = nilai;
-                    option.textContent = 'Kelas ' + nilai;
+                    option.textContent = 'Tingkat ' + nilai;
                     tingkat.appendChild(option);
                 });
             }
 
             function updateJumlah() {
-                const terpilih = semuaCheckbox.filter(cb => cb.checked);
-                const total = terpilih.length;
+                const terpilih = semuaRadio.find(radio => radio.checked);
 
-                jumlah.textContent = total + ' kelas dipilih';
-
-                if (total === 0) {
+                if (!terpilih) {
                     teksTombol.textContent = 'Pilih Kelas';
+                    jumlah.textContent = '0 kelas dipilih';
                     return;
                 }
 
-                const nama = terpilih.map(cb => {
-                    const span = cb.closest('.itemPengampuEdit')
-                        ?.querySelector('.namaKelasEdit');
+                const item = terpilih.closest('.itemPengampuEdit');
+                const nama = item?.querySelector('.namaKelasEdit')?.textContent.trim();
 
-                    return span ? span.textContent.trim() : 'Kelas';
-                });
-
-                teksTombol.textContent = total <= 2 ?
-                    nama.join(', ') :
-                    nama.slice(0, 2).join(', ') + ' + ' + (total - 2) + ' lainnya';
+                teksTombol.textContent = nama || 'Kelas dipilih';
+                jumlah.textContent = '1 kelas dipilih';
             }
 
             function tampilkanKelas() {
@@ -829,7 +806,9 @@
 
                 semuaItem.forEach(item => {
                     const cocokMapel = item.dataset.mapel === mapelId;
-                    const cocokTingkat = tingkatId === '' || item.dataset.tingkat === tingkatId;
+                    const cocokTingkat =
+                        tingkatId === '' || item.dataset.tingkat === tingkatId;
+
                     const tampil = mapelId !== '' && cocokMapel && cocokTingkat;
 
                     item.classList.toggle('hidden', !tampil);
@@ -839,18 +818,11 @@
 
                 pesanMapel.classList.toggle('hidden', mapelId !== '');
                 tingkat.classList.toggle('hidden', mapelId === '');
-                pilihSemua.closest('label').classList.toggle('hidden', mapelId === '');
 
-                pesanKosong.classList.toggle('hidden', mapelId === '' || totalTampil > 0);
-
-                const itemTampil = semuaItem.filter(item =>
-                    !item.classList.contains('hidden')
+                pesanKosong.classList.toggle(
+                    'hidden',
+                    mapelId === '' || totalTampil > 0
                 );
-
-                pilihSemua.checked = itemTampil.length > 0 &&
-                    itemTampil.every(item =>
-                        item.querySelector('.checkboxPengampuEdit').checked
-                    );
 
                 updateJumlah();
             }
@@ -863,16 +835,17 @@
 
             window.updateJumlahEdit = updateJumlah;
 
-            window.setMapelKelasEdit = function(ids) {
-                const selectedIds = (ids || []).map(String);
-
-                const selectedItems = semuaItem.filter(item => {
-                    const cb = item.querySelector('.checkboxPengampuEdit');
-                    return cb && selectedIds.includes(String(cb.value));
+            window.setMapelKelasEdit = function(id) {
+                const selectedItem = semuaItem.find(item => {
+                    const radio = item.querySelector('.radioPengampuEdit');
+                    return radio && String(radio.value) === String(id);
                 });
 
-                if (selectedItems.length > 0) {
-                    mapel.value = selectedItems[0].dataset.mapel || '';
+                if (selectedItem) {
+                    mapel.value = selectedItem.dataset.mapel || '';
+
+                    const radio = selectedItem.querySelector('.radioPengampuEdit');
+                    if (radio) radio.checked = true;
                 }
 
                 isiTingkat(itemSesuaiMapel());
@@ -880,7 +853,7 @@
             };
 
             mapel.addEventListener('change', function() {
-                semuaCheckbox.forEach(cb => cb.checked = false);
+                semuaRadio.forEach(radio => radio.checked = false);
                 tingkat.value = '';
 
                 isiTingkat(itemSesuaiMapel());
@@ -889,33 +862,12 @@
 
             tingkat.addEventListener('change', tampilkanKelas);
 
-            pilihSemua.addEventListener('change', function() {
-                semuaItem.forEach(item => {
-                    if (!item.classList.contains('hidden')) {
-                        item.querySelector('.checkboxPengampuEdit').checked = pilihSemua.checked;
-                    }
-                });
-
-                updateJumlah();
-            });
-
-            semuaCheckbox.forEach(cb => {
-                cb.addEventListener('change', function() {
-                    updateJumlah();
-
-                    const itemTampil = semuaItem.filter(item =>
-                        !item.classList.contains('hidden')
-                    );
-
-                    pilihSemua.checked = itemTampil.length > 0 &&
-                        itemTampil.every(item =>
-                            item.querySelector('.checkboxPengampuEdit').checked
-                        );
-                });
+            semuaRadio.forEach(radio => {
+                radio.addEventListener('change', updateJumlah);
             });
 
             form.addEventListener('submit', function(event) {
-                const terpilih = semuaCheckbox.filter(cb => cb.checked);
+                const terpilih = semuaRadio.find(radio => radio.checked);
 
                 if (!mapel.value) {
                     event.preventDefault();
@@ -924,21 +876,19 @@
                     return;
                 }
 
-                if (terpilih.length === 0) {
+                if (!terpilih) {
                     event.preventDefault();
-                    alert('Silakan pilih minimal satu kelas.');
+                    alert('Silakan pilih kelas terlebih dahulu.');
                     dropdown.classList.remove('hidden');
                     tombol.focus();
                     return;
                 }
 
-                const bedaMapel = terpilih.some(cb =>
-                    cb.closest('.itemPengampuEdit').dataset.mapel !== mapel.value
-                );
+                const item = terpilih.closest('.itemPengampuEdit');
 
-                if (bedaMapel) {
+                if (item.dataset.mapel !== mapel.value) {
                     event.preventDefault();
-                    alert('Kelas yang dipilih harus berasal dari mata pelajaran yang sama.');
+                    alert('Kelas harus berasal dari mata pelajaran yang dipilih.');
                 }
             });
 

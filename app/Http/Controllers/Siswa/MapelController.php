@@ -24,12 +24,17 @@ class MapelController extends Controller
         $kelasId = $kelas?->id;
 
         if ($kelasId) {
+            Materi::sinkronisasiTerjadwal();
+
             $daftarMapel = Mapel::forSiswa($siswa)->whereHas('pengampuKelases', function ($query) use ($kelasId) {
                 $query->currentPeriod()->where('kelas_id', $kelasId);
             })
                 ->with(['pengampuKelases' => function ($query) use ($kelasId) {
                     $query->currentPeriod()->where('kelas_id', $kelasId)
-                        ->with(['guruMapel.guru', 'materis']);
+                        ->with([
+                            'guruMapel.guru',
+                            'materis' => fn ($mq) => $mq->published(),
+                        ]);
                 }, 'guruMapels.guru'])
                 ->get();
         } else {
@@ -84,9 +89,12 @@ class MapelController extends Controller
 
         $namaGuruPengampu = $pengampuAktif?->guruMapel?->guru?->nama ?? 'Belum ditentukan';
 
-        // Ambil materi untuk mapel ini khusus kelas siswa pada periode aktif
-        $materis = Materi::with(['pengampuKelas.guruMapel.guru', 'pengampuKelas.kelas'])
-            ->whereHas('pengampuKelas', function ($query) use ($kelasId, $id) {
+        // Ambil materi untuk mapel ini khusus kelas siswa pada periode aktif (hanya yang sudah terbit)
+        Materi::sinkronisasiTerjadwal();
+
+        $materis = Materi::published()
+            ->with(['guru', 'guruMapel.guru', 'pengampuKelases.guruMapel.guru', 'pengampuKelases.kelas'])
+            ->whereHas('pengampuKelases', function ($query) use ($kelasId, $id) {
                 $query->currentPeriod()
                     ->where('kelas_id', $kelasId)
                     ->whereHas('guruMapel', function ($query) use ($id) {
