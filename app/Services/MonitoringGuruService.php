@@ -89,7 +89,11 @@ class MonitoringGuruService
             return 0.0;
         }
 
-        $totalMateri = Materi::whereIn('pengampu_kelas_id', $pengampuIds)->count();
+        $totalMateri = DB::table('materi_pengampu_kelas')
+            ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
+            ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
+            ->where('materis.status', 'published')
+            ->count();
         $totalTugas = Tugas::whereIn('pengampu_kelas_id', $pengampuIds)->count();
         $totalKuisPub = Quiz::whereIn('pengampu_kelas_id', $pengampuIds)
             ->where('status', 'published')
@@ -182,8 +186,18 @@ class MonitoringGuruService
         $essayMenungguByUjian = collect();
 
         if (!empty($pengampuIds)) {
-            $materis = Materi::whereIn('pengampu_kelas_id', $pengampuIds)
-                ->select('id', 'pengampu_kelas_id', 'file_materi', 'url_youtube', 'created_at', 'updated_at')
+            $materis = DB::table('materi_pengampu_kelas')
+                ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
+                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
+                ->where('materis.status', 'published')
+                ->select(
+                    'materis.id',
+                    'materi_pengampu_kelas.pengampu_kelas_id',
+                    'materis.file_materi',
+                    'materis.url_youtube',
+                    'materis.created_at',
+                    'materis.updated_at'
+                )
                 ->get();
             $materiByPengampu = $materis->groupBy('pengampu_kelas_id');
 
@@ -516,7 +530,22 @@ class MonitoringGuruService
         $pengampuIds = $pengampus->pluck('id')->all();
 
         $materis = !empty($pengampuIds)
-            ? Materi::whereIn('pengampu_kelas_id', $pengampuIds)->orderByDesc('created_at')->get()->groupBy('pengampu_kelas_id')
+            ? DB::table('materi_pengampu_kelas')
+                ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
+                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
+                ->where('materis.status', 'published')
+                ->select(
+                    'materis.id',
+                    'materi_pengampu_kelas.pengampu_kelas_id',
+                    'materis.judul',
+                    'materis.file_materi',
+                    'materis.url_youtube',
+                    'materis.created_at',
+                    'materis.updated_at'
+                )
+                ->orderByDesc('materis.created_at')
+                ->get()
+                ->groupBy('pengampu_kelas_id')
             : collect();
 
         $tugases = !empty($pengampuIds)

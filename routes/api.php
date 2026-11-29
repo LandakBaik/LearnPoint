@@ -70,6 +70,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::post('/materi', [MateriController::class, 'guruStore']);
         Route::post('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']); // Support multipart/form-data
         Route::put('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']);
+        Route::post('/materi/{id_grub_materi}/publish', [MateriController::class, 'guruPublish']);
         Route::delete('/materi/{id_grub_materi}', [MateriController::class, 'guruDestroy']);
 
         // Tugas Guru

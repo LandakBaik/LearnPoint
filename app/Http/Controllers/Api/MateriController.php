@@ -9,6 +9,7 @@ use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Notifikasi;
 use App\Models\PengampuKelas;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -18,7 +19,7 @@ use Illuminate\Support\Str;
 class MateriController extends Controller
 {
     /**
-     * GURU: Menampilkan daftar materi (dikelompokkan per grup).
+     * GURU: Menampilkan daftar materi.
      */
     public function guruIndex(Request $request)
     {
@@ -29,9 +30,14 @@ class MateriController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
+        // Sinkronisasi materi terjadwal yang sudah masuk waktu rilis
+        Materi::sinkronisasiTerjadwal($guruId);
+
         $query = Materi::query()
-            ->whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId);
+            ->where(function ($q) use ($guruId) {
+                $q->where('guru_id', $guruId)
+                    ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
+                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
             });
 
         // Search
@@ -39,78 +45,82 @@ class MateriController extends Controller
             $query->where('judul', 'like', '%' . $request->search . '%');
         }
 
+        // Filter Status (draft, scheduled, published)
+        if ($request->filled('status') && in_array($request->status, ['draft', 'scheduled', 'published'], true)) {
+            $query->where('status', $request->status);
+        }
+
         // Filter Mapel
         if ($request->filled('mapel_id')) {
-            $query->whereHas('pengampuKelas.guruMapel', function ($q) use ($request) {
-                $q->where('mapel_id', $request->mapel_id);
+            $query->where(function ($q) use ($request) {
+                $q->whereHas('guruMapel', fn ($gm) => $gm->where('mapel_id', $request->mapel_id))
+                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('mapel_id', $request->mapel_id));
             });
         }
 
         // Filter Tingkatan
         if ($request->filled('tingkatan')) {
-            $query->whereHas('pengampuKelas.kelas', function ($q) use ($request) {
-                $q->where('tingkatan', $request->tingkatan);
+            $query->where(function ($q) use ($request) {
+                $q->where('tingkatan', $request->tingkatan)
+                    ->orWhereHas('pengampuKelases.kelas', function ($kq) use ($request) {
+                        $kq->where('tingkatan', $request->tingkatan);
+                    });
             });
         }
 
         // Filter Kelas
         if ($request->filled('kelas_id')) {
-            $query->whereHas('pengampuKelas', function ($q) use ($request) {
+            $query->whereHas('pengampuKelases', function ($q) use ($request) {
                 $q->where('kelas_id', $request->kelas_id);
             });
         }
 
-        $matchingGroupIds = (clone $query)->distinct()->pluck('id_grub_materi');
-
-        if ($matchingGroupIds->isEmpty()) {
-            return $this->successResponse([]);
-        }
-
-        $materisQuery = Materi::whereIn('id_grub_materi', $matchingGroupIds)
-            ->whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId);
-            })
-            ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas']);
+        $query->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
 
         $sort = $request->input('sort', 'terbaru');
         match ($sort) {
-            'terlama' => $materisQuery->oldest(),
-            'judul_asc' => $materisQuery->orderBy('judul', 'asc'),
-            'judul_desc' => $materisQuery->orderBy('judul', 'desc'),
-            default => $materisQuery->latest(),
+            'terlama' => $query->oldest(),
+            'judul_asc' => $query->orderBy('judul', 'asc'),
+            'judul_desc' => $query->orderBy('judul', 'desc'),
+            default => $query->latest(),
         };
 
-        $materis = $materisQuery->get();
+        $materis = $query->get();
 
-        $grouped = $materis->groupBy('id_grub_materi')->map(function ($items, $groupId) {
-            $first = $items->first();
-            $kelases = $items->map(function ($item) {
+        $formatted = $materis->map(function (Materi $materi) {
+            $mapel = $materi->guruMapel?->mapel ?? $materi->pengampuKelases->first()?->guruMapel?->mapel;
+            $kelases = $materi->pengampuKelases->map(function ($pk) use ($materi) {
                 return [
-                    'materi_id' => $item->id,
-                    'pengampu_kelas_id' => $item->pengampu_kelas_id,
-                    'kelas_id' => $item->pengampuKelas?->kelas?->id,
-                    'nama_kelas' => $item->pengampuKelas?->kelas?->nama_kelas,
-                    'tingkatan' => $item->pengampuKelas?->kelas?->tingkatan,
+                    'materi_id' => $materi->id,
+                    'pengampu_kelas_id' => $pk->id,
+                    'kelas_id' => $pk->kelas?->id,
+                    'nama_kelas' => $pk->kelas?->nama_kelas,
+                    'tingkatan' => $pk->kelas?->tingkatan,
                 ];
-            });
+            })->values();
 
             return [
-                'id_grub_materi' => $groupId,
-                'judul' => $first->judul,
-                'deskripsi' => $first->deskripsi,
-                'url_youtube' => $first->url_youtube,
-                'file_materi' => $first->file_materi,
-                'file_url' => $first->file_materi ? url("/api/file/materi/{$first->id}") : null,
+                'id' => $materi->id,
+                'id_grub_materi' => (string) $materi->id,
+                'judul' => $materi->judul,
+                'deskripsi' => $materi->deskripsi,
+                'url_youtube' => $materi->url_youtube,
+                'file_materi' => $materi->file_materi,
+                'file_url' => $materi->file_materi ? url("/api/file/materi/{$materi->id}") : null,
+                'status' => $materi->status,
+                'status_label' => $materi->status_label,
+                'published_at' => $materi->published_at?->toIso8601String(),
+                'tingkatan' => $materi->tingkatan ?? $materi->pengampuKelases->first()?->kelas?->tingkatan,
                 'mapel' => [
-                    'id' => $first->pengampuKelas?->guruMapel?->mapel?->id,
-                    'nama_mapel' => $first->pengampuKelas?->guruMapel?->mapel?->nama_mapel,
+                    'id' => $mapel?->id,
+                    'nama_mapel' => $mapel?->nama_mapel,
                 ],
                 'kelas_terkait' => $kelases,
-                'created_at' => $first->created_at,
+                'created_at' => $materi->created_at,
             ];
         })->values();
 
-        return $this->successResponse($grouped);
+        return $this->successResponse($formatted);
     }
 
     /**
@@ -176,7 +186,7 @@ class MateriController extends Controller
     }
 
     /**
-     * GURU: Detail materi berdasarkan grup.
+     * GURU: Detail materi.
      */
     public function guruShow(Request $request, string $id_grub_materi)
     {
@@ -185,48 +195,58 @@ class MateriController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
-        $materis = Materi::where('id_grub_materi', $id_grub_materi)
-            ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
-            ->get();
+        $materi = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
+            ->find($id_grub_materi);
 
-        if ($materis->isEmpty()) {
+        if (!$materi) {
             return $this->notFoundResponse('Materi tidak ditemukan.');
         }
 
-        $first = $materis->first();
-        if ($first->pengampuKelas?->guruMapel?->guru_id !== $guruId) {
+        $ownerGuruId = $materi->guru_id
+            ?? $materi->guruMapel?->guru_id
+            ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
+
+        if ((int) $ownerGuruId !== (int) $guruId) {
             return $this->forbiddenResponse('Akses ditolak.');
         }
 
-        $kelases = $materis->map(function ($item) {
+        $materi->sinkronisasiStatus();
+
+        $mapel = $materi->guruMapel?->mapel ?? $materi->pengampuKelases->first()?->guruMapel?->mapel;
+        $kelases = $materi->pengampuKelases->map(function ($pk) use ($materi) {
             return [
-                'materi_id' => $item->id,
-                'pengampu_kelas_id' => $item->pengampu_kelas_id,
-                'kelas_id' => $item->pengampuKelas?->kelas?->id,
-                'nama_kelas' => $item->pengampuKelas?->kelas?->nama_kelas,
-                'tingkatan' => $item->pengampuKelas?->kelas?->tingkatan,
+                'materi_id' => $materi->id,
+                'pengampu_kelas_id' => $pk->id,
+                'kelas_id' => $pk->kelas?->id,
+                'nama_kelas' => $pk->kelas?->nama_kelas,
+                'tingkatan' => $pk->kelas?->tingkatan,
             ];
-        });
+        })->values();
 
         return $this->successResponse([
-            'id_grub_materi' => $first->id_grub_materi,
-            'judul' => $first->judul,
-            'deskripsi' => $first->deskripsi,
-            'url_youtube' => $first->url_youtube,
-            'file_materi' => $first->file_materi,
-            'file_url' => $first->file_materi ? url("/api/file/materi/{$first->id}") : null,
+            'id' => $materi->id,
+            'id_grub_materi' => (string) $materi->id,
+            'judul' => $materi->judul,
+            'deskripsi' => $materi->deskripsi,
+            'url_youtube' => $materi->url_youtube,
+            'file_materi' => $materi->file_materi,
+            'file_url' => $materi->file_materi ? url("/api/file/materi/{$materi->id}") : null,
+            'status' => $materi->status,
+            'status_label' => $materi->status_label,
+            'published_at' => $materi->published_at?->toIso8601String(),
+            'tingkatan' => $materi->tingkatan ?? $materi->pengampuKelases->first()?->kelas?->tingkatan,
             'mapel' => [
-                'id' => $first->pengampuKelas?->guruMapel?->mapel?->id,
-                'nama_mapel' => $first->pengampuKelas?->guruMapel?->mapel?->nama_mapel,
+                'id' => $mapel?->id,
+                'nama_mapel' => $mapel?->nama_mapel,
             ],
             'kelas_terkait' => $kelases,
-            'created_at' => $first->created_at,
-            'updated_at' => $first->updated_at,
+            'created_at' => $materi->created_at,
+            'updated_at' => $materi->updated_at,
         ]);
     }
 
     /**
-     * GURU: Tambah materi baru.
+     * GURU: Tambah materi baru (mendukung status: draft, scheduled, published).
      */
     public function guruStore(Request $request)
     {
@@ -235,20 +255,30 @@ class MateriController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
+        $request->merge([
+            'status' => $request->input('status', 'published'),
+        ]);
+
         $validator = Validator::make($request->all(), [
             'judul' => ['required', 'string', 'max:200'],
-            'mapel_id' => ['required', 'integer', 'exists:mapels,id'],
-            'tingkatan' => ['required', 'in:7,8,9'],
-            'pengampu_kelas_ids' => ['required', 'array', 'min:1'],
+            'status' => ['required', 'in:draft,scheduled,published'],
+            'published_at' => ['nullable', 'required_if:status,scheduled', 'date', 'after:now'],
+            'mapel_id' => ['nullable', 'required_if:status,scheduled,published', 'integer', 'exists:mapels,id'],
+            'tingkatan' => ['nullable', 'required_if:status,scheduled,published', 'in:7,8,9'],
+            'pengampu_kelas_ids' => ['nullable', 'required_if:status,scheduled,published', 'array', 'min:1'],
             'pengampu_kelas_ids.*' => ['required', 'integer', 'distinct', 'exists:pengampu_kelas,id'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
-            'file_materi' => ['required', 'file', 'mimes:pdf,ppt,pptx', 'max:10240'],
+            'file_materi' => ['nullable', 'required_if:status,scheduled,published', 'file', 'mimes:pdf,ppt,pptx', 'max:10240'],
             'url_youtube' => ['nullable', 'url', 'max:2048'],
         ], [
-            'file_materi.required' => 'File materi wajib diunggah (PDF/PPT/PPTX).',
+            'mapel_id.required_if' => 'Mata pelajaran wajib dipilih untuk materi yang diterbitkan atau dijadwalkan.',
+            'tingkatan.required_if' => 'Tingkatan kelas wajib dipilih untuk materi yang diterbitkan atau dijadwalkan.',
+            'file_materi.required_if' => 'File materi wajib diunggah (PDF/PPT/PPTX) untuk materi yang diterbitkan atau dijadwalkan.',
             'file_materi.mimes' => 'Format file harus PDF, PPT, atau PPTX.',
             'file_materi.max' => 'Ukuran file maksimal 10 MB.',
-            'pengampu_kelas_ids.required' => 'Pilih minimal satu kelas sasaran.',
+            'pengampu_kelas_ids.required_if' => 'Pilih minimal satu kelas sasaran.',
+            'published_at.required_if' => 'Jadwal waktu peluncuran wajib diisi.',
+            'published_at.after' => 'Jadwal waktu peluncuran harus berada di masa depan.',
         ]);
 
         if ($validator->fails()) {
@@ -256,60 +286,86 @@ class MateriController extends Controller
         }
 
         $validated = $validator->validated();
+        $status = $validated['status'];
+        $submittedKelasIds = $validated['pengampu_kelas_ids'] ?? [];
+        $mapelId = $validated['mapel_id'] ?? null;
+        $tingkatan = $validated['tingkatan'] ?? null;
 
-        $validPengampu = PengampuKelas::whereIn('id', $validated['pengampu_kelas_ids'])
-            ->whereHas('guruMapel', function ($q) use ($guruId, $validated) {
-                $q->where('guru_id', $guruId)
-                  ->where('mapel_id', $validated['mapel_id']);
-            })
-            ->whereHas('kelas', function ($q) use ($validated) {
-                $q->where('tingkatan', $validated['tingkatan']);
-            })
-            ->pluck('id')
-            ->toArray();
+        $validPengampus = collect();
+        $validPengampuIds = [];
 
-        if (count($validPengampu) !== count($validated['pengampu_kelas_ids'])) {
-            return $this->errorResponse('Terdapat kelas sasaran yang tidak valid atau bukan wewenang Anda.', 422);
+        if (!empty($submittedKelasIds)) {
+            $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->whereIn('id', $submittedKelasIds)
+                ->whereHas('guruMapel', function ($q) use ($guruId, $mapelId) {
+                    $q->where('guru_id', $guruId)
+                        ->when($mapelId, fn ($sq) => $sq->where('mapel_id', $mapelId));
+                })
+                ->whereHas('kelas', function ($q) use ($tingkatan) {
+                    $q->when($tingkatan, fn ($sq) => $sq->where('tingkatan', $tingkatan));
+                })
+                ->get();
+
+            $validPengampuIds = $validPengampus->pluck('id')->toArray();
+
+            if (count($validPengampuIds) !== count($submittedKelasIds)) {
+                return $this->errorResponse('Terdapat kelas sasaran yang tidak valid atau bukan wewenang Anda.', 422);
+            }
         }
 
         $judul = trim($validated['judul']);
 
-        $duplicateMateris = Materi::with('pengampuKelas.kelas')
-            ->whereIn('pengampu_kelas_id', $validPengampu)
-            ->whereRaw('LOWER(judul) = ?', [Str::lower($judul)])
-            ->get();
+        if (!empty($validPengampuIds)) {
+            $duplicateMateris = Materi::with(['pengampuKelases.kelas'])
+                ->whereHas('pengampuKelases', fn ($q) => $q->whereIn('pengampu_kelas.id', $validPengampuIds))
+                ->whereRaw('LOWER(judul) = ?', [Str::lower($judul)])
+                ->get();
 
-        if ($duplicateMateris->isNotEmpty()) {
-            $namaKelasBentrok = $duplicateMateris
-                ->map(fn ($m) => $m->pengampuKelas?->kelas?->nama_kelas)
-                ->filter()
-                ->unique()
-                ->implode(', ');
+            if ($duplicateMateris->isNotEmpty()) {
+                $namaKelasBentrok = $duplicateMateris
+                    ->flatMap(fn ($m) => $m->pengampuKelases->whereIn('id', $validPengampuIds))
+                    ->map(fn ($pk) => $pk->kelas?->nama_kelas)
+                    ->filter()
+                    ->unique()
+                    ->implode(', ');
 
-            return $this->validationErrorResponse([
-                'judul' => ["Materi dengan judul \"{$judul}\" sudah ada pada kelas: {$namaKelasBentrok}."],
-            ]);
+                return $this->validationErrorResponse([
+                    'judul' => ["Materi dengan judul \"{$judul}\" sudah ada pada kelas: {$namaKelasBentrok}."],
+                ]);
+            }
         }
 
-        $path = $request->file('file_materi')->store('materi_files', 'local');
-        $idGrubMateri = (string) Str::uuid();
-        $firstCreated = null;
+        $guruMapelId = $validPengampus->first()?->guru_mapel_id
+            ?? ($mapelId ? GuruMapel::where('guru_id', $guruId)->where('mapel_id', $mapelId)->value('id') : null);
+
+        $path = $request->hasFile('file_materi')
+            ? $request->file('file_materi')->store('materi_files', 'local')
+            : null;
+
+        $publishedAt = match ($status) {
+            'published' => now(),
+            'scheduled' => Carbon::parse($validated['published_at']),
+            default     => null,
+        };
+
+        $materi = null;
 
         try {
-            DB::transaction(function () use ($validated, $judul, $validPengampu, $path, $idGrubMateri, &$firstCreated) {
-                foreach ($validPengampu as $pkId) {
-                    $created = Materi::create([
-                        'judul' => $judul,
-                        'deskripsi' => $validated['deskripsi'] ?? null,
-                        'file_materi' => $path,
-                        'url_youtube' => $validated['url_youtube'] ?? null,
-                        'pengampu_kelas_id' => $pkId,
-                        'id_grub_materi' => $idGrubMateri,
-                    ]);
-                    if (!$firstCreated) {
-                        $firstCreated = $created;
-                    }
-                }
+            DB::transaction(function () use ($validated, $judul, $guruId, $guruMapelId, $tingkatan, $status, $publishedAt, $validPengampuIds, $path, &$materi) {
+                $materi = Materi::create([
+                    'guru_id' => $guruId,
+                    'guru_mapel_id' => $guruMapelId,
+                    'tingkatan' => $tingkatan,
+                    'judul' => $judul,
+                    'deskripsi' => $validated['deskripsi'] ?? null,
+                    'file_materi' => $path,
+                    'url_youtube' => $validated['url_youtube'] ?? null,
+                    'status' => $status,
+                    'published_at' => $publishedAt,
+                    'notifikasi_terkirim' => $status === 'published',
+                ]);
+
+                $materi->pengampuKelases()->sync($validPengampuIds);
             });
         } catch (\Throwable $e) {
             if ($path && Storage::disk('local')->exists($path)) {
@@ -318,32 +374,28 @@ class MateriController extends Controller
             throw $e;
         }
 
-        // Kirim notifikasi interaktif ke seluruh siswa pada kelas sasaran
-        foreach ($validPengampu as $pkId) {
-            $pk = PengampuKelas::with('guruMapel.mapel')->find($pkId);
-            if ($pk) {
-                $mapelId = $pk->guruMapel?->mapel_id;
-                $mapelNama = $pk->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran';
-                $targetUrl = $mapelId ? route('siswa.mapel.show', $mapelId) : route('siswa.mapel');
-                Notifikasi::kirimKeKelas(
-                    $pk->kelas_id,
-                    "Materi Baru: {$judul}",
-                    "Guru telah membagikan materi pembelajaran baru untuk mata pelajaran {$mapelNama}.",
-                    'materi_baru',
-                    $targetUrl,
-                    $mapelId
-                );
-            }
+        if ($status === 'published' && $materi) {
+            $materi->kirimNotifikasiRilis($validPengampus);
         }
 
+        $msg = match ($status) {
+            'draft' => 'Materi berhasil disimpan sebagai Draft.',
+            'scheduled' => 'Materi berhasil dijadwalkan untuk rilis pada ' . Carbon::parse($publishedAt)->format('d M Y, H:i') . '.',
+            default => 'Materi berhasil ditambahkan ke ' . count($validPengampuIds) . ' kelas.',
+        };
+
         return $this->createdResponse([
-            'id_grub_materi' => $idGrubMateri,
-            'file_url' => $firstCreated ? url("/api/file/materi/{$firstCreated->id}") : null,
-        ], 'Materi berhasil ditambahkan ke ' . count($validPengampu) . ' kelas.');
+            'id' => $materi->id,
+            'id_grub_materi' => (string) $materi->id,
+            'status' => $materi->status,
+            'status_label' => $materi->status_label,
+            'published_at' => $materi->published_at?->toIso8601String(),
+            'file_url' => ($materi && $materi->file_materi) ? url("/api/file/materi/{$materi->id}") : null,
+        ], $msg);
     }
 
     /**
-     * GURU: Perbarui grup materi.
+     * GURU: Perbarui materi.
      */
     public function guruUpdate(Request $request, string $id_grub_materi)
     {
@@ -352,28 +404,53 @@ class MateriController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
-        $materis = Materi::where('id_grub_materi', $id_grub_materi)
-            ->with(['pengampuKelas.guruMapel', 'pengampuKelas.kelas'])
-            ->get();
+        $materi = Materi::with(['guruMapel', 'pengampuKelases.guruMapel', 'pengampuKelases.kelas'])
+            ->find($id_grub_materi);
 
-        if ($materis->isEmpty()) {
+        if (!$materi) {
             return $this->notFoundResponse('Materi tidak ditemukan.');
         }
 
-        $firstMateri = $materis->first();
-        if ($firstMateri->pengampuKelas?->guruMapel?->guru_id !== $guruId) {
+        $ownerGuruId = $materi->guru_id
+            ?? $materi->guruMapel?->guru_id
+            ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
+
+        if ((int) $ownerGuruId !== (int) $guruId) {
             return $this->forbiddenResponse('Akses ditolak.');
         }
 
+        $materi->sinkronisasiStatus();
+        $wasPublished = $materi->isEffectivelyPublished();
+
+        if ($wasPublished && in_array($request->input('status'), ['draft', 'scheduled'], true)) {
+            return $this->errorResponse('Materi yang sudah diterbitkan tidak dapat dikembalikan ke Draft atau dijadwalkan ulang.', 422);
+        }
+
+        $targetStatus = $wasPublished ? 'published' : $request->input('status', $materi->status ?? 'published');
+        $request->merge(['status' => $targetStatus]);
+
         $validator = Validator::make($request->all(), [
             'judul' => ['required', 'string', 'max:200'],
+            'status' => ['required', 'in:draft,scheduled,published'],
+            'published_at' => ['nullable', 'required_if:status,scheduled', 'date', 'after:now'],
             'mapel_id' => ['nullable', 'integer', 'exists:mapels,id'],
             'tingkatan' => ['nullable', 'in:7,8,9'],
-            'pengampu_kelas_ids' => ['nullable', 'array'],
+            'pengampu_kelas_ids' => ['nullable', 'required_if:status,scheduled,published', 'array', 'min:1'],
             'pengampu_kelas_ids.*' => ['required', 'integer', 'distinct', 'exists:pengampu_kelas,id'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
-            'file_materi' => ['nullable', 'file', 'mimes:pdf,ppt,pptx', 'max:10240'],
+            'file_materi' => [
+                ($targetStatus !== 'draft' && empty($materi->file_materi)) ? 'required' : 'nullable',
+                'file',
+                'mimes:pdf,ppt,pptx',
+                'max:10240',
+            ],
             'url_youtube' => ['nullable', 'url', 'max:2048'],
+        ], [
+            'pengampu_kelas_ids.required_if' => 'Pilih minimal satu kelas sasaran.',
+            'pengampu_kelas_ids.min' => 'Pilih minimal satu kelas sasaran.',
+            'file_materi.required' => 'File materi wajib diunggah (PDF/PPT/PPTX) untuk materi yang diterbitkan atau dijadwalkan.',
+            'published_at.required_if' => 'Jadwal waktu peluncuran wajib diisi.',
+            'published_at.after' => 'Jadwal waktu peluncuran harus berada di masa depan.',
         ]);
 
         if ($validator->fails()) {
@@ -383,56 +460,56 @@ class MateriController extends Controller
         $validated = $validator->validated();
         $submittedPengampuIds = $validated['pengampu_kelas_ids'] ?? [];
 
-        if (empty($submittedPengampuIds)) {
-            $filePath = $firstMateri->file_materi;
-            if ($filePath) {
-                Storage::disk('local')->delete($filePath);
-                Storage::disk('public')->delete($filePath);
+        $firstPk = $materi->pengampuKelases->first();
+        $targetMapelId = $validated['mapel_id'] ?? $materi->guruMapel?->mapel_id ?? $firstPk?->guruMapel?->mapel_id;
+        $targetTingkatan = $validated['tingkatan'] ?? $materi->tingkatan ?? $firstPk?->kelas?->tingkatan;
+
+        $validPengampus = collect();
+        $validPengampuIds = [];
+
+        if (!empty($submittedPengampuIds)) {
+            $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->whereIn('id', $submittedPengampuIds)
+                ->whereHas('guruMapel', function ($q) use ($guruId, $targetMapelId) {
+                    $q->where('guru_id', $guruId)
+                        ->when($targetMapelId, fn ($sq) => $sq->where('mapel_id', $targetMapelId));
+                })
+                ->whereHas('kelas', function ($q) use ($targetTingkatan) {
+                    $q->when($targetTingkatan, fn ($sq) => $sq->where('tingkatan', $targetTingkatan));
+                })
+                ->get();
+
+            $validPengampuIds = $validPengampus->pluck('id')->toArray();
+
+            if (count($validPengampuIds) !== count($submittedPengampuIds)) {
+                return $this->errorResponse('Terdapat kelas sasaran yang tidak valid atau bukan wewenang Anda.', 422);
             }
-            Materi::where('id_grub_materi', $id_grub_materi)->delete();
-
-            return $this->successResponse(null, 'Materi berhasil dihapus dari seluruh kelas.');
-        }
-
-        $targetMapelId = $validated['mapel_id'] ?? $firstMateri->pengampuKelas?->guruMapel?->mapel_id;
-        $targetTingkatan = $validated['tingkatan'] ?? $firstMateri->pengampuKelas?->kelas?->tingkatan;
-
-        $validPengampu = PengampuKelas::whereIn('id', $submittedPengampuIds)
-            ->whereHas('guruMapel', function ($q) use ($guruId, $targetMapelId) {
-                $q->where('guru_id', $guruId)
-                  ->when($targetMapelId, fn ($sq) => $sq->where('mapel_id', $targetMapelId));
-            })
-            ->whereHas('kelas', function ($q) use ($targetTingkatan) {
-                $q->when($targetTingkatan, fn ($sq) => $sq->where('tingkatan', $targetTingkatan));
-            })
-            ->pluck('id')
-            ->toArray();
-
-        if (count($validPengampu) !== count($submittedPengampuIds)) {
-            return $this->errorResponse('Terdapat kelas sasaran yang tidak valid atau bukan wewenang Anda.', 422);
         }
 
         $judul = trim($validated['judul']);
 
-        $duplicateMateris = Materi::with('pengampuKelas.kelas')
-            ->whereIn('pengampu_kelas_id', $validPengampu)
-            ->where('id_grub_materi', '!=', $id_grub_materi)
-            ->whereRaw('LOWER(judul) = ?', [Str::lower($judul)])
-            ->get();
+        if (!empty($validPengampuIds)) {
+            $duplicateMateris = Materi::with(['pengampuKelases.kelas'])
+                ->where('id', '!=', $materi->id)
+                ->whereHas('pengampuKelases', fn ($q) => $q->whereIn('pengampu_kelas.id', $validPengampuIds))
+                ->whereRaw('LOWER(judul) = ?', [Str::lower($judul)])
+                ->get();
 
-        if ($duplicateMateris->isNotEmpty()) {
-            $namaKelasBentrok = $duplicateMateris
-                ->map(fn ($m) => $m->pengampuKelas?->kelas?->nama_kelas)
-                ->filter()
-                ->unique()
-                ->implode(', ');
+            if ($duplicateMateris->isNotEmpty()) {
+                $namaKelasBentrok = $duplicateMateris
+                    ->flatMap(fn ($m) => $m->pengampuKelases->whereIn('id', $validPengampuIds))
+                    ->map(fn ($pk) => $pk->kelas?->nama_kelas)
+                    ->filter()
+                    ->unique()
+                    ->implode(', ');
 
-            return $this->validationErrorResponse([
-                'judul' => ["Materi dengan judul \"{$judul}\" sudah ada pada kelas: {$namaKelasBentrok}."],
-            ]);
+                return $this->validationErrorResponse([
+                    'judul' => ["Materi dengan judul \"{$judul}\" sudah ada pada kelas: {$namaKelasBentrok}."],
+                ]);
+            }
         }
 
-        $oldFilePath = $firstMateri->file_materi;
+        $oldFilePath = $materi->file_materi;
         $newFilePath = null;
         $filePath = $oldFilePath;
 
@@ -441,40 +518,33 @@ class MateriController extends Controller
             $filePath = $newFilePath;
         }
 
-        $existingKelasIds = $materis->pluck('pengampu_kelas_id')->toArray();
-        $addedIds = array_diff($validPengampu, $existingKelasIds);
+        $existingKelasIds = $materi->pengampuKelases->pluck('id')->toArray();
+        $addedIds = array_diff($validPengampuIds, $existingKelasIds);
+
+        $guruMapelId = $validPengampus->first()?->guru_mapel_id
+            ?? ($targetMapelId ? GuruMapel::where('guru_id', $guruId)->where('mapel_id', $targetMapelId)->value('id') : $materi->guru_mapel_id);
+
+        $publishedAt = match ($targetStatus) {
+            'published' => $wasPublished ? ($materi->published_at ?? now()) : now(),
+            'scheduled' => Carbon::parse($validated['published_at']),
+            default     => null,
+        };
 
         try {
-            DB::transaction(function () use ($validated, $judul, $id_grub_materi, $existingKelasIds, $validPengampu, $addedIds, $filePath) {
-                $removedIds = array_diff($existingKelasIds, $validPengampu);
-                if (!empty($removedIds)) {
-                    Materi::where('id_grub_materi', $id_grub_materi)
-                        ->whereIn('pengampu_kelas_id', $removedIds)
-                        ->delete();
-                }
+            DB::transaction(function () use ($validated, $materi, $judul, $guruId, $guruMapelId, $targetTingkatan, $targetStatus, $publishedAt, $validPengampuIds, $filePath) {
+                $materi->update([
+                    'guru_id' => $guruId,
+                    'guru_mapel_id' => $guruMapelId,
+                    'tingkatan' => $targetTingkatan,
+                    'judul' => $judul,
+                    'deskripsi' => $validated['deskripsi'] ?? null,
+                    'file_materi' => $filePath,
+                    'url_youtube' => $validated['url_youtube'] ?? null,
+                    'status' => $targetStatus,
+                    'published_at' => $publishedAt,
+                ]);
 
-                $keptIds = array_intersect($existingKelasIds, $validPengampu);
-                if (!empty($keptIds)) {
-                    Materi::where('id_grub_materi', $id_grub_materi)
-                        ->whereIn('pengampu_kelas_id', $keptIds)
-                        ->update([
-                            'judul' => $judul,
-                            'deskripsi' => $validated['deskripsi'] ?? null,
-                            'file_materi' => $filePath,
-                            'url_youtube' => $validated['url_youtube'] ?? null,
-                        ]);
-                }
-
-                foreach ($addedIds as $pkId) {
-                    Materi::create([
-                        'judul' => $judul,
-                        'deskripsi' => $validated['deskripsi'] ?? null,
-                        'file_materi' => $filePath,
-                        'url_youtube' => $validated['url_youtube'] ?? null,
-                        'pengampu_kelas_id' => $pkId,
-                        'id_grub_materi' => $id_grub_materi,
-                    ]);
-                }
+                $materi->pengampuKelases()->sync($validPengampuIds);
             });
         } catch (\Throwable $e) {
             if ($newFilePath && Storage::disk('local')->exists($newFilePath)) {
@@ -484,37 +554,85 @@ class MateriController extends Controller
         }
 
         if ($newFilePath && $oldFilePath && $oldFilePath !== $newFilePath) {
-            Storage::disk('local')->delete($oldFilePath);
-            Storage::disk('public')->delete($oldFilePath);
+            Materi::deletePhysicalFileIfUnused($oldFilePath, $materi->id);
         }
 
-        foreach ($addedIds as $pkId) {
-            $pk = PengampuKelas::with('guruMapel.mapel')->find($pkId);
-            if ($pk) {
-                $mapelId = $pk->guruMapel?->mapel_id;
-                $mapelNama = $pk->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran';
-                $targetUrl = $mapelId ? route('siswa.mapel.show', $mapelId) : route('siswa.mapel');
-                Notifikasi::kirimKeKelas(
-                    $pk->kelas_id,
-                    "Materi Baru: {$judul}",
-                    "Guru telah membagikan materi pembelajaran baru untuk mata pelajaran {$mapelNama}.",
-                    'materi_baru',
-                    $targetUrl,
-                    $mapelId
-                );
+        if ($targetStatus === 'published') {
+            if (!$wasPublished || !$materi->notifikasi_terkirim) {
+                $materi->kirimNotifikasiRilis($validPengampus);
+                $materi->forceFill(['notifikasi_terkirim' => true])->saveQuietly();
+            } elseif (!empty($addedIds)) {
+                $addedPengampus = $validPengampus->whereIn('id', $addedIds);
+                $materi->kirimNotifikasiRilis($addedPengampus);
             }
         }
 
-        $updatedFirst = Materi::where('id_grub_materi', $id_grub_materi)->first();
-
         return $this->successResponse([
-            'id_grub_materi' => $id_grub_materi,
-            'file_url' => ($filePath && $updatedFirst) ? url("/api/file/materi/{$updatedFirst->id}") : null,
-        ], 'Grup materi berhasil diperbarui.');
+            'id' => $materi->id,
+            'id_grub_materi' => (string) $materi->id,
+            'status' => $materi->status,
+            'status_label' => $materi->status_label,
+            'published_at' => $materi->published_at?->toIso8601String(),
+            'file_url' => $filePath ? url("/api/file/materi/{$materi->id}") : null,
+        ], 'Materi berhasil diperbarui.');
     }
 
     /**
-     * GURU: Hapus grup materi.
+     * GURU: Aksi cepat Terbitkan Sekarang dari Draft / Scheduled.
+     */
+    public function guruPublish(Request $request, string $id_grub_materi)
+    {
+        $guruId = $request->user()?->guru?->id;
+        if (!$guruId) {
+            return $this->notFoundResponse('Profil guru tidak ditemukan.');
+        }
+
+        $materi = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
+            ->find($id_grub_materi);
+
+        if (!$materi) {
+            return $this->notFoundResponse('Materi tidak ditemukan.');
+        }
+
+        $ownerGuruId = $materi->guru_id
+            ?? $materi->guruMapel?->guru_id
+            ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
+
+        if ((int) $ownerGuruId !== (int) $guruId) {
+            return $this->forbiddenResponse('Akses ditolak.');
+        }
+
+        if ($materi->isEffectivelyPublished()) {
+            $materi->sinkronisasiStatus();
+            return $this->successResponse([
+                'id' => $materi->id,
+                'status' => $materi->status,
+            ], 'Materi sudah berstatus Terbit.');
+        }
+
+        if (empty($materi->file_materi) || $materi->pengampuKelases->isEmpty()) {
+            return $this->errorResponse('Lengkapi berkas materi (PDF/PPT) dan pilih minimal satu kelas sasaran sebelum menerbitkan materi.', 422);
+        }
+
+        $materi->update([
+            'status' => 'published',
+            'published_at' => now(),
+            'notifikasi_terkirim' => true,
+        ]);
+
+        $materi->kirimNotifikasiRilis($materi->pengampuKelases);
+
+        return $this->successResponse([
+            'id' => $materi->id,
+            'id_grub_materi' => (string) $materi->id,
+            'status' => $materi->status,
+            'status_label' => $materi->status_label,
+            'published_at' => $materi->published_at?->toIso8601String(),
+        ], 'Materi berhasil diterbitkan.');
+    }
+
+    /**
+     * GURU: Hapus materi.
      */
     public function guruDestroy(Request $request, string $id_grub_materi)
     {
@@ -523,25 +641,27 @@ class MateriController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
-        $materis = Materi::where('id_grub_materi', $id_grub_materi)
-            ->with('pengampuKelas.guruMapel')
-            ->get();
+        $materi = Materi::with(['guruMapel', 'pengampuKelases.guruMapel'])
+            ->find($id_grub_materi);
 
-        if ($materis->isEmpty()) {
+        if (!$materi) {
             return $this->notFoundResponse('Materi tidak ditemukan.');
         }
 
-        $firstMateri = $materis->first();
-        if ($firstMateri->pengampuKelas?->guruMapel?->guru_id !== $guruId) {
+        $ownerGuruId = $materi->guru_id
+            ?? $materi->guruMapel?->guru_id
+            ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
+
+        if ((int) $ownerGuruId !== (int) $guruId) {
             return $this->forbiddenResponse('Akses ditolak.');
         }
 
-        if ($firstMateri->file_materi) {
-            Storage::disk('local')->delete($firstMateri->file_materi);
-            Storage::disk('public')->delete($firstMateri->file_materi);
-        }
+        $filePath = $materi->file_materi;
+        $materiId = $materi->id;
 
-        Materi::where('id_grub_materi', $id_grub_materi)->delete();
+        $materi->delete();
+
+        Materi::deletePhysicalFileIfUnused($filePath, $materiId);
 
         return $this->successResponse(null, 'Materi berhasil dihapus.');
     }
@@ -559,13 +679,17 @@ class MateriController extends Controller
             return $this->notFoundResponse('Data kelas siswa tidak ditemukan.');
         }
 
+        Materi::sinkronisasiTerjadwal();
+
         $daftarMapel = Mapel::forSiswa($siswa)->whereHas('pengampuKelases', function ($q) use ($kelasId) {
             $q->where('kelas_id', $kelasId);
         })
         ->with(['pengampuKelases' => function ($q) use ($kelasId) {
             $q->where('kelas_id', $kelasId)->with([
                 'guruMapel.guru',
-                'materis',
+                'materis' => function ($mq) {
+                    $mq->published();
+                },
                 'quizzes' => function ($qq) {
                     $qq->where('status', 'published');
                 },
@@ -573,9 +697,7 @@ class MateriController extends Controller
         }])
         ->get()
         ->map(function ($mapel) {
-            $materisCount = $mapel->pengampuKelases->sum(function ($pk) {
-                return $pk->materis->count();
-            });
+            $materisCount = $mapel->pengampuKelases->flatMap->materis->unique('id')->count();
 
             $kuisCount = $mapel->pengampuKelases->sum(function ($pk) {
                 return $pk->quizzes->count();
@@ -616,6 +738,8 @@ class MateriController extends Controller
             return $this->notFoundResponse('Data kelas siswa tidak ditemukan.');
         }
 
+        Materi::sinkronisasiTerjadwal();
+
         $tahunAjaran = $anggotaKelas?->academicPeriod?->tahun_ajaran ?? $activePeriod->tahun_ajaran;
         $semester = ucfirst($anggotaKelas?->academicPeriod?->semester ?? $activePeriod->semester);
 
@@ -634,25 +758,30 @@ class MateriController extends Controller
             return $this->forbiddenResponse('Mata pelajaran ini tidak tersedia untuk kelas Anda.');
         }
 
-        $materis = Materi::with(['pengampuKelas.guruMapel.guru'])
-            ->whereHas('pengampuKelas', function ($q) use ($kelasId, $mapelId) {
+        $materis = Materi::published()
+            ->with(['guru', 'guruMapel.guru', 'pengampuKelases.guruMapel.guru'])
+            ->whereHas('pengampuKelases', function ($q) use ($kelasId, $mapelId) {
                 $q->where('kelas_id', $kelasId)
-                  ->whereHas('guruMapel', function ($gq) use ($mapelId) {
-                      $gq->where('mapel_id', $mapelId);
-                  });
+                    ->whereHas('guruMapel', function ($gq) use ($mapelId) {
+                        $gq->where('mapel_id', $mapelId);
+                    });
             })
             ->latest()
             ->get()
-            ->map(function ($item) {
+            ->map(function (Materi $item) {
+                $guruNama = $item->guru?->nama
+                    ?? $item->guruMapel?->guru?->nama
+                    ?? $item->pengampuKelases->first()?->guruMapel?->guru?->nama;
+
                 return [
                     'id' => $item->id,
-                    'id_grub_materi' => $item->id_grub_materi,
+                    'id_grub_materi' => (string) $item->id,
                     'judul' => $item->judul,
                     'deskripsi' => $item->deskripsi,
                     'url_youtube' => $item->url_youtube,
                     'file_materi' => $item->file_materi,
                     'file_url' => $item->file_materi ? url("/api/file/materi/{$item->id}") : null,
-                    'guru' => $item->pengampuKelas?->guruMapel?->guru?->nama,
+                    'guru' => $guruNama,
                     'created_at' => $item->created_at,
                 ];
             });
@@ -668,7 +797,7 @@ class MateriController extends Controller
         ])
             ->whereHas('pengampuKelas', function ($q) use ($kelasId, $mapelId) {
                 $q->where('kelas_id', $kelasId)
-                  ->whereHas('guruMapel', fn ($gq) => $gq->where('mapel_id', $mapelId));
+                    ->whereHas('guruMapel', fn ($gq) => $gq->where('mapel_id', $mapelId));
             })
             ->latest('deadline')
             ->get()
@@ -705,7 +834,7 @@ class MateriController extends Controller
             ->whereIn('status', ['scheduled', 'published', 'completed'])
             ->whereHas('pengampuKelas', function ($q) use ($kelasId, $mapelId) {
                 $q->where('kelas_id', $kelasId)
-                  ->whereHas('guruMapel', fn ($gq) => $gq->where('mapel_id', $mapelId));
+                    ->whereHas('guruMapel', fn ($gq) => $gq->where('mapel_id', $mapelId));
             })
             ->latest('waktu_mulai')
             ->get()
