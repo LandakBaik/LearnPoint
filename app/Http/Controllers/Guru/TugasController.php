@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Guru;
 
 use App\Http\Controllers\Controller;
+use App\Models\Kelas;
+use App\Models\Mapel;
 use App\Models\Nilai;
 use App\Models\Notifikasi;
 use App\Models\PengampuKelas;
@@ -11,12 +13,13 @@ use App\Models\Soal;
 use App\Models\Menjawab;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class TugasController extends Controller
 {
-    // 1. Menampilkan daftar tugas guru
+    // 1. Menampilkan daftar tugas guru (per kelas, dengan filter Mapel & cascading kelas)
     public function index(Request $request)
     {
         $user = $request->user();
@@ -24,10 +27,68 @@ class TugasController extends Controller
 
         abort_unless($user?->role === 'guru' && $guru_id, 403);
 
-        $tugases = Tugas::with([
+        $filters = $request->validate([
+            'mapel_id' => ['nullable', 'integer', 'exists:mapels,id'],
+            'tingkatan' => ['nullable', 'in:7,8,9'],
+            'kelas_id' => ['nullable', 'integer', 'exists:kelases,id'],
+            'status' => ['nullable', 'in:semua,aktif,perlu_dinilai,deadline_terdekat,selesai'],
+            'tipe' => ['nullable', 'in:upload,pilihan_ganda'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', 'in:terbaru,terlama,deadline,judul_asc,judul_desc'],
+        ]);
+
+        $mapelId = $filters['mapel_id'] ?? null;
+        $tingkatan = $filters['tingkatan'] ?? null;
+        $kelasId = $filters['kelas_id'] ?? null;
+        $status = $filters['status'] ?? 'semua';
+        $tipe = $filters['tipe'] ?? null;
+        $search = trim($filters['search'] ?? '');
+        $sort = $filters['sort'] ?? 'terbaru';
+
+        $mapels = Mapel::query()
+            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id) {
+                $query->where('guru_id', $guru_id);
+            })
+            ->orderBy('nama_mapel')
+            ->get(['id', 'nama_mapel']);
+
+        if ($mapelId && !$mapels->contains('id', (int) $mapelId)) {
+            $mapelId = null;
+            $filters['mapel_id'] = null;
+        }
+
+        $tingkatanOptions = Kelas::query()
+            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id, $mapelId) {
+                $query->where('guru_id', $guru_id)
+                    ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+            })
+            ->distinct()
+            ->orderBy('tingkatan')
+            ->pluck('tingkatan');
+
+        if ($tingkatan && !$tingkatanOptions->contains($tingkatan)) {
+            $tingkatan = null;
+            $filters['tingkatan'] = null;
+        }
+
+        $kelasOptions = Kelas::query()
+            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id, $mapelId) {
+                $query->where('guru_id', $guru_id)
+                    ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+            })
+            ->when($tingkatan, fn ($q) => $q->where('tingkatan', $tingkatan))
+            ->orderBy('tingkatan')
+            ->orderBy('nama_kelas')
+            ->get(['id', 'nama_kelas', 'tingkatan']);
+
+        if ($kelasId && !$kelasOptions->contains('id', (int) $kelasId)) {
+            $kelasId = null;
+            $filters['kelas_id'] = null;
+        }
+
+        $allGuruTugases = Tugas::with([
             'pengampuKelas.guruMapel.mapel',
             'pengampuKelas.kelas',
-            'soals'
         ])
             ->whereHas('pengampuKelas.guruMapel', function ($query) use ($guru_id) {
                 $query->where('guru_id', $guru_id);
@@ -41,54 +102,116 @@ class TugasController extends Controller
             ->latest()
             ->get();
 
-        // Mengambil kelas dan mata pelajaran yang diampu guru.
-        $pengampuKelases = PengampuKelas::with([
-            'guruMapel.mapel',
-            'kelas'
-        ])
-            ->whereHas('guruMapel', function ($query) use ($guru_id) {
-                $query->where('guru_id', $guru_id);
-            })
-            ->get();
+        $totalSemuaTugas = $allGuruTugases->count();
+        $mapelTugasCounts = $allGuruTugases
+            ->groupBy(fn (Tugas $t) => (string) ($t->pengampuKelas?->guruMapel?->mapel_id ?? ''))
+            ->map(fn ($items) => $items->count());
 
-        $kelases = $pengampuKelases->pluck('kelas')
-            ->unique('id')
-            ->filter();
+        // Filter berdasarkan mapel, tingkatan, kelas, tipe, dan pencarian
+        $scopedTugases = $allGuruTugases->filter(function (Tugas $t) use ($mapelId, $tingkatan, $kelasId, $tipe, $search) {
+            if ($mapelId && (int) ($t->pengampuKelas?->guruMapel?->mapel_id ?? 0) !== (int) $mapelId) {
+                return false;
+            }
 
-        $mapels = $pengampuKelases->pluck('guruMapel.mapel')
-            ->unique('id')
-            ->filter();
+            if ($tingkatan && (string) ($t->pengampuKelas?->kelas?->tingkatan ?? '') !== (string) $tingkatan) {
+                return false;
+            }
 
-        // Statistik tugas.
-        $totalTugas = $tugases->count();
+            if ($kelasId && (int) ($t->pengampuKelas?->kelas_id ?? 0) !== (int) $kelasId) {
+                return false;
+            }
 
-        $tugasAktif = $tugases->filter(function ($item) {
-            return $item->deadline &&
-                Carbon::parse($item->deadline)->isFuture();
+            if ($tipe && $t->tipe !== $tipe) {
+                return false;
+            }
+
+            if ($search !== '' && stripos((string) $t->judul, $search) === false) {
+                return false;
+            }
+
+            return true;
         });
 
-        $totalAktif = $tugasAktif->count();
-        $totalSelesai = $totalTugas - $totalAktif;
+        $now = now();
+        $next24h = $now->copy()->addHours(24);
 
-        $perluDinilai = Nilai::whereNull('nilai')
-            ->whereHas('tugas.pengampuKelas.guruMapel', function ($query) use ($guru_id) {
-                $query->where('guru_id', $guru_id);
-            })
-            ->count();
+        // Statistik pada cakupan filter saat ini (sebelum filter status agar 4 kartu stat tetap informatif)
+        $totalTugas = $scopedTugases->count();
 
-        $deadlineTerdekat = $tugasAktif->filter(function ($item) {
-            return Carbon::parse($item->deadline)
-                ->lessThanOrEqualTo(now()->addHours(24));
+        $totalAktif = $scopedTugases->filter(function (Tugas $t) use ($now) {
+            return $t->deadline && Carbon::parse($t->deadline)->greaterThanOrEqualTo($now);
         })->count();
+
+        $perluDinilai = $scopedTugases->sum(function (Tugas $t) {
+            return max(0, ($t->pengumpulans_count ?? 0) - ($t->pengumpulans_dinilai_count ?? 0));
+        });
+
+        $deadlineTerdekat = $scopedTugases->filter(function (Tugas $t) use ($now, $next24h) {
+            if (!$t->deadline) {
+                return false;
+            }
+            $d = Carbon::parse($t->deadline);
+            return $d->greaterThanOrEqualTo($now) && $d->lessThanOrEqualTo($next24h);
+        })->count();
+
+        // Terapkan filter status
+        $filteredTugases = $scopedTugases->filter(function (Tugas $t) use ($status, $now, $next24h) {
+            if ($status === 'semua') {
+                return true;
+            }
+
+            $deadline = $t->deadline ? Carbon::parse($t->deadline) : null;
+            $isAktif = $deadline && $deadline->greaterThanOrEqualTo($now);
+            $belumDinilai = max(0, ($t->pengumpulans_count ?? 0) - ($t->pengumpulans_dinilai_count ?? 0));
+
+            return match ($status) {
+                'aktif' => $isAktif,
+                'perlu_dinilai' => $belumDinilai > 0,
+                'deadline_terdekat' => $isAktif && $deadline->lessThanOrEqualTo($next24h),
+                'selesai' => !$isAktif && $belumDinilai === 0,
+                default => true,
+            };
+        });
+
+        // Urutkan tugas
+        $sortedTugases = match ($sort) {
+            'terlama' => $filteredTugases->sortBy(fn (Tugas $t) => $t->created_at?->timestamp ?? 0),
+            'deadline' => $filteredTugases->sortBy(fn (Tugas $t) => $t->deadline?->timestamp ?? PHP_INT_MAX),
+            'judul_asc' => $filteredTugases->sortBy(fn (Tugas $t) => mb_strtolower((string) $t->judul)),
+            'judul_desc' => $filteredTugases->sortByDesc(fn (Tugas $t) => mb_strtolower((string) $t->judul)),
+            default => $filteredTugases->sortByDesc(fn (Tugas $t) => $t->created_at?->timestamp ?? 0),
+        };
+
+        $sortedTugases = $sortedTugases->values();
+
+        $perPage = 10;
+        $currentPage = LengthAwarePaginator::resolveCurrentPage();
+        $paginatedItems = $sortedTugases->slice(($currentPage - 1) * $perPage, $perPage)->values();
+
+        $tugases = new LengthAwarePaginator(
+            $paginatedItems,
+            $sortedTugases->count(),
+            $perPage,
+            $currentPage,
+            [
+                'path' => $request->url(),
+                'query' => $request->query(),
+            ]
+        );
+
+        $filters['status'] = $status;
+        $filters['sort'] = $sort;
 
         return view('guru.kelola_tugas.index', compact(
             'tugases',
-            'pengampuKelases',
-            'kelases',
             'mapels',
+            'mapelTugasCounts',
+            'totalSemuaTugas',
+            'tingkatanOptions',
+            'kelasOptions',
+            'filters',
             'totalTugas',
             'totalAktif',
-            'totalSelesai',
             'perluDinilai',
             'deadlineTerdekat'
         ));
@@ -269,32 +392,59 @@ class TugasController extends Controller
         ]);
     }
 
-    // 5. Menyimpan soal pilihan ganda
-    private function simpanSoal(Tugas $tugas, Request $request)
+    // Upload gambar soal sekali agar bisa dipakai bersama oleh seluruh kelas dalam 1 grup
+    private function uploadGambarSoalSekali(Request $request): array
     {
+        $uploaded = [];
+        $daftarSoal = $request->input('soal', []);
+
+        foreach ($daftarSoal as $originalKey => $item) {
+            $gambarBaru = $request->file("soal.$originalKey.gambar");
+            if ($gambarBaru) {
+                $uploaded[$originalKey] = $gambarBaru->store('gambar_soal', 'public');
+            }
+        }
+
+        return $uploaded;
+    }
+
+    // 5. Menyimpan soal pilihan ganda (mendukung sinkronisasi lintas kelas dalam 1 grup)
+    private function simpanSoal(
+        Tugas $tugas,
+        Request $request,
+        array $uploadedGambarByKey = [],
+        array $fallbackGambarByUrutan = []
+    ): array {
+        $gambarLamaTerdampak = [];
+
         if ($tugas->tipe !== 'pilihan_ganda') {
             $soalsLama = Soal::where('tugas_id', $tugas->id)->get();
 
             foreach ($soalsLama as $soalLama) {
                 if ($soalLama->gambar) {
-                    Storage::disk('public')->delete($soalLama->gambar);
+                    $gambarLamaTerdampak[] = $soalLama->gambar;
                 }
             }
 
             Soal::where('tugas_id', $tugas->id)->delete();
 
-            return;
+            return $gambarLamaTerdampak;
         }
 
         $daftarSoal = $request->input('soal', []);
         $totalSoal = count($daftarSoal);
 
         if ($totalSoal === 0) {
-            return;
+            return $gambarLamaTerdampak;
         }
 
         $bobotPerSoal = 100 / $totalSoal;
         $soalIdsDipertahankan = [];
+
+        $existingSoalsByUrutan = Soal::where('tugas_id', $tugas->id)
+            ->orderBy('urutan')
+            ->get()
+            ->keyBy('urutan');
 
         $urutan = 0;
         foreach ($daftarSoal as $originalKey => $item) {
@@ -311,28 +461,26 @@ class TugasController extends Controller
                     : null;
             }
 
-            // Cari soal lama jika sedang mengedit
-            $soalId = !empty($item['id'])
-                ? (int) $item['id']
-                : null;
+            // Cari soal lama: cocokkan berdasarkan id milik tugas ini, lalu fallback berdasarkan urutan
+            $soalId = !empty($item['id']) ? (int) $item['id'] : null;
 
             $soal = $soalId
-                ? Soal::where('tugas_id', $tugas->id)
-                ->where('id', $soalId)
-                ->first()
+                ? Soal::where('tugas_id', $tugas->id)->where('id', $soalId)->first()
                 : null;
 
+            if (!$soal) {
+                $soal = $existingSoalsByUrutan->get($urutan);
+            }
+
             // Pertahankan gambar lama jika tidak upload gambar baru
-            $gambarPath = $soal?->gambar;
+            $gambarPath = $soal?->gambar ?? ($fallbackGambarByUrutan[$urutan] ?? null);
 
-            // Ambil gambar berdasarkan key asli soal agar key sparse (misal 0, 2) tidak kehilangan file
-            $gambarBaru = $request->file("soal.$originalKey.gambar");
-
-            if ($gambarBaru) {
-                $gambarPath = $gambarBaru->store(
-                    'gambar_soal',
-                    'public'
-                );
+            $gambarBaruPath = $uploadedGambarByKey[$originalKey] ?? null;
+            if ($gambarBaruPath) {
+                if ($soal?->gambar && $soal->gambar !== $gambarBaruPath) {
+                    $gambarLamaTerdampak[] = $soal->gambar;
+                }
+                $gambarPath = $gambarBaruPath;
             }
 
             $payload = [
@@ -349,18 +497,7 @@ class TugasController extends Controller
             ];
 
             if ($soal) {
-                $gambarLama = $soal->gambar;
-
                 $soal->update($payload);
-
-                // Hapus gambar lama jika diganti gambar baru
-                if (
-                    $gambarBaru &&
-                    $gambarLama &&
-                    $gambarLama !== $gambarPath
-                ) {
-                    Storage::disk('public')->delete($gambarLama);
-                }
             } else {
                 $soal = Soal::create($payload);
             }
@@ -375,11 +512,13 @@ class TugasController extends Controller
 
         foreach ($soalYangDihapus as $soal) {
             if ($soal->gambar) {
-                Storage::disk('public')->delete($soal->gambar);
+                $gambarLamaTerdampak[] = $soal->gambar;
             }
 
             $soal->delete();
         }
+
+        return $gambarLamaTerdampak;
     }
 
     // 6. Membuat tugas baru
@@ -415,11 +554,14 @@ class TugasController extends Controller
         }
 
         $filePath = null;
-
         if ($data['tipe'] === 'upload' && $request->hasFile('file_tugas_input')) {
             $filePath = $request->file('file_tugas_input')
                 ->store('lampiran_tugas', 'local');
         }
+
+        $uploadedGambarByKey = $data['tipe'] === 'pilihan_ganda'
+            ? $this->uploadGambarSoalSekali($request)
+            : [];
 
         try {
             // Membuat satu tugas untuk setiap kelas yang dipilih.
@@ -427,7 +569,8 @@ class TugasController extends Controller
                 $data,
                 $request,
                 $filePath,
-                $pengampus
+                $pengampus,
+                $uploadedGambarByKey
             ) {
                 $hasil = collect();
 
@@ -441,8 +584,8 @@ class TugasController extends Controller
                         'file_lampiran' => $filePath,
                     ]);
 
-                    // Setiap tugas memiliki soal masing-masing.
-                    $this->simpanSoal($tugas, $request);
+                    // Setiap tugas memiliki soal masing-masing dengan gambar bersama.
+                    $this->simpanSoal($tugas, $request, $uploadedGambarByKey);
 
                     $hasil->push([
                         'tugas' => $tugas,
@@ -455,6 +598,9 @@ class TugasController extends Controller
         } catch (\Throwable $e) {
             if ($filePath) {
                 Storage::disk('local')->delete($filePath);
+            }
+            foreach ($uploadedGambarByKey as $imgPath) {
+                Storage::disk('public')->delete($imgPath);
             }
 
             throw $e;
@@ -727,18 +873,29 @@ class TugasController extends Controller
         }
 
         $fileLama = $tugas->file_lampiran;
+        $hapusLampiran = $request->input('hapus_lampiran') === '1';
         $fileBaru = null;
 
-        if (
-            $data['tipe'] === 'upload' &&
-            $request->hasFile('file_tugas_input')
-        ) {
+        if ($data['tipe'] === 'upload' && $request->hasFile('file_tugas_input')) {
             $fileBaru = $request->file('file_tugas_input')
                 ->store('lampiran_tugas', 'local');
         }
 
-        $filePath = $fileBaru
-            ?? ($data['tipe'] === 'upload' ? $fileLama : null);
+        if ($data['tipe'] !== 'upload') {
+            $filePath = null;
+        } elseif ($fileBaru) {
+            $filePath = $fileBaru;
+        } elseif ($hapusLampiran) {
+            $filePath = null;
+        } else {
+            $filePath = $fileLama;
+        }
+
+        $uploadedGambarByKey = $data['tipe'] === 'pilihan_ganda'
+            ? $this->uploadGambarSoalSekali($request)
+            : [];
+
+        $gambarTerdampak = [];
 
         try {
             DB::transaction(function () use (
@@ -746,7 +903,9 @@ class TugasController extends Controller
                 $request,
                 $tugas,
                 $filePath,
-                $pengampuKelasId
+                $pengampuKelasId,
+                $uploadedGambarByKey,
+                &$gambarTerdampak
             ) {
                 $tugas->update([
                     'judul' => $data['judul'],
@@ -757,17 +916,25 @@ class TugasController extends Controller
                     'pengampu_kelas_id' => $pengampuKelasId,
                 ]);
 
-                $this->simpanSoal($tugas, $request);
+                $gambarTerdampak = $this->simpanSoal($tugas, $request, $uploadedGambarByKey);
             });
         } catch (\Throwable $e) {
             if ($fileBaru) {
                 Storage::disk('local')->delete($fileBaru);
             }
+            foreach ($uploadedGambarByKey as $imgPath) {
+                Storage::disk('public')->delete($imgPath);
+            }
 
             throw $e;
         }
 
-        // Hapus file lama hanya jika tidak dipakai tugas lain.
+        foreach (array_unique(array_filter($gambarTerdampak)) as $gambar) {
+            if (!Soal::where('gambar', $gambar)->exists() && Storage::disk('public')->exists($gambar)) {
+                Storage::disk('public')->delete($gambar);
+            }
+        }
+
         if (
             $fileLama &&
             $fileLama !== $filePath &&
@@ -777,7 +944,6 @@ class TugasController extends Controller
             Storage::disk('public')->delete($fileLama);
         }
 
-        // Setelah berhasil edit, kembali ke daftar tugas.
         return redirect()->route('guru.tugas')
             ->with('success', 'Tugas berhasil diperbarui!');
     }
@@ -800,12 +966,10 @@ class TugasController extends Controller
 
         $fileLama = $tugas->file_lampiran;
         $gambarSoals = $tugas->soals()->pluck('gambar')->filter()->all();
-
         $tugasId = $tugas->id;
 
         DB::transaction(function () use ($tugas) {
             Soal::where('tugas_id', $tugas->id)->delete();
-
             $tugas->delete();
         });
 
@@ -820,7 +984,6 @@ class TugasController extends Controller
             }
         }
 
-        // Hapus file lampiran jika ada dan tidak dipakai tugas lain.
         if (
             $fileLama &&
             !Tugas::where('file_lampiran', $fileLama)->exists()
