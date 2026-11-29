@@ -442,45 +442,51 @@ class AcademicRelocationService
      */
     protected function relocateMateri(int $materiId, PengampuKelas $targetPk, string $aksi, int $guruId): array
     {
-        $materi = Materi::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])->findOrFail($materiId);
-        $sourcePk = $materi->pengampuKelas;
+        $materi = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])->findOrFail($materiId);
+        $sourcePk = $materi->pengampuKelases->first();
 
-        if ((int) $sourcePk?->guruMapel?->guru_id !== (int) $guruId) {
+        $ownerGuruId = $materi->guru_id
+            ?? $materi->guruMapel?->guru_id
+            ?? $sourcePk?->guruMapel?->guru_id;
+
+        if ((int) $ownerGuruId !== (int) $guruId) {
             throw new \InvalidArgumentException('Anda tidak memiliki akses pada materi ini.');
         }
 
-        if ((int) $sourcePk->id === (int) $targetPk->id) {
+        $alreadyInTarget = $materi->pengampuKelases->contains('id', $targetPk->id);
+        if ($alreadyInTarget && $materi->pengampuKelases->count() === 1) {
             throw new \InvalidArgumentException('Mapel dan kelas tujuan sama dengan posisi materi saat ini.');
         }
 
         $targetLabel = ($targetPk->guruMapel?->mapel?->nama_mapel ?? 'Mapel') . ' - Kelas ' . ($targetPk->kelas?->nama_kelas ?? '');
 
         if ($aksi === 'salin') {
-            $newMateri = $materi->replicate();
-            $newMateri->pengampu_kelas_id = $targetPk->id;
-            $newMateri->id_grub_materi = (string) Str::uuid();
-            $newMateri->save();
+            if ($alreadyInTarget && (int) $materi->guru_mapel_id === (int) $targetPk->guru_mapel_id) {
+                throw new \InvalidArgumentException("Materi ini sudah terdaftar pada {$targetLabel}.");
+            }
+
+            // Jika masih dalam GuruMapel (Mapel) yang sama, cukup tambahkan ke tabel junction
+            if ((int) $materi->guru_mapel_id === (int) $targetPk->guru_mapel_id) {
+                $materi->pengampuKelases()->syncWithoutDetaching([$targetPk->id]);
+            } else {
+                $newMateri = $materi->replicate();
+                $newMateri->guru_id = $targetPk->guruMapel?->guru_id ?? $guruId;
+                $newMateri->guru_mapel_id = $targetPk->guru_mapel_id;
+                $newMateri->save();
+                $newMateri->pengampuKelases()->sync([$targetPk->id]);
+            }
 
             return [
                 'message' => "Materi '{$materi->judul}' berhasil disalin ke {$targetLabel}!",
             ];
         }
 
-        // Pecah id_grub_materi jika pindah mapel agar tidak tercampur grup dengan mapel lama
-        $newGroupId = $materi->id_grub_materi;
-        if ($materi->id_grub_materi && $sourcePk->guru_mapel_id !== $targetPk->guru_mapel_id) {
-            $otherInGroup = Materi::where('id_grub_materi', $materi->id_grub_materi)
-                ->where('id', '!=', $materi->id)
-                ->exists();
-            if ($otherInGroup) {
-                $newGroupId = (string) Str::uuid();
-            }
-        }
-
+        // Mode Pindah:
         $materi->update([
-            'pengampu_kelas_id' => $targetPk->id,
-            'id_grub_materi'    => $newGroupId,
+            'guru_id'       => $targetPk->guruMapel?->guru_id ?? $guruId,
+            'guru_mapel_id' => $targetPk->guru_mapel_id,
         ]);
+        $materi->pengampuKelases()->sync([$targetPk->id]);
 
         return [
             'message' => "Materi '{$materi->judul}' berhasil dipindahkan ke {$targetLabel}!",
@@ -593,8 +599,8 @@ class AcademicRelocationService
      */
     protected function swapActivitiesBetweenPengampu(PengampuKelas $pkA, PengampuKelas $pkB): void
     {
-        $materiIdsA = $pkA->materis()->pluck('id');
-        $materiIdsB = $pkB->materis()->pluck('id');
+        $materiIdsA = $pkA->materis()->pluck('materis.id')->all();
+        $materiIdsB = $pkB->materis()->pluck('materis.id')->all();
 
         $tugasIdsA = $pkA->tugases()->pluck('id');
         $tugasIdsB = $pkB->tugases()->pluck('id');
@@ -605,11 +611,22 @@ class AcademicRelocationService
         $ujianIdsA = $pkA->ujians()->pluck('id');
         $ujianIdsB = $pkB->ujians()->pluck('id');
 
-        if ($materiIdsA->isNotEmpty()) {
-            Materi::whereIn('id', $materiIdsA)->update(['pengampu_kelas_id' => $pkB->id]);
-        }
-        if ($materiIdsB->isNotEmpty()) {
-            Materi::whereIn('id', $materiIdsB)->update(['pengampu_kelas_id' => $pkA->id]);
+        if (!empty($materiIdsA) || !empty($materiIdsB)) {
+            $onlyA = array_diff($materiIdsA, $materiIdsB);
+            $onlyB = array_diff($materiIdsB, $materiIdsA);
+
+            if (!empty($onlyA)) {
+                DB::table('materi_pengampu_kelas')
+                    ->where('pengampu_kelas_id', $pkA->id)
+                    ->whereIn('materi_id', $onlyA)
+                    ->update(['pengampu_kelas_id' => $pkB->id]);
+            }
+            if (!empty($onlyB)) {
+                DB::table('materi_pengampu_kelas')
+                    ->where('pengampu_kelas_id', $pkB->id)
+                    ->whereIn('materi_id', $onlyB)
+                    ->update(['pengampu_kelas_id' => $pkA->id]);
+            }
         }
 
         if ($tugasIdsA->isNotEmpty()) {
@@ -663,19 +680,27 @@ class AcademicRelocationService
             }
         }
 
-        // Cek Materi pada PengampuKelas ini
-        $materis = Materi::where('pengampu_kelas_id', $pk->id)
-            ->whereNotNull('id_grub_materi')
-            ->get();
+        // Cek Materi pada PengampuKelas ini: jika 1 materi dipakai lintas guru setelah pergantian pengampu, pecah record Materi untuk guru baru
+        $materis = $pk->materis()->with('pengampuKelases.guruMapel')->get();
 
         foreach ($materis as $materi) {
-            $hasDifferentTeacher = Materi::where('id_grub_materi', $materi->id_grub_materi)
-                ->where('id', '!=', $materi->id)
-                ->whereHas('pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', '!=', $currentGuruId))
-                ->exists();
+            $hasDifferentTeacher = $materi->pengampuKelases
+                ->where('id', '!=', $pk->id)
+                ->contains(fn ($otherPk) => (int) $otherPk->guruMapel?->guru_id !== (int) $currentGuruId);
 
             if ($hasDifferentTeacher) {
-                $materi->update(['id_grub_materi' => (string) Str::uuid()]);
+                $materi->pengampuKelases()->detach($pk->id);
+
+                $cloned = $materi->replicate();
+                $cloned->guru_id = $currentGuruId;
+                $cloned->guru_mapel_id = $pk->guru_mapel_id;
+                $cloned->save();
+                $cloned->pengampuKelases()->attach($pk->id);
+            } else {
+                $materi->update([
+                    'guru_id'       => $currentGuruId,
+                    'guru_mapel_id' => $pk->guru_mapel_id,
+                ]);
             }
         }
 
