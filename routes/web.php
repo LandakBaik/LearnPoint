@@ -26,6 +26,7 @@ use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Guru\JadwalController as GuruJadwalController;
 use App\Http\Controllers\Guru\MateriController as GuruMateriController;
 use App\Http\Controllers\Guru\QuizController as GuruQuizController;
+use App\Http\Controllers\Guru\RekapNilaiController as GuruRekapNilaiController;
 use App\Http\Controllers\Guru\RelokasiAktivitasController as GuruRelokasiAktivitasController;
 use App\Http\Controllers\Guru\TugasController as GuruTugasController;
 use App\Http\Controllers\Guru\UjianController as GuruUjianController;
@@ -37,6 +38,9 @@ use App\Http\Controllers\Siswa\PowerController as SiswaPowerController;
 use App\Http\Controllers\Siswa\QuizController as SiswaQuizController;
 use App\Http\Controllers\Siswa\TugasController as SiswaTugasController;
 use App\Http\Controllers\Siswa\UjianController as SiswaUjianController;
+
+// Kepala Sekolah Controllers
+use App\Http\Controllers\KepalaSekolah\MonitoringGuruController;
 
 Route::get('/', function () {
     if (Auth::check()) {
@@ -81,16 +85,17 @@ Route::middleware(['auth', 'active'])->group(function () {
     // ==========================================
     // Fitur Guru
     // ==========================================
-    Route::middleware(['role:guru'])->group(function () {
+    Route::middleware(['role:guru', 'period.unlocked'])->group(function () {
         Route::get('/guru/dashboard', [DashboardController::class, 'guruDashboard'])->name('guru.dashboard');
         Route::get('/guru/materi', [GuruMateriController::class, 'index'])->name('guru.materi');
         Route::get('/guru/materi/create', [GuruMateriController::class, 'create'])->name('guru.materi.create');
         Route::post('/guru/materi', [GuruMateriController::class, 'store'])->name('guru.materi.store');
         Route::get('/guru/materi/{id_grub_materi}/edit', [GuruMateriController::class, 'edit'])->name('guru.materi.edit');
         Route::put('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'update'])->name('guru.materi.update');
+        Route::post('/guru/materi/{id_grub_materi}/publish', [GuruMateriController::class, 'publish'])->name('guru.materi.publish');
         Route::delete('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'destroy'])->name('guru.materi.destroy');
 
-        //HALAMAN GURU TUGAS
+        //KELOLA TUGAS GURU
         Route::get('/guru/tugas', [GuruTugasController::class, 'index'])->name('guru.tugas');
         Route::get('/guru/tugas/create', [GuruTugasController::class, 'create'])
             ->name('guru.tugas.create');
@@ -102,6 +107,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         // DETAIL TUGAS
         Route::get('/guru/tugas/{id}', [GuruTugasController::class, 'show'])
             ->name('guru.tugas.show');
+        // LAPORAN / EXPORT CSV & PDF
+        Route::get('/guru/tugas/{tugas}/export-csv', [GuruTugasController::class, 'exportCsv'])
+            ->name('guru.tugas.export-csv');
+        Route::get('/guru/tugas/{tugas}/export-pdf', [GuruTugasController::class, 'exportPdf'])
+            ->name('guru.tugas.export-pdf');
         // SIMPAN / PERBARUI NILAI SISWA
         Route::post('/guru/pengumpulan/{id}/nilai', [GuruTugasController::class, 'berikanNilai'])
             ->name('guru.pengumpulan.nilai');
@@ -204,12 +214,24 @@ Route::middleware(['auth', 'active'])->group(function () {
             ->name('guru.relokasi.index');
         Route::post('/guru/relokasi', [GuruRelokasiAktivitasController::class, 'relocate'])
             ->name('guru.relokasi.store');
+
+        // Perekapan Nilai (Khusus Mapel & Kelas yang Diampu Guru)
+        Route::get('/guru/rekap-nilai', [GuruRekapNilaiController::class, 'index'])
+            ->name('guru.rekap-nilai.index');
+        Route::get('/guru/rekap-nilai/export-pdf', [GuruRekapNilaiController::class, 'exportPdf'])
+            ->name('guru.rekap-nilai.export-pdf');
+        Route::get('/guru/rekap-nilai/export-csv', [GuruRekapNilaiController::class, 'exportCsv'])
+            ->name('guru.rekap-nilai.export-csv');
+        Route::get('/guru/rekap-nilai/siswa/{siswa}', [GuruRekapNilaiController::class, 'showSiswa'])
+            ->name('guru.rekap-nilai.siswa');
+        Route::get('/guru/rekap-nilai/siswa/{siswa}/pdf', [GuruRekapNilaiController::class, 'exportSiswaPdf'])
+            ->name('guru.rekap-nilai.siswa.pdf');
     });
 
     // ==========================================
     // Fitur Siswa
     // ==========================================
-    Route::middleware(['role:siswa'])->group(function () {
+    Route::middleware(['role:siswa', 'period.unlocked'])->group(function () {
         Route::get('/siswa/dashboard', [DashboardController::class, 'siswaDashboard'])->name('siswa.dashboard');
         Route::get('/siswa/beranda', [DashboardController::class, 'siswaDashboard'])->name('siswa.beranda');
         Route::get('/siswa/mapel', [SiswaMapelController::class, 'index'])->name('siswa.mapel');
@@ -271,6 +293,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/tahun-ajaran/{academicPeriod}', [AdminAcademicPeriodController::class, 'update'])->name('admin.tahun-ajaran.update');
         Route::delete('/tahun-ajaran/{academicPeriod}', [AdminAcademicPeriodController::class, 'destroy'])->name('admin.tahun-ajaran.destroy');
         Route::patch('/tahun-ajaran/{academicPeriod}/activate', [AdminAcademicPeriodController::class, 'activate'])->name('admin.tahun-ajaran.activate');
+        Route::patch('/tahun-ajaran/{academicPeriod}/toggle-lock', [AdminAcademicPeriodController::class, 'toggleLock'])->name('admin.tahun-ajaran.toggle-lock');
         Route::post('/tahun-ajaran/copy-semester', [AdminAcademicPeriodController::class, 'copySemester'])->name('admin.tahun-ajaran.copy-semester');
         Route::post('/tahun-ajaran/promote', [AdminAcademicPeriodController::class, 'promote'])->name('admin.tahun-ajaran.promote');
 
@@ -290,20 +313,22 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('/siswa/{siswa}/toggle-status', [AdminSiswaController::class, 'toggleStatus'])->name('siswa.toggle-status');
         Route::resource('siswa', AdminSiswaController::class);
 
-        Route::resource('kelas', AdminKelasController::class);
-        Route::resource('mapel', AdminMapelController::class);
+        Route::middleware(['period.unlocked'])->group(function () {
+            Route::resource('kelas', AdminKelasController::class);
+            Route::resource('mapel', AdminMapelController::class);
 
-        // Guru Mapel Assignment
-        Route::post('/guru-mapel', [AdminGuruMapelController::class, 'store'])->name('guru-mapel.store');
-        Route::put('/guru-mapel/{guruMapel}/reassign', [AdminGuruMapelController::class, 'reassign'])->name('guru-mapel.reassign');
-        Route::delete('/guru-mapel/{guruMapel}', [AdminGuruMapelController::class, 'destroy'])->name('guru-mapel.destroy');
+            // Guru Mapel Assignment
+            Route::post('/guru-mapel', [AdminGuruMapelController::class, 'store'])->name('guru-mapel.store');
+            Route::put('/guru-mapel/{guruMapel}/reassign', [AdminGuruMapelController::class, 'reassign'])->name('guru-mapel.reassign');
+            Route::delete('/guru-mapel/{guruMapel}', [AdminGuruMapelController::class, 'destroy'])->name('guru-mapel.destroy');
 
-        // Jadwal (Foto)
-        Route::get('/kelola-jadwal', [AdminJadwalController::class, 'adminIndex'])->name('admin.jadwal.index');
-        Route::post('/kelola-jadwal/kelas', [AdminJadwalController::class, 'uploadJadwalKelas'])->name('admin.jadwal.upload_kelas');
-        Route::post('/kelola-jadwal/guru', [AdminJadwalController::class, 'uploadJadwalGuru'])->name('admin.jadwal.upload_guru');
-        Route::delete('/kelola-jadwal/kelas/{kelas}', [AdminJadwalController::class, 'destroyJadwalKelas'])->name('admin.jadwal.destroy_kelas');
-        Route::delete('/kelola-jadwal/guru/{guruMapel}', [AdminJadwalController::class, 'destroyJadwalGuru'])->name('admin.jadwal.destroy_guru');
+            // Jadwal (Foto)
+            Route::get('/kelola-jadwal', [AdminJadwalController::class, 'adminIndex'])->name('admin.jadwal.index');
+            Route::post('/kelola-jadwal/kelas', [AdminJadwalController::class, 'uploadJadwalKelas'])->name('admin.jadwal.upload_kelas');
+            Route::post('/kelola-jadwal/guru', [AdminJadwalController::class, 'uploadJadwalGuru'])->name('admin.jadwal.upload_guru');
+            Route::delete('/kelola-jadwal/kelas/{kelas}', [AdminJadwalController::class, 'destroyJadwalKelas'])->name('admin.jadwal.destroy_kelas');
+            Route::delete('/kelola-jadwal/guru/{guruMapel}', [AdminJadwalController::class, 'destroyJadwalGuru'])->name('admin.jadwal.destroy_guru');
+        });
 
         // Perekapan Nilai Keseluruhan
         Route::get('/admin/rekap-nilai', [AdminRekapNilaiController::class, 'index'])->name('admin.rekap-nilai.index');
@@ -324,6 +349,50 @@ Route::middleware(['auth', 'active'])->group(function () {
     // Fitur Kepala Sekolah
     // ==========================================
     Route::middleware(['role:kepala_sekolah'])->group(function () {
-        Route::get('/kepala-sekolah/dashboard', [DashboardController::class, 'kepalaSekolahDashboard'])->name('kepala_sekolah.dashboard');
+
+        // Dashboard Kepala Sekolah
+        Route::get('/kepala-sekolah/dashboard', [DashboardController::class, 'kepalaSekolahDashboard'])
+            ->name('kepala_sekolah.dashboard');
+
+        // Monitoring Aktivitas Guru
+        Route::prefix('kepala-sekolah/monitoring-guru')
+            ->controller(\App\Http\Controllers\KepalaSekolah\MonitoringGuruController::class)
+            ->group(function () {
+
+                Route::get('/', 'index')
+                    ->name('kepala_sekolah.monitoring-guru.index');
+
+                Route::get('/export-csv', 'exportCsv')
+                    ->name('kepala_sekolah.monitoring-guru.export-csv');
+
+                Route::get('/export-pdf', 'exportPdf')
+                    ->name('kepala_sekolah.monitoring-guru.export-pdf');
+
+                Route::get('/guru/{guru}/pdf', 'exportGuruPdf')
+                    ->name('kepala_sekolah.monitoring-guru.guru.pdf');
+
+                Route::get('/guru/{guru}', 'showGuru')
+                    ->name('kepala_sekolah.monitoring-guru.guru');
+            });
+
+        // Perekapan Nilai Keseluruhan Kepala Sekolah
+        Route::prefix('kepala-sekolah/rekap-nilai')
+            ->controller(\App\Http\Controllers\KepalaSekolah\RekapNilaiController::class)
+            ->group(function () {
+                Route::get('/', 'index')
+                    ->name('kepala_sekolah.rekap-nilai.index');
+
+                Route::get('/export-csv', 'exportCsv')
+                    ->name('kepala_sekolah.rekap-nilai.export-csv');
+
+                Route::get('/export-pdf', 'exportPdf')
+                    ->name('kepala_sekolah.rekap-nilai.export-pdf');
+
+                Route::get('/siswa/{siswa}/pdf', 'exportSiswaPdf')
+                    ->name('kepala_sekolah.rekap-nilai.siswa.pdf');
+
+                Route::get('/siswa/{siswa}', 'showSiswa')
+                    ->name('kepala_sekolah.rekap-nilai.siswa');
+            });
     });
 });

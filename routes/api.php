@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\DeviceTokenController;
 use App\Http\Controllers\Api\GachaBannerController;
 use App\Http\Controllers\Api\JadwalController;
 use App\Http\Controllers\Api\MateriController;
@@ -34,6 +35,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/auth/check', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
+    // Registrasi FCM Token Perangkat (Push Notification)
+    Route::post('/device-tokens', [DeviceTokenController::class, 'store']);
+    Route::delete('/device-tokens', [DeviceTokenController::class, 'destroy']);
+
     // Berkas Privat Terautentikasi (Materi, Lampiran Tugas, Jawaban Siswa)
     Route::get('/file/materi/{materi}', [FileController::class, 'materi']);
     Route::get('/file/tugas/{tugas}', [FileController::class, 'tugas']);
@@ -60,7 +65,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ==========================================
     // Fitur Guru API
     // ==========================================
-    Route::middleware(['role:guru'])->prefix('guru')->group(function () {
+    Route::middleware(['role:guru', 'period.unlocked'])->prefix('guru')->group(function () {
         // Dashboard Guru
         Route::get('/dashboard', [DashboardController::class, 'guruDashboard']);
 
@@ -74,6 +79,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/materi', [MateriController::class, 'guruStore']);
         Route::post('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']); // Support multipart/form-data
         Route::put('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']);
+        Route::post('/materi/{id_grub_materi}/publish', [MateriController::class, 'guruPublish']);
         Route::delete('/materi/{id_grub_materi}', [MateriController::class, 'guruDestroy']);
 
         // Tugas Guru
@@ -147,7 +153,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ==========================================
     // Fitur Siswa API
     // ==========================================
-    Route::middleware(['role:siswa'])->prefix('siswa')->group(function () {
+    Route::middleware(['role:siswa', 'period.unlocked'])->prefix('siswa')->group(function () {
         // Dashboard Siswa
         Route::get('/dashboard', [DashboardController::class, 'siswaDashboard']);
         Route::get('/beranda', [DashboardController::class, 'siswaDashboard']);

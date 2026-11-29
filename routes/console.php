@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Materi;
 use App\Models\Ujian;
 use App\Services\NotifikasiSchedulerService;
 use Illuminate\Foundation\Inspiring;
@@ -15,6 +16,8 @@ Schedule::call(function () {
         ->each(function ($ujian) {
             $ujian->sinkronisasiStatus();
         });
+
+    Materi::sinkronisasiTerjadwal();
 })->everyMinute();
 
 // Pengingat deadline tugas (H-24 jam & H-3 jam) untuk siswa yang belum mengumpulkan

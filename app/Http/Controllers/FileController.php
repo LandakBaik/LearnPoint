@@ -18,12 +18,16 @@ class FileController extends Controller
         $user = $request->user();
         abort_unless($user, 403);
 
-        $materi->loadMissing(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas']);
+        $materi->loadMissing(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
 
         if ($user->role === 'guru') {
             $guruId = $user->guru?->id;
+            $ownerGuruId = $materi->guru_id
+                ?? $materi->guruMapel?->guru_id
+                ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
+
             abort_unless(
-                $guruId && (int) $materi->pengampuKelas?->guruMapel?->guru_id === (int) $guruId,
+                $guruId && (int) $ownerGuruId === (int) $guruId,
                 403,
                 'Anda tidak memiliki akses ke berkas materi ini.'
             );
@@ -31,16 +35,25 @@ class FileController extends Controller
             $siswa = $user->siswa;
             abort_unless($siswa, 403, 'Profil siswa tidak ditemukan.');
 
+            $materi->sinkronisasiStatus();
+            abort_unless(
+                $materi->isEffectivelyPublished(),
+                403,
+                'Materi pembelajaran ini belum diterbitkan.'
+            );
+
             $anggotaKelas = $siswa->anggotaKelases()?->latest()?->first();
             $kelasId = $siswa->kelas?->id ?? $anggotaKelas?->kelas?->id;
 
+            $hasKelasAccess = $kelasId && $materi->pengampuKelases->contains(fn ($pk) => (int) $pk->kelas_id === (int) $kelasId);
+
             abort_unless(
-                $kelasId && (int) $materi->pengampuKelas?->kelas_id === (int) $kelasId,
+                $hasKelasAccess,
                 403,
                 'Anda tidak memiliki akses ke berkas materi kelas lain.'
             );
 
-            $mapel = $materi->pengampuKelas?->guruMapel?->mapel;
+            $mapel = $materi->guruMapel?->mapel ?? $materi->pengampuKelases->first()?->guruMapel?->mapel;
             if ($mapel && method_exists($mapel, 'isAccessibleBySiswa')) {
                 abort_unless(
                     $mapel->isAccessibleBySiswa($siswa),

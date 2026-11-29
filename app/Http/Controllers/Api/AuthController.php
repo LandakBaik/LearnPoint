@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\UserDeviceToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -16,9 +17,11 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'login'    => ['required', 'string'],
-            'password' => ['required', 'string'],
+            'login'       => ['required', 'string'],
+            'password'    => ['required', 'string'],
             'device_name' => ['nullable', 'string'],
+            'fcm_token'   => ['nullable', 'string', 'min:10', 'max:512'],
+            'platform'    => ['nullable', 'string', 'in:android,ios,web'],
         ]);
 
         if ($validator->fails()) {
@@ -34,14 +37,26 @@ class AuthController extends Controller
             return $this->unauthorizedResponse('Username/Email atau kata sandi yang Anda masukkan salah.');
         }
 
-        if ($user->status === 'nonaktif' || $user->guru?->status === 'nonaktif' || $user->siswa?->status === 'nonaktif') {
-            return $this->forbiddenResponse('Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.');
+        if ($blockMessage = $user->getAccessBlockMessage()) {
+            return $this->forbiddenResponse($blockMessage);
         }
 
         $deviceName = $request->input('device_name', 'Mobile App');
 
         // Hapus token sebelumnya agar hanya satu sesi mobile yang aktif per akun
         $revokedTokensCount = $user->tokens()->delete();
+
+        // Bersihkan FCM token perangkat lama milik user agar tidak salah kirim notifikasi
+        $user->deviceTokens()->delete();
+
+        if ($request->filled('fcm_token')) {
+            UserDeviceToken::registerForUser(
+                $user->id,
+                (string) $request->input('fcm_token'),
+                (string) $request->input('platform', 'android'),
+                $deviceName
+            );
+        }
 
         $token = $user->createToken($deviceName)->plainTextToken;
 
@@ -70,13 +85,13 @@ class AuthController extends Controller
     {
         $user = $request->user()->load(['guru', 'siswa.kelas']);
 
-        if ($user->status === 'nonaktif' || $user->guru?->status === 'nonaktif' || $user->siswa?->status === 'nonaktif') {
+        if ($blockMessage = $user->getAccessBlockMessage()) {
             $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
             if ($token && method_exists($token, 'delete')) {
                 $token->delete();
             }
 
-            return $this->forbiddenResponse('Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.');
+            return $this->forbiddenResponse($blockMessage);
         }
 
         $currentToken = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
@@ -103,7 +118,21 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        $token = $request->user()?->currentAccessToken();
+        $user = $request->user();
+        $fcmToken = trim((string) $request->input('fcm_token', ''));
+
+        if ($user) {
+            if ($fcmToken !== '') {
+                UserDeviceToken::query()
+                    ->where('user_id', $user->id)
+                    ->where('fcm_token', $fcmToken)
+                    ->delete();
+            } else {
+                $user->deviceTokens()->delete();
+            }
+        }
+
+        $token = $user?->currentAccessToken();
         if ($token && method_exists($token, 'delete')) {
             $token->delete();
         }

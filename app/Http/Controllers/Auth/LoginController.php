@@ -38,13 +38,13 @@ class LoginController extends Controller
             $user = Auth::user()->load(['guru', 'siswa']);
 
             // Periksa apakah akun user, guru, atau siswa dalam status aktif
-            if ($user->status === 'nonaktif' || $user->guru?->status === 'nonaktif' || $user->siswa?->status === 'nonaktif') {
+            if ($blockMessage = $user->getAccessBlockMessage()) {
                 Auth::logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
 
                 return back()->withErrors([
-                    'login' => 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.',
+                    'login' => $blockMessage,
                 ])->onlyInput('login');
             }
 

@@ -3,15 +3,31 @@
 @section('title', 'Tambah Tugas')
 
 @section('content')
-<div class="space-y-6" x-data="{
+<div class="space-y-6 max-w-7xl mx-auto" x-data="{
     jenisTugas: 'upload',
     daftarSoal: [{ pertanyaan: '', pilihan: { a: '', b: '', c: '', d: '', e: '' }, kunci_jawaban: '' }],
     hasFile: false,
     fileName: '',
     fileSize: '',
+    deadline: @js(old('deadline', '')),
+
     handleFileChange(event) {
         const file = event.target.files[0];
+
         if (file) {
+            const maksimalUkuran = 10 * 1024 * 1024;
+
+            if (file.size > maksimalUkuran) {
+                alert('Ukuran file terlalu besar! Maksimal ukuran file adalah 10 MB.');
+
+                event.target.value = '';
+                this.fileName = '';
+                this.fileSize = '';
+                this.hasFile = false;
+
+                return;
+            }
+
             this.fileName = file.name;
             this.fileSize = (file.size / (1024 * 1024)).toFixed(1) + ' MB • Siap diunggah';
             this.hasFile = true;
@@ -21,27 +37,55 @@
             this.fileSize = '';
         }
     },
-    tambahSoal() {
-        this.daftarSoal.push({ pertanyaan: '', pilihan: { a: '', b: '', c: '', d: '', e: '' }, kunci_jawaban: '' });
+
+    hapusFile() {
+        this.hasFile = false;
+        this.fileName = '';
+        this.fileSize = '';
+
+        const input = document.getElementById('file_tugas_input');
+        if (input) input.value = '';
     },
+
+    tambahSoal() {
+        this.daftarSoal.push({
+            pertanyaan: '',
+            pilihan: { a: '', b: '', c: '', d: '', e: '' },
+            kunci_jawaban: ''
+        });
+    },
+
     hapusSoal(index) {
-        if (this.daftarSoal.length > 1) this.daftarSoal.splice(index, 1);
+        if (this.daftarSoal.length > 1) {
+            this.daftarSoal.splice(index, 1);
+        }
     }
 }">
     <!-- HEADER -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Tambah Tugas</h1>
-            <p class="text-sm text-gray-500 mt-1">Buat tugas baru dan tentukan judul, kelas, jenis tugas, serta batas waktu.</p>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Tambah Tugas</h1>
+            <p class="text-sm text-slate-500 mt-0.5">Buat tugas baru dan tentukan judul, kelas, jenis tugas, serta batas waktu.</p>
         </div>
-        <a href="{{ route('guru.tugas') }}" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50 transition-colors shadow-sm">
+
+        <a href="{{ route('guru.tugas') }}" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-sm shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m-7 7h18" />
             </svg>
             Kembali
         </a>
     </div>
 
+    @if ($errors->any())
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 shadow-xs">
+            <p class="font-bold">Terdapat kesalahan pada isian formulir:</p>
+            <ul class="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <form action="{{ route('guru.tugas.store') }}" method="POST" enctype="multipart/form-data" id="formBuatTugas" class="space-y-6 p-6 sm:p-8">
@@ -51,20 +95,21 @@
             <!-- JUDUL TUGAS -->
             <div class="space-y-1.5">
                 <label class="block text-sm font-semibold text-slate-700">Judul Tugas <span class="text-red-500">*</span></label>
-                <input type="text" name="judul" required placeholder="Contoh: Tugas Praktikum Pemrograman Web" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                <input type="text" name="judul" value="{{ old('judul') }}" required placeholder="Contoh: Tugas Praktikum Pemrograman Web" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
                 <p class="text-xs text-slate-400">Masukkan judul tugas yang singkat dan mudah dipahami.</p>
             </div>
 
             <!-- DESKRIPSI TUGAS -->
             <div class="space-y-2">
                 <label class="block text-sm font-semibold text-slate-700">Deskripsi Tugas <span class="text-xs font-normal text-slate-400">(Opsional)</span></label>
-                <textarea name="deskripsi" rows="3" placeholder="Tambahkan penjelasan atau instruksi pengerjaan tugas..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"></textarea>
+                <textarea name="deskripsi" rows="3" placeholder="Tambahkan penjelasan atau instruksi pengerjaan tugas..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">{{ old('deskripsi') }}</textarea>
             </div>
 
             <!-- JENIS TUGAS -->
             <div class="space-y-2">
                 <label class="block text-sm font-semibold text-slate-700">Jenis Tugas <span class="text-red-500">*</span></label>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
                     <!-- UPLOAD FILE -->
                     <button type="button" @click="jenisTugas='upload'" :class="jenisTugas==='upload' ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50'" class="rounded-xl border p-3 text-left transition">
                         <div class="flex items-start gap-3">
@@ -113,6 +158,7 @@
                 </div>
 
                 <div class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3 md:grid-cols-2">
+
                     <!-- MATA PELAJARAN -->
                     <div class="space-y-2">
                         <label class="block text-xs font-semibold text-slate-700">Mata Pelajaran <span class="text-red-500">*</span></label>
@@ -139,18 +185,15 @@
                     <div id="dropdownKelas" class="hidden space-y-3 md:col-span-2">
                         <p id="pesanPilihMapel" class="py-3 text-center text-xs font-medium text-slate-400">Silakan pilih mata pelajaran terlebih dahulu.</p>
 
-                        <!-- FILTER TINGKAT -->
                         <select id="filterTingkat" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
                             <option value="">Semua Tingkat</option>
                         </select>
 
-                        <!-- PILIH SEMUA -->
                         <label class="flex cursor-pointer items-center gap-3 rounded-lg bg-blue-50 p-3 transition hover:bg-blue-100/70">
                             <input type="checkbox" id="pilihSemua" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                             <span class="text-sm font-semibold text-blue-700">Pilih Semua</span>
                         </label>
 
-                        <!-- CHECKBOX KELAS HORIZONTAL -->
                         <div id="daftarPengampu" class="grid max-h-48 grid-cols-2 gap-2.5 overflow-y-auto sm:grid-cols-3">
                             @foreach($pengampuKelases as $pk)
                             <label class="item-pengampu flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white p-3 transition hover:border-blue-300 hover:bg-blue-50/70" data-tingkat="{{ preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}" data-mapel="{{ (string) ($pk->guruMapel?->mapel_id ?? '') }}">
@@ -174,9 +217,21 @@
                         <p class="mt-1 text-xs text-slate-400">Unggah dokumen pendukung untuk membantu siswa mengerjakan tugas.</p>
                     </div>
 
-                    <div class="relative overflow-hidden rounded-xl border-2 border-dashed border-blue-200 bg-slate-50 p-5 text-center transition hover:border-blue-400 hover:bg-blue-50/40">
-                        <input type="file" name="file_tugas_input" id="file_tugas_input" accept=".pdf,.docx,.jpg,.jpeg,.png" @change="handleFileChange($event)" class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0">
-                        <div class="pointer-events-none flex flex-col items-center">
+                    <div
+                        class="relative overflow-hidden rounded-xl border-2 border-dashed p-5 text-center transition"
+                        :class="hasFile
+                            ? 'border-blue-300 bg-blue-50'
+                            : 'border-blue-200 bg-slate-50 hover:border-blue-400 hover:bg-blue-50/40'">
+
+                        <input
+                            type="file"
+                            name="lampiran_tugas"
+                            id="file_tugas_input"
+                            accept=".pdf,.docx,.jpg,.jpeg,.png"
+                            @change="handleFileChange($event)"
+                            class="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0">
+
+                        <div x-show="!hasFile" class="pointer-events-none flex flex-col items-center">
                             <div class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-blue-600">
                                 <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5a1 1 0 001 1h12a1 1 0 001-1v-5" />
@@ -186,31 +241,32 @@
                             <p class="mt-2 text-xs text-slate-400">Maksimal ukuran file: 10 MB (.pdf, .docx, .jpg, .png)</p>
                             <p class="mt-3 text-xs font-semibold text-blue-600">Pilih berkas dari perangkat</p>
                         </div>
-                    </div>
 
-                    <template x-if="hasFile">
-                        <div class="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 p-3">
-                            <div class="flex min-w-0 items-center gap-3">
-                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-600">
-                                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5M9 13h6M9 17h6" />
-                                    </svg>
-                                </div>
-                                <div class="min-w-0">
-                                    <p class="truncate text-sm font-bold text-slate-800" x-text="fileName"></p>
-                                    <p class="mt-1 text-xs text-slate-500" x-text="fileSize"></p>
-                                </div>
-                            </div>
-                            <button type="button" @click="hasFile=false; fileName=''; fileSize=''; document.getElementById('file_tugas_input').value=''" class="relative z-20 shrink-0 rounded-lg p-2 text-red-500 transition hover:bg-red-50 hover:text-red-700">
-                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        <div x-show="hasFile" class="pointer-events-none flex flex-col items-center">
+                            <div class="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-white text-blue-600 shadow-sm">
+                                <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5M9 13h6M9 17h6" />
                                 </svg>
-                            </button>
+                            </div>
+                            <p class="text-xs font-semibold text-blue-600">File berhasil dipilih</p>
+                            <p class="mt-1 max-w-full truncate text-sm font-bold text-slate-800" x-text="fileName"></p>
+                            <p class="mt-1 text-xs text-slate-500" x-text="fileSize"></p>
+                            <p class="mt-2 text-xs text-blue-600">Klik area ini untuk mengganti file</p>
                         </div>
-                    </template>
+
+                        <button
+                            type="button"
+                            x-show="hasFile"
+                            @click.stop="hapusFile()"
+                            class="absolute right-3 top-3 z-20 rounded-lg bg-white p-2 text-red-500 shadow-sm transition hover:bg-red-50 hover:text-red-700"
+                            title="Hapus file">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                 </div>
             </template>
-
 
             <!-- SOAL PILIHAN GANDA -->
             <template x-if="jenisTugas==='pilihan_ganda'">
@@ -239,13 +295,11 @@
                                 <button type="button" x-show="daftarSoal.length>1" @click="hapusSoal(index)" class="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-50">Hapus Soal</button>
                             </div>
 
-                            <!-- PERTANYAAN -->
                             <div class="space-y-2">
                                 <label class="block text-xs font-semibold text-slate-700">Pertanyaan</label>
                                 <textarea :name="'soal['+index+'][pertanyaan]'" x-model="soal.pertanyaan" required rows="3" placeholder="Tuliskan pertanyaan..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"></textarea>
                             </div>
 
-                            <!-- UPLOAD GAMBAR SOAL (OPSIONAL) -->
                             <div class="space-y-2">
                                 <label class="block text-xs font-semibold text-slate-700">
                                     Gambar Soal
@@ -263,7 +317,6 @@
                                 </p>
                             </div>
 
-                            <!-- PILIHAN JAWABAN -->
                             <div class="space-y-2">
                                 <label class="block text-xs font-semibold text-slate-700">Pilihan Jawaban <span class="font-normal text-slate-400">(Minimal 2 pilihan)</span></label>
                                 <template x-for="huruf in ['a','b','c','d','e']" :key="huruf">
@@ -274,7 +327,6 @@
                                 </template>
                             </div>
 
-                            <!-- KUNCI JAWABAN -->
                             <div class="space-y-2">
                                 <label class="block text-xs font-semibold text-slate-700">Kunci Jawaban</label>
                                 <select :name="'soal['+index+'][kunci_jawaban]'" x-model="soal.kunci_jawaban" required class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
@@ -285,7 +337,6 @@
                                 </select>
                             </div>
 
-                            <!-- TAMBAH PERTANYAAN -->
                             <button type="button" @click="tambahSoal()" class="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-200 py-2.5 text-sm font-bold text-blue-600 transition hover:border-blue-400 hover:bg-blue-50">
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14" />
@@ -297,15 +348,60 @@
                 </div>
             </template>
 
-
-            <!-- DEADLINE -->
+            <!-- WAKTU MULAI DAN DEADLINE -->
             <div class="space-y-3">
                 <div class="border-t border-slate-100 pt-4">
-                    <label class="block text-sm font-semibold text-slate-700">Batas Waktu Pengumpulan (Deadline) <span class="text-red-500">*</span></label>
-                    <p class="mt-1 text-xs text-slate-400">Tentukan batas waktu pengerjaan tugas.</p>
+                    <h4 class="text-sm font-semibold text-slate-800">Pengaturan Waktu Tugas</h4>
+                    <p class="mt-1 text-xs text-slate-400">Tentukan kapan tugas mulai dipublikasikan dan batas akhir pengumpulannya.</p>
                 </div>
-                <input type="datetime-local" name="deadline" id="deadline" required class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
-                <p id="deadlineError" class="hidden text-xs text-red-500">Deadline harus setelah waktu sekarang.</p>
+
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div class="space-y-2">
+                        <label for="waktu_mulai" class="block text-sm font-semibold text-slate-700">
+                            Waktu Mulai <span class="text-red-500">*</span>
+                        </label>
+
+                        <input
+                            type="datetime-local"
+                            name="waktu_mulai"
+                            id="waktu_mulai"
+                            x-model="waktuMulai"
+                            step="60"
+                            required
+                            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+
+                        <p class="text-xs text-slate-400">
+                            Kapan tugas mulai ditampilkan kepada siswa.
+                        </p>
+
+                        <p id="waktuMulaiError" class="hidden text-xs font-medium text-red-500">
+                            Waktu mulai tidak boleh lebih awal dari waktu sekarang.
+                        </p>
+                    </div>
+
+                    <div class="space-y-2">
+                        <label for="deadline" class="block text-sm font-semibold text-slate-700">
+                            Deadline <span class="text-red-500">*</span>
+                        </label>
+
+                        <input
+                            type="datetime-local"
+                            name="deadline"
+                            id="deadline"
+                            x-model="deadline"
+                            step="60"
+                            required
+                            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+
+                        <p class="text-xs text-slate-400">
+                            Batas terakhir siswa mengumpulkan tugas.
+                        </p>
+
+                        <p id="deadlineError" class="hidden text-xs font-medium text-red-500">
+                            Deadline tidak boleh sebelum waktu sekarang dan harus setelah waktu mulai.
+                        </p>
+                    </div>
+                </div>
             </div>
 
             <!-- TOMBOL AKSI -->
@@ -321,6 +417,7 @@
         </form>
     </div>
 </div>
+
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         const filterMapel = document.getElementById('filterMapel');
@@ -336,8 +433,20 @@
         const jumlahTerpilih = document.getElementById('jumlahTerpilih');
         const form = document.getElementById('formBuatTugas');
 
-        if (!filterMapel || !btnBukaKelas || !dropdownKelas || !form) {
-            console.error('Elemen pemilih kelas tidak ditemukan.');
+        const waktuMulaiInput = document.getElementById('waktu_mulai');
+        const deadlineInput = document.getElementById('deadline');
+        const waktuMulaiError = document.getElementById('waktuMulaiError');
+        const deadlineError = document.getElementById('deadlineError');
+
+        if (
+            !filterMapel || !btnBukaKelas || !dropdownKelas ||
+            !daftarPengampu || !filterTingkat || !pilihSemua ||
+            !pesanPilihMapel || !pesanKelasKosong ||
+            !jumlahTerpilih || !teksPilihKelas || !form ||
+            !waktuMulaiInput || !deadlineInput ||
+            !waktuMulaiError || !deadlineError
+        ) {
+            console.error('Elemen form tugas tidak ditemukan.');
             return;
         }
 
@@ -349,7 +458,32 @@
             daftarPengampu.querySelectorAll('.checkbox-pengampu')
         );
 
-        // Membuka dan menutup dropdown kelas
+        function getWaktuLokalSekarang() {
+            const sekarang = new Date();
+            sekarang.setSeconds(0, 0);
+
+            const tahun = sekarang.getFullYear();
+            const bulan = String(sekarang.getMonth() + 1).padStart(2, '0');
+            const hari = String(sekarang.getDate()).padStart(2, '0');
+            const jam = String(sekarang.getHours()).padStart(2, '0');
+            const menit = String(sekarang.getMinutes()).padStart(2, '0');
+
+            return `${tahun}-${bulan}-${hari}T${jam}:${menit}`;
+        }
+
+        function perbaruiMinimalWaktuMulai() {
+            waktuMulaiInput.min = getWaktuLokalSekarang();
+        }
+
+        function perbaruiMinimalDeadline() {
+            const sekarang = getWaktuLokalSekarang();
+            const waktuMulai = waktuMulaiInput.value;
+
+            deadlineInput.min = waktuMulai && waktuMulai > sekarang ?
+                waktuMulai :
+                sekarang;
+        }
+
         btnBukaKelas.addEventListener('click', function() {
             dropdownKelas.classList.toggle('hidden');
 
@@ -358,7 +492,6 @@
             }
         });
 
-        // Mengambil kelas berdasarkan mata pelajaran yang dipilih
         function getItemMapel() {
             const mapelId = filterMapel.value;
 
@@ -367,7 +500,6 @@
             });
         }
 
-        // Mengisi pilihan tingkat berdasarkan kelas dari mapel terpilih
         function isiFilterTingkat(items) {
             const tingkat = [
                 ...new Set(
@@ -387,12 +519,9 @@
             });
         }
 
-        // Memperbarui tampilan checkbox kelas
         function tampilkanKelas() {
             const mapelId = filterMapel.value;
             const tingkatId = filterTingkat.value;
-
-            const itemMapel = getItemMapel();
 
             pesanPilihMapel.classList.toggle('hidden', mapelId !== '');
 
@@ -425,7 +554,6 @@
                 mapelId === '' || jumlahTampil > 0
             );
 
-            // Pilih semua hanya untuk kelas yang sedang ditampilkan
             pilihSemua.checked = jumlahTampil > 0 &&
                 semuaItem
                 .filter(item => !item.classList.contains('hidden'))
@@ -434,10 +562,8 @@
             perbaruiJumlah();
         }
 
-        // Menghitung kelas terpilih dan memperbarui label tombol
         function perbaruiJumlah() {
             const checkboxTerpilih = semuaCheckbox.filter(cb => cb.checked);
-
             const jumlah = checkboxTerpilih.length;
 
             jumlahTerpilih.textContent = jumlah + ' kelas dipilih';
@@ -463,9 +589,7 @@
             }
         }
 
-        // Perubahan mata pelajaran
         filterMapel.addEventListener('change', function() {
-            // Reset pilihan kelas sebelumnya saat mapel berubah
             semuaCheckbox.forEach(cb => cb.checked = false);
 
             filterTingkat.value = '';
@@ -474,12 +598,10 @@
             tampilkanKelas();
         });
 
-        // Filter berdasarkan tingkat
         filterTingkat.addEventListener('change', function() {
             tampilkanKelas();
         });
 
-        // Pilih semua kelas yang terlihat
         pilihSemua.addEventListener('change', function() {
             const itemTerlihat = semuaItem.filter(item => {
                 return !item.classList.contains('hidden');
@@ -492,7 +614,6 @@
             perbaruiJumlah();
         });
 
-        // Ketika checkbox kelas dipilih satu per satu
         semuaCheckbox.forEach(cb => {
             cb.addEventListener('change', function() {
                 perbaruiJumlah();
@@ -508,11 +629,85 @@
             });
         });
 
-        // Validasi sebelum tugas disimpan
+        function validasiWaktu() {
+            const waktuSekarang = getWaktuLokalSekarang();
+            const waktuMulai = waktuMulaiInput.value;
+            const deadline = deadlineInput.value;
+
+            const waktuMulaiTidakValid = waktuMulai && waktuMulai < waktuSekarang;
+
+            const deadlineLewat = deadline && deadline < waktuSekarang;
+
+            const deadlineSebelumMulai = waktuMulai && deadline &&
+                deadline <= waktuMulai;
+
+            const deadlineTidakValid = deadlineLewat || deadlineSebelumMulai;
+
+            waktuMulaiError.classList.toggle('hidden', !waktuMulaiTidakValid);
+            deadlineError.classList.toggle('hidden', !deadlineTidakValid);
+
+            return !waktuMulaiTidakValid && !deadlineTidakValid;
+        }
+
+        waktuMulaiInput.addEventListener('focus', function() {
+            perbaruiMinimalWaktuMulai();
+        });
+
+        waktuMulaiInput.addEventListener('change', function() {
+            perbaruiMinimalWaktuMulai();
+            perbaruiMinimalDeadline();
+            validasiWaktu();
+        });
+
+        waktuMulaiInput.addEventListener('input', function() {
+            perbaruiMinimalDeadline();
+            validasiWaktu();
+        });
+
+        deadlineInput.addEventListener('focus', function() {
+            perbaruiMinimalDeadline();
+        });
+
+        deadlineInput.addEventListener('change', function() {
+            validasiWaktu();
+        });
+
+        deadlineInput.addEventListener('input', function() {
+            validasiWaktu();
+        });
+
         form.addEventListener('submit', function(event) {
             const mapelId = filterMapel.value;
-
             const kelasTerpilih = semuaCheckbox.filter(cb => cb.checked);
+
+            perbaruiMinimalWaktuMulai();
+            perbaruiMinimalDeadline();
+
+            if (!waktuMulaiInput.value) {
+                event.preventDefault();
+                waktuMulaiInput.focus();
+                return;
+            }
+
+            if (!deadlineInput.value) {
+                event.preventDefault();
+                deadlineInput.focus();
+                return;
+            }
+
+            if (!validasiWaktu()) {
+                event.preventDefault();
+
+                const waktuSekarang = getWaktuLokalSekarang();
+
+                if (waktuMulaiInput.value < waktuSekarang) {
+                    waktuMulaiInput.focus();
+                } else {
+                    deadlineInput.focus();
+                }
+
+                return;
+            }
 
             if (!mapelId) {
                 event.preventDefault();
@@ -530,7 +725,6 @@
                 return;
             }
 
-            // Memastikan kelas yang dipilih berasal dari mapel yang sama
             const kelasTidakSesuai = kelasTerpilih.some(cb => {
                 return cb.closest('.item-pengampu').dataset.mapel !== mapelId;
             });
@@ -541,7 +735,9 @@
             }
         });
 
-        // Inisialisasi awal
+        perbaruiMinimalWaktuMulai();
+        perbaruiMinimalDeadline();
+
         isiFilterTingkat(getItemMapel());
         tampilkanKelas();
     });
