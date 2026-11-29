@@ -60,7 +60,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ==========================================
     // Fitur Guru API
     // ==========================================
-    Route::middleware(['role:guru'])->prefix('guru')->group(function () {
+    Route::middleware(['role:guru', 'period.unlocked'])->prefix('guru')->group(function () {
         // Dashboard Guru
         Route::get('/dashboard', [DashboardController::class, 'guruDashboard']);
 
@@ -148,7 +148,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ==========================================
     // Fitur Siswa API
     // ==========================================
-    Route::middleware(['role:siswa'])->prefix('siswa')->group(function () {
+    Route::middleware(['role:siswa', 'period.unlocked'])->prefix('siswa')->group(function () {
         // Dashboard Siswa
         Route::get('/dashboard', [DashboardController::class, 'siswaDashboard']);
         Route::get('/beranda', [DashboardController::class, 'siswaDashboard']);

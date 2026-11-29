@@ -63,6 +63,32 @@ class User extends Authenticatable
         return $this->belongsTo(Siswa::class, 'siswa_id');
     }
 
+    /**
+     * Mengembalikan pesan alasan blokir jika akun user/guru/siswa tidak berstatus aktif.
+     */
+    public function getAccessBlockMessage(): ?string
+    {
+        $this->loadMissing(['guru', 'siswa']);
+
+        if (
+            $this->status === 'nonaktif'
+            || $this->guru?->status === 'nonaktif'
+            || $this->siswa?->status === 'nonaktif'
+        ) {
+            return 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.';
+        }
+
+        if ($this->siswa?->status === 'lulus') {
+            return 'Akun Anda berstatus LULUS (Alumni) sehingga tidak lagi memiliki akses pembelajaran aktif.';
+        }
+
+        if ($this->siswa?->status === 'pindah') {
+            return 'Akun Anda berstatus PINDAH sehingga tidak lagi memiliki akses pembelajaran aktif.';
+        }
+
+        return null;
+    }
+
     protected ?int $cachedUnreadNotifikasiCount = null;
 
     protected ?\Illuminate\Database\Eloquent\Collection $cachedHeaderNotifikasis = null;
