@@ -1,17 +1,18 @@
 @extends('layouts.app')
 
-@section('title', 'Perekapan Nilai Keseluruhan')
+@section('title', 'Rekap Nilai')
 
 @section('content')
 @php
     $queryParams = array_filter([
         'academic_period_id' => $selectedPeriodId,
+        'tingkatan' => !$selectedKelasId ? $selectedTingkatan : null,
         'kelas_id' => $selectedKelasId,
-        'mapel_id' => $selectedMapelId,
         'status' => $selectedStatus !== 'semua' ? $selectedStatus : null,
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
         'hitung_kosong' => $hitungKosong !== 'abaikan' ? $hitungKosong : null,
+        'metode_hitung' => $metodeHitung !== 'rata' ? $metodeHitung : null,
         'sort_by' => $sortBy !== 'peringkat' ? $sortBy : null,
         'sort_dir' => ($sortBy !== 'peringkat' || $sortDir !== 'asc') ? $sortDir : null,
         'per_page' => $perPage !== 25 ? $perPage : null,
@@ -19,12 +20,13 @@
 
     $exportParams = array_filter([
         'academic_period_id' => $selectedPeriodId,
+        'tingkatan' => !$selectedKelasId ? $selectedTingkatan : null,
         'kelas_id' => $selectedKelasId,
-        'mapel_id' => $selectedMapelId,
         'status' => $selectedStatus !== 'semua' ? $selectedStatus : null,
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
         'hitung_kosong' => $hitungKosong !== 'abaikan' ? $hitungKosong : null,
+        'metode_hitung' => $metodeHitung !== 'rata' ? $metodeHitung : null,
         'sort_by' => $sortBy !== 'peringkat' ? $sortBy : null,
         'sort_dir' => ($sortBy !== 'peringkat' || $sortDir !== 'asc') ? $sortDir : null,
     ], fn ($v) => $v !== null && $v !== '');
@@ -34,7 +36,7 @@
         'page' => $rows->currentPage() > 1 ? $rows->currentPage() : null,
     ]), fn ($v) => $v !== null && $v !== '');
 
-    $canUseLeger = $selectedKelas && !$selectedMapel;
+    $canUseLeger = (bool) $selectedKelas;
 
     $sortUrl = function (string $column, string $defaultDir = 'asc') use ($queryParams, $sortBy, $sortDir) {
         $nextDir = ($sortBy === $column)
@@ -56,142 +58,336 @@
         return $sortDir === 'asc' ? 'fa-sort-up text-blue-600' : 'fa-sort-down text-blue-600';
     };
 
-    $hasKelasCards = !$selectedKelas && $rekapPerKelas->isNotEmpty();
-    $hasMapelCards = !$selectedMapel && $rekapPerMapel->isNotEmpty();
-    $hasActiveFilter = $selectedKelas || $selectedMapel || $selectedStatus !== 'semua' || $search !== '' || $hitungKosong !== 'abaikan' || $sortBy !== 'peringkat' || $sortDir !== 'asc';
+    $hasActiveFilter = $selectedStatus !== 'semua'
+        || $search !== ''
+        || $hitungKosong !== 'abaikan'
+        || $metodeHitung !== 'rata'
+        || $sortBy !== 'peringkat'
+        || $sortDir !== 'asc';
+
+    $rekapPerKelasById = $rekapPerKelas->keyBy('kelas_id');
+    $kelasByTingkatan = $kelasList
+        ->groupBy(fn ($k) => filled($k->tingkatan) ? (string) $k->tingkatan : 'Lainnya')
+        ->sortKeys(SORT_NATURAL);
+
+    $scopeKelasLabel = $selectedKelas
+        ? 'Kelas ' . $selectedKelas->nama_kelas
+        : ($selectedTingkatan
+            ? ($selectedTingkatan === 'Lainnya' ? 'Semua Kelas (Lainnya)' : 'Semua Kelas Tingkat ' . $selectedTingkatan)
+            : 'Belum Ada Kelas');
 @endphp
 
-<div class="space-y-6 max-w-7xl mx-auto">
+<div class="space-y-6 max-w-7xl mx-auto"
+     x-data="{ exportModalOpen: false, pendingExportUrl: '', pendingExportLabel: '' }">
 
-    <!-- Header & Action Buttons (Konsisten dengan Gaya Admin) -->
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Perekapan Nilai</h1>
-            <p class="text-sm text-slate-500 mt-1">
-                Akumulasi nilai Tugas, Kuis, dan Ujian siswa — Periode <strong class="text-slate-700">{{ $selectedPeriod?->label ?? 'Aktif' }}</strong>
-                @if($selectedKelas)
-                    • Kelas <strong class="text-slate-700">{{ $selectedKelas->nama_kelas }}</strong>
-                @endif
-                @if($selectedMapel)
-                    • <strong class="text-slate-700">{{ $selectedMapel->nama_mapel }}</strong> (KKM {{ (int) $selectedMapel->kkm }})
+    <!-- Header & Action Buttons -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="min-w-0 flex-1">
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Rekap Nilai</h1>
+            <p class="text-sm text-slate-500 mt-1 leading-relaxed">
+                Akumulasi nilai Tugas, Kuis, dan Ujian seluruh kelas — Periode <strong class="text-slate-700">{{ $selectedPeriod?->label ?? 'Aktif' }}</strong>
+                • <strong class="text-slate-700">{{ $scopeKelasLabel }}</strong>
+                @if($metodeHitung === 'bobot')
+                    • <span class="text-blue-700 font-semibold">Berbobot (30/20/50)</span>
                 @endif
             </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <a href="{{ route('kepala_sekolah.rekap-nilai.export-csv', $exportParams) }}"
-               class="inline-flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-2xs transition-all">
-                <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                </svg>
-                <span>Export CSV</span>
-            </a>
-            <a href="{{ route('kepala_sekolah.rekap-nilai.export-pdf', $exportParams) }}"
-               class="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 transition-all hover:-translate-y-0.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-                </svg>
-                <span>Export PDF</span>
-            </a>
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+            <!-- Filter Tahun Ajaran (Kanan Atas, Default Tahun Ajaran Aktif) -->
+            <form method="GET" action="{{ route('kepala_sekolah.rekap-nilai.index') }}" class="m-0 shrink-0">
+                @if($mode !== 'ringkasan')
+                    <input type="hidden" name="mode" value="{{ $mode }}">
+                @endif
+                @if($perPage !== 25)
+                    <input type="hidden" name="per_page" value="{{ $perPage }}">
+                @endif
+                @if($hitungKosong !== 'abaikan')
+                    <input type="hidden" name="hitung_kosong" value="{{ $hitungKosong }}">
+                @endif
+                @if($metodeHitung !== 'rata')
+                    <input type="hidden" name="metode_hitung" value="{{ $metodeHitung }}">
+                @endif
+                @if($sortBy !== 'peringkat')
+                    <input type="hidden" name="sort_by" value="{{ $sortBy }}">
+                @endif
+                @if($sortBy !== 'peringkat' || $sortDir !== 'asc')
+                    <input type="hidden" name="sort_dir" value="{{ $sortDir }}">
+                @endif
+                <div class="relative inline-flex items-center">
+                    <span class="pointer-events-none absolute inset-y-0 left-0 pl-3 flex items-center text-blue-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                        </svg>
+                    </span>
+                    <select id="academic_period_id" name="academic_period_id" onchange="this.form.submit()"
+                            aria-label="Pilih Tahun Ajaran"
+                            class="h-10 appearance-none pl-9 pr-8 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer whitespace-nowrap">
+                        @foreach($periods as $period)
+                            <option value="{{ $period->id }}" {{ (int) $selectedPeriodId === (int) $period->id ? 'selected' : '' }}>
+                                {{ $period->label }} {{ $period->is_active ? '(Aktif)' : '' }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <span class="pointer-events-none absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                        </svg>
+                    </span>
+                </div>
+            </form>
+
+            @php
+                $exportCsvUrl = route('kepala_sekolah.rekap-nilai.export-csv', $exportParams);
+                $exportPdfUrl = route('kepala_sekolah.rekap-nilai.export-pdf', $exportParams);
+                $isExportBlocked = !empty($exportReadiness['blocked']);
+                $isExportDraft = !empty($exportReadiness['is_draft']);
+            @endphp
+
+            @if($isExportBlocked)
+                <button type="button" disabled title="{{ $exportReadiness['block_reason'] }}"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-slate-100 text-slate-400 border border-slate-200 text-xs font-bold rounded-xl cursor-not-allowed whitespace-nowrap shrink-0">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Export CSV</span>
+                </button>
+                <button type="button" disabled title="{{ $exportReadiness['block_reason'] }}"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-slate-200 text-slate-400 text-xs font-bold rounded-xl cursor-not-allowed whitespace-nowrap shrink-0">
+                    <i class="fa-solid fa-lock text-[11px]"></i>
+                    <span>Export PDF</span>
+                </button>
+            @elseif($isExportDraft)
+                <button type="button"
+                        @click="pendingExportUrl = @js($exportCsvUrl); pendingExportLabel = 'CSV'; exportModalOpen = true;"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer">
+                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
+                <button type="button"
+                        @click="pendingExportUrl = @js($exportPdfUrl); pendingExportLabel = 'PDF'; exportModalOpen = true;"
+                        class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow-md transition-all whitespace-nowrap shrink-0 cursor-pointer">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    <span>Export PDF</span>
+                </button>
+            @else
+                <a href="{{ $exportCsvUrl }}"
+                   class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 text-xs font-bold rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0">
+                    <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>Export CSV</span>
+                </a>
+                <a href="{{ $exportPdfUrl }}"
+                   class="h-10 inline-flex items-center justify-center gap-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm hover:shadow-md transition-all whitespace-nowrap shrink-0">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                    </svg>
+                    <span>Export PDF</span>
+                </a>
+            @endif
         </div>
     </div>
 
-    <!-- 4 Highlight Stat Cards (Konsisten dengan Gaya Admin) -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- 4 Highlight Stat Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <!-- Total Siswa (Klik untuk Semua Status) -->
         <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['status' => null, 'page' => null])) }}"
-           class="p-5 rounded-2xl transition-all duration-200 relative overflow-hidden group block {{ $selectedStatus === 'semua' ? 'bg-blue-50/40 border-2 border-blue-600 shadow-xs' : 'bg-white border border-slate-200/80 hover:border-blue-200 shadow-2xs hover:shadow-xs' }}">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'semua' ? 'text-blue-700' : 'text-slate-400' }}">
-                    @if($selectedStatus === 'semua')
-                        <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-                    @endif
-                    Total Siswa
-                </span>
-                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+           class="group rounded-2xl p-4 sm:p-5 transition-all duration-200 block {{ $selectedStatus === 'semua' ? 'bg-blue-50/40 border-2 border-blue-600 shadow-sm' : 'bg-white border border-slate-200/80 hover:border-blue-200 shadow-sm hover:shadow-md' }}">
+            <span class="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'semua' ? 'text-blue-700' : 'text-slate-500' }}">
+                @if($selectedStatus === 'semua')
+                    <span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+                @endif
+                Total Siswa Aktif
+            </span>
+            <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="text-2xl font-extrabold text-slate-900 leading-tight">{{ $summary['total_siswa'] }}</div>
+                <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-100/80 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
                     </svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $summary['total_siswa'] }}</div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1">
-                Dinilai: {{ $summary['siswa_dinilai'] }} • Belum ada: {{ $summary['jumlah_belum_ada'] }}
-            </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">
+                Dinilai: {{ $summary['siswa_dinilai'] }} &bull; Belum ada: {{ $summary['jumlah_belum_ada'] }}
+            </p>
         </a>
 
         <!-- Rata-rata Nilai -->
-        <div class="p-5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs relative overflow-hidden">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Rata-Rata Nilai</span>
-                <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <div class="group rounded-2xl p-4 sm:p-5 bg-white border border-slate-200/80 hover:border-indigo-200 shadow-sm hover:shadow-md transition-all duration-200">
+            <span class="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-slate-500">
+                Rata-Rata Nilai
+            </span>
+            <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="text-2xl font-extrabold text-slate-900 leading-tight">
+                    {{ $summary['rata_keseluruhan'] !== null ? number_format($summary['rata_keseluruhan'], 2) : '—' }}
+                </div>
+                <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200/60 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
                     </svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                {{ $summary['rata_keseluruhan'] !== null ? number_format($summary['rata_keseluruhan'], 2) : '—' }}
-            </div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1">
-                Tgs {{ $summary['rata_tugas'] !== null ? number_format($summary['rata_tugas'], 1) : '-' }} • Kuis {{ $summary['rata_kuis'] !== null ? number_format($summary['rata_kuis'], 1) : '-' }} • Ujian {{ $summary['rata_ujian'] !== null ? number_format($summary['rata_ujian'], 1) : '-' }}
-            </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">
+                Tgs {{ $summary['rata_tugas'] !== null ? number_format($summary['rata_tugas'], 1) : '-' }} &bull; Kuis {{ $summary['rata_kuis'] !== null ? number_format($summary['rata_kuis'], 1) : '-' }} &bull; Ujian {{ $summary['rata_ujian'] !== null ? number_format($summary['rata_ujian'], 1) : '-' }}
+            </p>
         </div>
 
         <!-- Tingkat Ketuntasan (Klik untuk Filter Tuntas) -->
         <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['status' => 'tuntas', 'page' => null])) }}"
-           class="p-5 rounded-2xl transition-all duration-200 relative overflow-hidden group block {{ $selectedStatus === 'tuntas' ? 'bg-emerald-50/40 border-2 border-emerald-500 shadow-xs' : 'bg-white border border-slate-200/80 hover:border-emerald-200 shadow-2xs hover:shadow-xs' }}">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'tuntas' ? 'text-emerald-700' : 'text-slate-400' }}">
-                    @if($selectedStatus === 'tuntas')
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    @endif
-                    Ketuntasan
-                </span>
-                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+           class="group rounded-2xl p-4 sm:p-5 transition-all duration-200 block {{ $selectedStatus === 'tuntas' ? 'bg-emerald-50/40 border-2 border-emerald-500 shadow-sm' : 'bg-white border border-slate-200/80 hover:border-emerald-200 shadow-sm hover:shadow-md' }}">
+            <span class="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'tuntas' ? 'text-emerald-700' : 'text-slate-500' }}">
+                @if($selectedStatus === 'tuntas')
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                @endif
+                Ketuntasan Penuh
+            </span>
+            <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="text-2xl font-extrabold text-slate-900 leading-tight">{{ $summary['persen_tuntas'] }}%</div>
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/60 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $summary['persen_tuntas'] }}%</div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1">
-                <span class="text-emerald-700 font-semibold">{{ $summary['jumlah_tuntas'] }} Tuntas</span> • {{ $summary['jumlah_belum_tuntas'] }} Belum
-            </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">
+                <span class="text-emerald-700 font-semibold">{{ $summary['jumlah_tuntas'] }} Tuntas</span>
+                @if(($summary['jumlah_tuntas_parsial'] ?? 0) > 0)
+                    &bull; <span class="text-amber-600 font-semibold">{{ $summary['jumlah_tuntas_parsial'] }} Sementara</span>
+                @else
+                    &bull; {{ $summary['jumlah_belum_tuntas'] }} Belum
+                @endif
+            </p>
         </a>
 
         <!-- Belum Tuntas (Klik untuk Filter Belum Tuntas) -->
         <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['status' => 'belum_tuntas', 'page' => null])) }}"
-           class="p-5 rounded-2xl transition-all duration-200 relative overflow-hidden group block {{ $selectedStatus === 'belum_tuntas' ? 'bg-rose-50/40 border-2 border-rose-500 shadow-xs' : 'bg-white border border-slate-200/80 hover:border-rose-200 shadow-2xs hover:shadow-xs' }}">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'belum_tuntas' ? 'text-rose-700' : 'text-slate-400' }}">
-                    @if($selectedStatus === 'belum_tuntas')
-                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                    @endif
-                    Belum Tuntas
-                </span>
-                <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+           class="group rounded-2xl p-4 sm:p-5 transition-all duration-200 block {{ $selectedStatus === 'belum_tuntas' ? 'bg-rose-50/40 border-2 border-rose-500 shadow-sm' : 'bg-white border border-slate-200/80 hover:border-rose-200 shadow-sm hover:shadow-md' }}">
+            <span class="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 {{ $selectedStatus === 'belum_tuntas' ? 'text-rose-700' : 'text-slate-500' }}">
+                @if($selectedStatus === 'belum_tuntas')
+                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                @endif
+                Belum Tuntas
+            </span>
+            <div class="mt-2.5 flex items-center justify-between gap-2">
+                <div class="text-2xl font-extrabold text-slate-900 leading-tight">{{ $summary['jumlah_belum_tuntas'] }}</div>
+                <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200/60 shadow-sm flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                     </svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $summary['jumlah_belum_tuntas'] }}</div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1">
-                Tertinggi: {{ $summary['nilai_tertinggi'] !== null ? number_format($summary['nilai_tertinggi'], 1) : '-' }} • Min: {{ $summary['nilai_terendah'] !== null ? number_format($summary['nilai_terendah'], 1) : '-' }}
-            </div>
+            <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">
+                Tertinggi: {{ $summary['nilai_tertinggi'] !== null ? number_format($summary['nilai_tertinggi'], 1) : '-' }} &bull; Min: {{ $summary['nilai_terendah'] !== null ? number_format($summary['nilai_terendah'], 1) : '-' }}
+            </p>
         </a>
-    </div>
+    </section>
 
-    <!-- Filter & Search Card (Tanpa Dropdown Kelas, Mapel, dan Metode Hitung) -->
-    <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+    <!-- Pilih Kelas (Dipisahkan per Tingkatan + Semua Kelas per Tingkatan, Gaya Card Kepala Sekolah) -->
+    @if($kelasList->isNotEmpty())
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 shadow-2xs">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider">Pilih Kelas</h3>
+                <span class="text-xs text-slate-400">
+                    {{ $kelasList->count() }} Kelas • {{ $kelasByTingkatan->count() }} Tingkatan
+                </span>
+            </div>
+
+            @foreach($kelasByTingkatan as $tingkatan => $kelasGroup)
+                @php
+                    $isSemuaTingkatanAktif = !$selectedKelasId && (string) $selectedTingkatan === (string) $tingkatan;
+                    $labelTingkatan = $tingkatan === 'Lainnya' ? 'Lainnya' : 'Tingkat ' . $tingkatan;
+                    $rataKkmTingkatan = $rekapPerKelas->isNotEmpty() ? (float) $rekapPerKelas->avg('rata_kkm') : 75.0;
+                    $rataSemuaTingkatan = $isSemuaTingkatanAktif ? $summary['rata_keseluruhan'] : null;
+                    $persenTuntasSemuaTingkatan = $isSemuaTingkatanAktif ? $summary['persen_tuntas'] : null;
+                @endphp
+                <div>
+                    <div class="text-[11px] font-semibold text-slate-400 mb-2">
+                        {{ $labelTingkatan }}
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        <!-- Opsi Semua Kelas khusus Tingkatan ini -->
+                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['tingkatan' => $tingkatan, 'kelas_id' => null, 'mode' => 'ringkasan', 'page' => null])) }}"
+                           class="rounded-2xl p-4 transition-all group block {{ $isSemuaTingkatanAktif ? 'bg-blue-50/40 border-2 border-blue-600 shadow-xs' : 'bg-slate-50/60 border border-slate-200/80 shadow-2xs hover:shadow-xs hover:border-blue-300 hover:bg-white' }}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-sm font-extrabold transition-colors truncate flex items-center gap-1.5 {{ $isSemuaTingkatanAktif ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-600' }}">
+                                    @if($isSemuaTingkatanAktif)
+                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>
+                                    @endif
+                                    <span class="truncate">Semua Kelas</span>
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border shrink-0 tabular-nums {{ $rataSemuaTingkatan === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rataSemuaTingkatan >= $rataKkmTingkatan ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
+                                    {{ $rataSemuaTingkatan !== null ? number_format($rataSemuaTingkatan, 1) : '—' }}
+                                </span>
+                            </div>
+                            <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                                @if($isSemuaTingkatanAktif)
+                                    <span>{{ $summary['total_siswa'] }} Siswa</span>
+                                    <span class="font-bold text-emerald-700">{{ $persenTuntasSemuaTingkatan }}% Tuntas</span>
+                                @else
+                                    <span>{{ $kelasGroup->count() }} Kelas</span>
+                                    <span class="font-semibold text-blue-600">Pilih &rarr;</span>
+                                @endif
+                            </div>
+                            <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full bg-blue-600"
+                                     style="width: {{ $persenTuntasSemuaTingkatan !== null ? min(100, max(0, $persenTuntasSemuaTingkatan)) : 0 }}%"></div>
+                            </div>
+                        </a>
+
+                        @foreach($kelasGroup as $kelas)
+                            @php
+                                $isSelectedKelas = (int) $selectedKelasId === (int) $kelas->id;
+                                $rk = $rekapPerKelasById->get($kelas->id);
+                                $rataKelas = $rk['rata_nilai'] ?? null;
+                                $rataKkmKelas = $rk['rata_kkm'] ?? 75.0;
+                                $persenTuntasKelas = $rk['persen_tuntas'] ?? null;
+                            @endphp
+                            <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['tingkatan' => null, 'kelas_id' => $kelas->id, 'page' => null])) }}"
+                               class="rounded-2xl p-4 transition-all group block {{ $isSelectedKelas ? 'bg-blue-50/40 border-2 border-blue-600 shadow-xs' : 'bg-white border border-slate-200/80 shadow-2xs hover:shadow-xs hover:border-blue-300' }}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-extrabold transition-colors truncate flex items-center gap-1.5 {{ $isSelectedKelas ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-600' }}">
+                                        @if($isSelectedKelas)
+                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>
+                                        @endif
+                                        <span class="truncate">{{ $kelas->nama_kelas }}</span>
+                                    </span>
+                                    <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border shrink-0 tabular-nums {{ $rataKelas === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rataKelas >= $rataKkmKelas ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
+                                        {{ $rataKelas !== null ? number_format($rataKelas, 1) : '—' }}
+                                    </span>
+                                </div>
+                                <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                                    @if($rk)
+                                        <span>{{ $rk['total_siswa'] }} Siswa</span>
+                                        <span class="font-bold text-emerald-700">{{ $persenTuntasKelas }}% Tuntas</span>
+                                    @else
+                                        <span>{{ $labelTingkatan }}</span>
+                                        <span class="font-semibold text-blue-600">Pilih &rarr;</span>
+                                    @endif
+                                </div>
+                                <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                    <div class="h-full rounded-full bg-blue-600"
+                                         style="width: {{ $persenTuntasKelas !== null ? min(100, max(0, $persenTuntasKelas)) : 0 }}%"></div>
+                                </div>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
+    <!-- Filter & Search Card -->
+    <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
         <form method="GET" action="{{ route('kepala_sekolah.rekap-nilai.index') }}" class="space-y-4">
+            <input type="hidden" name="academic_period_id" value="{{ $selectedPeriodId }}">
             <input type="hidden" name="mode" value="{{ $mode }}">
             <input type="hidden" name="per_page" value="{{ $perPage }}">
             @if($selectedKelasId)
                 <input type="hidden" name="kelas_id" value="{{ $selectedKelasId }}">
-            @endif
-            @if($selectedMapelId)
-                <input type="hidden" name="mapel_id" value="{{ $selectedMapelId }}">
+            @elseif($selectedTingkatan)
+                <input type="hidden" name="tingkatan" value="{{ $selectedTingkatan }}">
             @endif
             <input type="hidden" name="sort_by" value="{{ $sortBy }}">
             <input type="hidden" name="sort_dir" value="{{ $sortDir }}">
@@ -205,7 +401,7 @@
                         </svg>
                     </div>
                     <input type="text" id="search" name="search" value="{{ $search }}"
-                           placeholder="Cari nama siswa atau NIS..."
+                           placeholder="Cari nama siswa, NIS, atau kelas..."
                            class="w-full pl-10 pr-8 py-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800">
                     @if($search !== '')
                         <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['search' => null, 'page' => null])) }}"
@@ -218,26 +414,24 @@
                     @endif
                 </div>
 
-                <!-- Periode Akademik -->
-                <div class="lg:col-span-2">
-                    <select id="academic_period_id" name="academic_period_id" onchange="this.form.submit()"
-                            class="w-full py-2.5 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-700 font-semibold">
-                        @foreach($periods as $period)
-                            <option value="{{ $period->id }}" {{ (int) $selectedPeriodId === (int) $period->id ? 'selected' : '' }}>
-                                {{ $period->label }} {{ $period->is_active ? '(Aktif)' : '' }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
                 <!-- Status Ketuntasan -->
                 <div class="lg:col-span-2">
                     <select id="status" name="status" onchange="this.form.submit()"
                             class="w-full py-2.5 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-700 font-semibold">
                         <option value="semua" {{ $selectedStatus === 'semua' ? 'selected' : '' }}>Semua Status</option>
                         <option value="tuntas" {{ $selectedStatus === 'tuntas' ? 'selected' : '' }}>Tuntas ({{ $summary['jumlah_tuntas'] }})</option>
+                        <option value="tuntas_parsial" {{ $selectedStatus === 'tuntas_parsial' ? 'selected' : '' }}>Tuntas Sementara ({{ $summary['jumlah_tuntas_parsial'] ?? 0 }})</option>
                         <option value="belum_tuntas" {{ $selectedStatus === 'belum_tuntas' ? 'selected' : '' }}>Belum Tuntas ({{ $summary['jumlah_belum_tuntas'] }})</option>
                         <option value="belum_ada" {{ $selectedStatus === 'belum_ada' ? 'selected' : '' }}>Belum Ada Nilai ({{ $summary['jumlah_belum_ada'] }})</option>
+                    </select>
+                </div>
+
+                <!-- Metode Hitung -->
+                <div class="lg:col-span-2">
+                    <select id="metode_hitung" name="metode_hitung" onchange="this.form.submit()"
+                            class="w-full py-2.5 px-3 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-700 font-semibold">
+                        <option value="rata" {{ $metodeHitung === 'rata' ? 'selected' : '' }}>Hitung: Rata Setara</option>
+                        <option value="bobot" {{ $metodeHitung === 'bobot' ? 'selected' : '' }}>Hitung: Berbobot</option>
                     </select>
                 </div>
 
@@ -260,14 +454,16 @@
                         <option value="nilai_akhir:asc" {{ in_array($currentSortCombo, ['nilai_akhir:asc', 'peringkat:desc'], true) ? 'selected' : '' }}>Nilai Terendah</option>
                         <option value="nama_siswa:asc" {{ $currentSortCombo === 'nama_siswa:asc' ? 'selected' : '' }}>Nama (A–Z)</option>
                         <option value="nama_siswa:desc" {{ $currentSortCombo === 'nama_siswa:desc' ? 'selected' : '' }}>Nama (Z–A)</option>
-                        <option value="nama_kelas:asc" {{ $currentSortCombo === 'nama_kelas:asc' ? 'selected' : '' }}>Kelas (A–Z)</option>
+                        @if(!$selectedKelas)
+                            <option value="nama_kelas:asc" {{ $currentSortCombo === 'nama_kelas:asc' ? 'selected' : '' }}>Kelas (A–Z)</option>
+                        @endif
                     </select>
                 </div>
             </div>
 
-            <!-- Baris Bawah: Mode Tampilan, Chip Filter Aktif, & Tombol Aksi -->
+            <!-- Baris Bawah: Mode Tampilan & Tombol Aksi Filter -->
             <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2.5">
                     @php
                         $ringkasanUrl = route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['mode' => 'ringkasan', 'page' => null]));
                         $legerUrl = route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['mode' => 'leger', 'page' => null]));
@@ -286,30 +482,19 @@
                         </a>
                     @else
                         <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-50 text-slate-400 border border-slate-200/70 cursor-not-allowed"
-                              title="Pilih salah satu kartu Kelas di bawah (dengan Semua Mapel) untuk membuka Leger Mapel">
+                              title="Pilih 1 Kelas spesifik untuk membuka Leger Mapel">
                             <i class="fa-solid fa-table-cells text-[11px]"></i>
                             <span>Leger Mapel</span>
                             <span class="text-[10px] font-medium">(Pilih 1 Kelas)</span>
                         </span>
                     @endif
 
-                    @if($selectedKelas)
-                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['kelas_id' => null, 'mode' => 'ringkasan', 'page' => null])) }}"
-                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/70 hover:bg-blue-100 transition-colors"
-                           title="Klik untuk kembali ke Semua Kelas">
-                            <span>Kelas: {{ $selectedKelas->nama_kelas }}</span>
-                            <span class="text-blue-400 hover:text-blue-700">&times;</span>
-                        </a>
-                    @endif
-
-                    @if($selectedMapel)
-                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['mapel_id' => null, 'page' => null])) }}"
-                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/70 hover:bg-amber-100 transition-colors"
-                           title="Klik untuk kembali ke Semua Mata Pelajaran">
-                            <span>{{ $selectedMapel->nama_mapel }} (KKM {{ (int) $selectedMapel->kkm }})</span>
-                            <span class="text-amber-500 hover:text-amber-800">&times;</span>
-                        </a>
-                    @endif
+                    <span class="text-xs text-slate-500 hidden sm:inline">
+                        Menampilkan <strong class="text-slate-700">{{ $scopeKelasLabel }}</strong>
+                        @if(($summary['total_tugas_menunggu'] ?? 0) > 0)
+                            • <span class="text-amber-600 font-semibold">{{ $summary['total_tugas_menunggu'] }} tugas menunggu penilaian guru</span>
+                        @endif
+                    </span>
                 </div>
 
                 <div class="flex items-center gap-2">
@@ -318,7 +503,7 @@
                         Filter
                     </button>
                     @if($hasActiveFilter)
-                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', ['academic_period_id' => $selectedPeriodId]) }}"
+                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_filter(['academic_period_id' => $selectedPeriodId, 'tingkatan' => !$selectedKelasId ? $selectedTingkatan : null, 'kelas_id' => $selectedKelasId, 'mode' => $mode !== 'ringkasan' ? $mode : null])) }}"
                            class="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-semibold transition-colors">
                             Reset
                         </a>
@@ -328,120 +513,39 @@
         </form>
     </div>
 
-    <!-- Pilihan Filter Cepat: Performa Per Kelas & Per Mata Pelajaran -->
-    @if($hasKelasCards || $hasMapelCards)
-        <section class="space-y-3" x-data="{ tab: '{{ $hasKelasCards ? 'kelas' : 'mapel' }}' }">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-2">
-                    @if($hasKelasCards)
-                        <button type="button" @click="tab = 'kelas'"
-                                :class="tab === 'kelas' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'"
-                                class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer">
-                            Performa Per Kelas ({{ $rekapPerKelas->count() }})
-                        </button>
-                    @endif
-                    @if($hasMapelCards)
-                        <button type="button" @click="tab = 'mapel'"
-                                :class="tab === 'mapel' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200/80 hover:bg-slate-50'"
-                                class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer">
-                            Performa Per Mata Pelajaran ({{ $rekapPerMapel->count() }})
-                        </button>
-                    @endif
-                </div>
-                <p class="text-xs text-slate-500"
-                   x-text="tab === 'kelas' ? 'Klik kartu kelas untuk menyaring dan membuka leger kelas.' : 'Klik kartu mata pelajaran untuk menyaring berdasarkan mapel & KKM-nya.'"></p>
-            </div>
-
-            @if($hasKelasCards)
-                <div x-show="tab === 'kelas'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    @foreach($rekapPerKelas as $rk)
-                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['kelas_id' => $rk['kelas_id'], 'mode' => $selectedMapel ? 'ringkasan' : 'leger', 'page' => null])) }}"
-                           class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs hover:border-blue-300 transition-all group block">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-sm font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors">
-                                    {{ $rk['nama_kelas'] }}
-                                </span>
-                                <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border {{ $rk['rata_nilai'] === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rk['rata_nilai'] >= $rk['rata_kkm'] ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
-                                    {{ $rk['rata_nilai'] !== null ? number_format($rk['rata_nilai'], 1) : '—' }}
-                                </span>
-                            </div>
-                            <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                                <span>{{ $rk['total_siswa'] }} Siswa</span>
-                                <span class="font-bold text-emerald-700">{{ $rk['persen_tuntas'] }}% Tuntas</span>
-                            </div>
-                            <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                                <div class="h-full rounded-full bg-blue-600"
-                                     style="width: {{ min(100, max(0, $rk['persen_tuntas'])) }}%"></div>
-                            </div>
-                        </a>
-                    @endforeach
-                </div>
-            @endif
-
-            @if($hasMapelCards)
-                <div x-show="tab === 'mapel'" x-cloak class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    @foreach($rekapPerMapel as $rm)
-                        <a href="{{ route('kepala_sekolah.rekap-nilai.index', array_merge($queryParams, ['mapel_id' => $rm['mapel_id'], 'mode' => 'ringkasan', 'page' => null])) }}"
-                           class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs hover:border-blue-300 transition-all group block">
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="min-w-0">
-                                    <div class="text-sm font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors truncate" title="{{ $rm['nama_mapel'] }}">
-                                        {{ $rm['nama_mapel'] }}
-                                    </div>
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 border border-amber-200/80 text-amber-700 mt-1">
-                                        KKM: {{ (int) $rm['kkm'] }}
-                                    </span>
-                                </div>
-                                <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border shrink-0 {{ $rm['rata_nilai'] === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rm['rata_nilai'] >= $rm['kkm'] ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
-                                    {{ $rm['rata_nilai'] !== null ? number_format($rm['rata_nilai'], 1) : '—' }}
-                                </span>
-                            </div>
-                            <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                                <span>{{ $rm['siswa_dinilai'] }}/{{ $rm['total_siswa'] }} dinilai</span>
-                                <span class="font-bold {{ $rm['persen_tuntas'] >= 75 ? 'text-emerald-700' : 'text-amber-700' }}">{{ $rm['persen_tuntas'] }}% Tuntas</span>
-                            </div>
-                            <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                                <div class="h-full rounded-full {{ $rm['persen_tuntas'] >= 75 ? 'bg-emerald-500' : 'bg-amber-500' }}"
-                                     style="width: {{ min(100, max(0, $rm['persen_tuntas'])) }}%"></div>
-                            </div>
-                        </a>
-                    @endforeach
-                </div>
-            @endif
-        </section>
-    @endif
-
-    <!-- Table Card (Konsisten dengan Gaya Admin) -->
+    <!-- Table Card -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
                 <h2 class="text-sm font-extrabold text-slate-900">
                     @if($mode === 'leger')
                         Leger Nilai — Kelas {{ $selectedKelas->nama_kelas }}
-                    @elseif($selectedMapel)
-                        Rekap Nilai — {{ $selectedMapel->nama_mapel }} (KKM {{ (int) $selectedMapel->kkm }})
-                    @elseif($selectedKelas)
-                        Rekap Nilai — Kelas {{ $selectedKelas->nama_kelas }}
                     @else
-                        Daftar Rekap Nilai Seluruh Siswa
+                        Rekap Nilai — {{ $scopeKelasLabel }}
                     @endif
                 </h2>
                 <p class="text-xs text-slate-500 mt-0.5">
                     Menampilkan <strong class="text-slate-700">{{ $rows->firstItem() ?? 0 }}–{{ $rows->lastItem() ?? 0 }}</strong>
-                    dari <strong class="text-slate-700">{{ $filteredTotal }}</strong> siswa
+                    dari <strong class="text-slate-700">{{ $filteredTotal }}</strong> siswa aktif
                     @if($filteredTotal !== $allRowsCount)
                         (total {{ $allRowsCount }} siswa pada scope ini).
                     @else
-                        — Ketuntasan mengacu pada KKM masing-masing mata pelajaran.
+                        — Peringkat &amp; ketuntasan dihitung pada lingkup {{ strtolower($scopeKelasLabel) }}.
                     @endif
                     @if($hitungKosong === 'nol')
-                        <span class="text-rose-600 font-semibold">Item belum dinilai dihitung 0.</span>
+                        <span class="text-rose-600 font-semibold">Item lewat tenggat yang kosong dihitung 0.</span>
+                    @endif
+                    @if(($summary['siswa_nonaktif_dikecualikan'] ?? 0) > 0)
+                        <span class="text-slate-400">({{ $summary['siswa_nonaktif_dikecualikan'] }} siswa non-aktif dikecualikan)</span>
                     @endif
                 </p>
             </div>
-            <div class="flex items-center gap-2 text-[11px] font-bold">
+            <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/70">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Tuntas (≥ KKM)
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/70">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Tuntas Sementara
                 </span>
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/70">
                     <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Belum Tuntas
@@ -458,7 +562,7 @@
                 </div>
                 <h3 class="text-sm font-bold text-slate-800">Data Nilai Tidak Ditemukan</h3>
                 <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                    Belum ada siswa atau data nilai yang sesuai dengan filter yang dipilih.
+                    Belum ada siswa aktif atau data nilai yang sesuai dengan filter yang dipilih.
                 </p>
             </div>
         @elseif($mode === 'leger' && $legerMapels->isNotEmpty())
@@ -572,7 +676,8 @@
                                     Rata Ujian <i class="fa-solid {{ $sortIcon('rata_ujian') }} text-[10px]"></i>
                                 </a>
                             </th>
-                            <th class="py-3.5 px-4 text-center bg-blue-50/60 text-blue-700">
+                            <th class="py-3.5 px-4 text-center bg-blue-50/60 text-blue-700"
+                                title="Rata-rata nilai akhir antar mata pelajaran ({{ $metodeHitung === 'bobot' ? 'Berbobot: Tugas 30%, Kuis 20%, Ujian 50%' : 'Rata-rata setara Tugas, Kuis, Ujian' }})">
                                 <a href="{{ $sortUrl('nilai_akhir', 'desc') }}" class="inline-flex items-center gap-1 hover:text-blue-900">
                                     Nilai Akhir <i class="fa-solid {{ $sortIcon('nilai_akhir') }} text-[10px]"></i>
                                 </a>
@@ -617,6 +722,11 @@
                                         <div class="text-slate-400">—</div>
                                     @endif
                                     <div class="text-[10px] text-slate-400 mt-0.5">{{ $row['tugas_dinilai'] }}/{{ $row['tugas_total'] }} dinilai</div>
+                                    @if(($row['tugas_menunggu'] ?? 0) > 0)
+                                        <div class="text-[10px] font-semibold text-amber-600 mt-0.5" title="Sudah dikumpulkan siswa, menunggu penilaian guru">
+                                            +{{ $row['tugas_menunggu'] }} blm dinilai
+                                        </div>
+                                    @endif
                                 </td>
 
                                 <!-- Kuis -->
@@ -642,7 +752,7 @@
                                 <!-- Nilai Akhir -->
                                 <td class="py-3.5 px-4 text-center bg-blue-50/30">
                                     @if($row['nilai_akhir'] !== null)
-                                        <span class="text-sm font-extrabold {{ $row['status_ketuntasan'] === 'tuntas' ? 'text-emerald-700' : 'text-rose-600' }}">
+                                        <span class="text-sm font-extrabold {{ $row['status_ketuntasan'] === 'tuntas' ? 'text-emerald-700' : ($row['status_ketuntasan'] === 'tuntas_parsial' ? 'text-amber-600' : 'text-rose-600') }}">
                                             {{ number_format($row['nilai_akhir'], 2) }}
                                         </span>
                                     @else
@@ -656,6 +766,11 @@
                                         <span class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                                             Tuntas
                                         </span>
+                                    @elseif($row['status_ketuntasan'] === 'tuntas_parsial')
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200/80"
+                                              title="Semua mapel yang sudah dinilai memenuhi KKM, namun masih ada mapel yang belum memiliki nilai">
+                                            Tuntas Sementara
+                                        </span>
                                     @elseif($row['status_ketuntasan'] === 'belum_tuntas')
                                         <span class="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200/80">
                                             Belum Tuntas
@@ -666,7 +781,7 @@
                                         </span>
                                     @endif
 
-                                    @if(!$selectedMapel && $row['mapel_wajib'] > 0)
+                                    @if($row['mapel_wajib'] > 0)
                                         <div class="text-[10px] text-slate-400 mt-1">
                                             {{ $row['mapel_tuntas'] }}/{{ $row['mapel_wajib'] }} Mapel Tuntas
                                         </div>
@@ -773,5 +888,48 @@
             </div>
         @endif
     </div>
+
+    @if(!empty($exportReadiness['is_draft']))
+        <!-- Modal Konfirmasi Ekspor Draft (Nilai Belum Lengkap) -->
+        <div x-show="exportModalOpen" x-cloak
+             @keydown.escape.window="exportModalOpen = false"
+             class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+            <div @click.outside="exportModalOpen = false"
+                 class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 space-y-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-extrabold text-slate-900">Data Nilai Belum Lengkap</h3>
+                        <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                            Masih ditemukan beberapa siswa dengan komponen nilai yang belum lengkap pada lingkup ekspor ini:
+                        </p>
+                    </div>
+                </div>
+
+                <ul class="space-y-1.5 bg-amber-50/70 border border-amber-200/70 rounded-xl p-3.5 text-xs text-amber-900 list-disc pl-5">
+                    @foreach($exportReadiness['warnings'] as $warning)
+                        <li>{{ $warning }}</li>
+                    @endforeach
+                </ul>
+
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    Jika tetap melanjutkan, file <strong class="text-slate-700" x-text="pendingExportLabel"></strong> akan diberi penanda <strong class="text-amber-700">DRAFT (Belum Lengkap)</strong>. Anda juga dapat mengaktifkan filter <strong>Kosong: Hitung 0</strong> untuk menolkan item yang telah lewat tenggat.
+                </p>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button type="button" @click="exportModalOpen = false"
+                            class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer">
+                        Batal
+                    </button>
+                    <a :href="pendingExportUrl" @click="exportModalOpen = false"
+                       class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition-colors">
+                        Tetap Ekspor (Draft)
+                    </a>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
 @endsection
