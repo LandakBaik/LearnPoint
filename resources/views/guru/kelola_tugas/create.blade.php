@@ -9,8 +9,7 @@
     hasFile: false,
     fileName: '',
     fileSize: '',
-    waktuMulai: '',
-    deadline: '',
+    deadline: @js(old('deadline', '')),
 
     handleFileChange(event) {
         const file = event.target.files[0];
@@ -71,11 +70,22 @@
 
         <a href="{{ route('guru.tugas') }}" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-sm shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m-7 7h18" />
             </svg>
             Kembali
         </a>
     </div>
+
+    @if ($errors->any())
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 shadow-xs">
+            <p class="font-bold">Terdapat kesalahan pada isian formulir:</p>
+            <ul class="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <form action="{{ route('guru.tugas.store') }}" method="POST" enctype="multipart/form-data" id="formBuatTugas" class="space-y-6 p-6 sm:p-8">
@@ -85,14 +95,14 @@
             <!-- JUDUL TUGAS -->
             <div class="space-y-1.5">
                 <label class="block text-sm font-semibold text-slate-700">Judul Tugas <span class="text-red-500">*</span></label>
-                <input type="text" name="judul" required placeholder="Contoh: Tugas Praktikum Pemrograman Web" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                <input type="text" name="judul" value="{{ old('judul') }}" required placeholder="Contoh: Tugas Praktikum Pemrograman Web" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
                 <p class="text-xs text-slate-400">Masukkan judul tugas yang singkat dan mudah dipahami.</p>
             </div>
 
             <!-- DESKRIPSI TUGAS -->
             <div class="space-y-2">
                 <label class="block text-sm font-semibold text-slate-700">Deskripsi Tugas <span class="text-xs font-normal text-slate-400">(Opsional)</span></label>
-                <textarea name="deskripsi" rows="3" placeholder="Tambahkan penjelasan atau instruksi pengerjaan tugas..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"></textarea>
+                <textarea name="deskripsi" rows="3" placeholder="Tambahkan penjelasan atau instruksi pengerjaan tugas..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">{{ old('deskripsi') }}</textarea>
             </div>
 
             <!-- JENIS TUGAS -->

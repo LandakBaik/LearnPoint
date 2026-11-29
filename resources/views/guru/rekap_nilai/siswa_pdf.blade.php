@@ -68,14 +68,14 @@
         <tr>
             <td class="font-bold">NIS</td>
             <td>: {{ $siswa->nis ?? '-' }}</td>
-            <td class="font-bold">Guru Pengampu</td>
-            <td>: {{ $guru->nama ?? auth()->user()?->name ?? '-' }}</td>
+            <td class="font-bold">Wali Kelas</td>
+            <td>: {{ (array_key_exists('waliKelas', get_defined_vars()) ? $waliKelas?->nama : $kelas?->guru?->nama) ?? '-' }}</td>
         </tr>
         <tr>
             <td class="font-bold">Agama</td>
             <td>: {{ $siswa->agama ?? '-' }}</td>
-            <td class="font-bold">Periode</td>
-            <td>: {{ $selectedPeriod?->label ?? '-' }}</td>
+            <td class="font-bold">Guru Pengampu</td>
+            <td>: {{ $guru->nama ?? auth()->user()?->name ?? '-' }}</td>
         </tr>
     </table>
 

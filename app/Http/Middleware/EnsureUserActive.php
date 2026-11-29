@@ -22,11 +22,12 @@ class EnsureUserActive
 
         $user->loadMissing(['guru', 'siswa']);
 
-        if (
-            $user->status === 'nonaktif'
-            || $user->guru?->status === 'nonaktif'
-            || $user->siswa?->status === 'nonaktif'
-        ) {
+        if ($blockMessage = $user->getAccessBlockMessage()) {
+            // Bersihkan token perangkat push notification jika akun diblokir/lulus/pindah/nonaktif
+            if (\Illuminate\Support\Facades\Schema::hasTable('user_device_tokens')) {
+                $user->deviceTokens()->delete();
+            }
+
             if ($request->expectsJson() || $request->is('api/*')) {
                 $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
                 if ($token && method_exists($token, 'delete')) {
@@ -35,7 +36,7 @@ class EnsureUserActive
 
                 return response()->json([
                     'success' => false,
-                    'message' => 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.',
+                    'message' => $blockMessage,
                 ], 403);
             }
 
@@ -46,7 +47,7 @@ class EnsureUserActive
             }
 
             return redirect()->route('login')->withErrors([
-                'login' => 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.',
+                'login' => $blockMessage,
             ]);
         }
 

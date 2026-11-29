@@ -20,7 +20,7 @@ class AuthController extends Controller
             'login'       => ['required', 'string'],
             'password'    => ['required', 'string'],
             'device_name' => ['nullable', 'string'],
-            'fcm_token'   => ['nullable', 'string', 'max:512'],
+            'fcm_token'   => ['nullable', 'string', 'min:10', 'max:512'],
             'platform'    => ['nullable', 'string', 'in:android,ios,web'],
         ]);
 

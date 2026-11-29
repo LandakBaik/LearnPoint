@@ -194,7 +194,7 @@
     </style>
 </head>
 
-<body>
+<body @if(!empty($autoPrint)) onload="window.print()" @endif>
 
     {{-- DATA CADANGAN AGAR VARIABEL TIDAK UNDEFINED --}}
     @php

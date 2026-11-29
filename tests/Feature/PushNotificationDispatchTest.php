@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\SendPushNotificationJob;
 use App\Models\Notifikasi;
+use App\Models\Siswa;
 use App\Models\User;
 use App\Models\UserDeviceToken;
 use App\Services\FcmPushService;
@@ -145,5 +146,84 @@ class PushNotificationDispatchTest extends TestCase
         $this->assertDatabaseHas('user_device_tokens', ['fcm_token' => $validToken]);
         $this->assertDatabaseMissing('user_device_tokens', ['fcm_token' => $staleToken]);
         $this->assertDatabaseHas('user_device_tokens', ['fcm_token' => $guruToken]);
+    }
+
+    public function test_empty_data_omits_data_field_and_payload_invalid_argument_does_not_wipe_valid_tokens(): void
+    {
+        $siswaAktifModel = Siswa::create([
+            'nama_siswa'    => 'Siswa Aktif',
+            'nis'           => '20269001',
+            'angkatan'      => 2026,
+            'alamat'        => 'Jl. Aktif 1',
+            'tanggal_lahir' => '2013-01-01',
+            'jenis_kelamin' => 'L',
+            'wali_murid'    => 'Wali Aktif',
+            'nohp_wali'     => '081111111111',
+            'status'        => 'aktif',
+        ]);
+        $siswaLulusModel = Siswa::create([
+            'nama_siswa'    => 'Siswa Alumni',
+            'nis'           => '20249002',
+            'angkatan'      => 2024,
+            'alamat'        => 'Jl. Alumni 2',
+            'tanggal_lahir' => '2011-01-01',
+            'jenis_kelamin' => 'P',
+            'wali_murid'    => 'Wali Alumni',
+            'nohp_wali'     => '082222222222',
+            'status'        => 'lulus',
+        ]);
+
+        $userAktif = User::factory()->create(['role' => 'siswa', 'status' => 'aktif', 'siswa_id' => $siswaAktifModel->id]);
+        $userLulus = User::factory()->create(['role' => 'siswa', 'status' => 'aktif', 'siswa_id' => $siswaLulusModel->id]);
+
+        $aktifToken = str_repeat('k', 40);
+        $lulusToken = str_repeat('l', 40);
+
+        UserDeviceToken::registerForUser($userAktif->id, $aktifToken, 'ios');
+        UserDeviceToken::registerForUser($userLulus->id, $lulusToken, 'android');
+
+        $clientEmail = 'firebase-adminsdk@learnpoint-test.iam.gserviceaccount.com';
+        $projectId = 'learnpoint-test';
+        config(['firebase.credentials' => json_encode([
+            'project_id'   => $projectId,
+            'client_email' => $clientEmail,
+            'private_key'  => 'dummy-private-key-for-unit-test',
+            'token_uri'    => 'https://oauth2.googleapis.com/token',
+        ])]);
+        Cache::flush();
+        Cache::put('fcm_oauth_token_' . md5($clientEmail . '|' . $projectId), 'fake-oauth-access-token', 3600);
+
+        $capturedPayload = null;
+        Http::fake([
+            'https://fcm.googleapis.com/v1/projects/learnpoint-test/messages:send' => function ($request) use (&$capturedPayload) {
+                $capturedPayload = $request->data();
+
+                // Simulasikan error INVALID_ARGUMENT pada payload (BUKAN karena token rusak)
+                return Http::response([
+                    'error' => [
+                        'code'    => 400,
+                        'message' => "Invalid value at 'message.data' (Map)",
+                        'status'  => 'INVALID_ARGUMENT',
+                    ],
+                ], 400);
+            },
+        ]);
+
+        $service = app(FcmPushService::class);
+        $result = $service->sendToUserIds(
+            [$userAktif->id, $userLulus->id],
+            'Info Sekolah',
+            'Pengumuman singkat tanpa payload tambahan.',
+            []
+        );
+
+        // Alumni tidak boleh ikut dikirimi push notification; hanya 1 request (userAktif)
+        $this->assertSame(1, $result['failed']);
+        $this->assertSame(0, $result['pruned']);
+        $this->assertArrayNotHasKey('data', $capturedPayload['message']);
+        $this->assertSame('alert', data_get($capturedPayload, 'message.apns.headers.apns-push-type'));
+
+        // Token valid milik userAktif TIDAK boleh terhapus akibat payload INVALID_ARGUMENT
+        $this->assertDatabaseHas('user_device_tokens', ['fcm_token' => $aktifToken]);
     }
 }

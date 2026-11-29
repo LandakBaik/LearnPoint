@@ -392,4 +392,88 @@ class AcademicPeriodAndPromotionTest extends TestCase
 
         $this->assertDatabaseHas('kelases', ['nama_kelas' => '7-Z']);
     }
+
+    public function test_kepala_sekolah_rekap_nilai_is_forbidden_for_siswa_and_graduated_api_access_is_revoked(): void
+    {
+        $siswaModel = Siswa::create([
+            'nama_siswa'    => 'Siswa Biasa',
+            'nis'           => '20268888',
+            'angkatan'      => 2026,
+            'alamat'        => 'Jl. Siswa 88',
+            'tanggal_lahir' => '2013-03-03',
+            'jenis_kelamin' => 'L',
+            'wali_murid'    => 'Wali 88',
+            'nohp_wali'     => '081288888888',
+            'status'        => 'aktif',
+        ]);
+        $siswaUser = User::factory()->create([
+            'role'     => 'siswa',
+            'status'   => 'aktif',
+            'siswa_id' => $siswaModel->id,
+        ]);
+
+        // Siswa tidak boleh mengakses route rekap nilai Kepala Sekolah
+        $this->actingAs($siswaUser)
+            ->get(route('kepala_sekolah.rekap-nilai.index'))
+            ->assertRedirect(route('siswa.dashboard'));
+
+        // Saat status siswa menjadi lulus, middleware 'active' memblokir endpoint umum API (/api/profile)
+        $siswaModel->update(['status' => 'lulus']);
+        $token = $siswaUser->createToken('Mobile App')->plainTextToken;
+        $this->app['auth']->forgetGuards();
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/profile')
+            ->assertStatus(403);
+    }
+
+    public function test_copy_wali_kelas_avoids_duplicate_guru_id_collision_and_preserves_inactive_source_snapshot(): void
+    {
+        $operator = $this->operator();
+        $guruSame = Guru::create(['nuptk' => '3333333333333333', 'nama' => 'Pak Rangkap', 'status' => 'aktif']);
+        $guruOther = Guru::create(['nuptk' => '4444444444444444', 'nama' => 'Bu Baru', 'status' => 'aktif']);
+
+        $period1 = AcademicPeriod::current(); // 2026/2027 ganjil
+        $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7, 'guru_id' => $guruSame->id]);
+        $kelas8A = Kelas::create(['nama_kelas' => '8-A', 'tingkatan' => 8]);
+
+        // Buat periode target (2026/2027 genap) lebih dulu dan isi kelas 8-A dengan guruSame
+        $period2 = AcademicPeriod::create([
+            'tahun_ajaran' => '2026/2027',
+            'semester'     => 'genap',
+            'is_active'    => true,
+        ]);
+        $period1->update(['is_active' => false]);
+
+        KelasPeriod::create([
+            'kelas_id'           => $kelas8A->id,
+            'academic_period_id' => $period2->id,
+            'guru_id'            => $guruSame->id,
+        ]);
+        // Simulasikan kelases saat ini (periode 2 aktif) memiliki guruOther di 8-A agar menguji tidak bocor ke period1
+        Kelas::$skipPeriodSync = true;
+        $kelas7A->update(['guru_id' => null]);
+        $kelas8A->update(['guru_id' => $guruOther->id]);
+        Kelas::$skipPeriodSync = false;
+
+        // Salin semester dari period1 (non-aktif) ke period2 tanpa memicu error unique(guru_id)
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id' => $period1->id,
+            'tahun_ajaran'     => '2026/2027',
+            'semester'         => 'genap',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        // Histori period1 untuk 8-A tidak boleh tercemar oleh guruOther dari tabel kelases aktif
+        $this->assertDatabaseMissing('kelas_periods', [
+            'kelas_id'           => $kelas8A->id,
+            'academic_period_id' => $period1->id,
+            'guru_id'            => $guruOther->id,
+        ]);
+
+        // Kelas 8-A tetap memegang guruSame di period2 dan kelas 7-A dikosongkan agar tidak bentrok unique
+        $kelas7A->refresh();
+        $kelas8A->refresh();
+        $this->assertSame($guruSame->id, $kelas8A->guru_id);
+        $this->assertNull($kelas7A->guru_id);
+    }
 }

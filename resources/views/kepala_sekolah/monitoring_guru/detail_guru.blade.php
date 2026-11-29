@@ -74,8 +74,11 @@
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
                         <span>NUPTK: <strong class="text-slate-700">{{ $guru->nuptk ?? '-' }}</strong></span>
                         <span>Email: <strong class="text-slate-700">{{ $guru->user?->email ?? '-' }}</strong></span>
-                        @if($guru->kelas)
-                            <span>Wali Kelas: <strong class="text-slate-700">{{ $guru->kelas->nama_kelas }}</strong></span>
+                        @php
+                            $waliKelasAktif = array_key_exists('waliKelas', get_defined_vars()) ? $waliKelas : $guru->kelas;
+                        @endphp
+                        @if($waliKelasAktif)
+                            <span>Wali Kelas: <strong class="text-slate-700">{{ $waliKelasAktif->nama_kelas }}</strong></span>
                         @endif
                     </div>
                 </div>
@@ -251,7 +254,7 @@
                                                         <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold shrink-0">{{ $m['nama_kelas'] }}</span>
                                                         <span class="font-medium text-slate-700 truncate" title="{{ $m['judul'] }}">{{ $m['judul'] }}</span>
                                                     </div>
-                                                    <span class="text-[10px] text-slate-400 shrink-0">{{ $m['created_at']?->format('d M Y') }}</span>
+                                                    <span class="text-[10px] text-slate-400 shrink-0">{{ $m['created_at'] instanceof \DateTimeInterface ? $m['created_at']->format('d M Y') : ($m['created_at'] ? \Carbon\Carbon::parse($m['created_at'])->format('d M Y') : '-') }}</span>
                                                 </li>
                                             @endforeach
                                         </ul>

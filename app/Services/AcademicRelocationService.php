@@ -91,6 +91,7 @@ class AcademicRelocationService
                 $swapPk = PengampuKelas::with(['guruMapel.guru', 'kelas'])
                     ->where('id', $swapWithPengampuId)
                     ->where('guru_mapel_id', $targetGuruMapel->id)
+                    ->where('academic_period_id', $sourcePk->academic_period_id)
                     ->first();
 
                 if (!$swapPk) {
@@ -158,6 +159,7 @@ class AcademicRelocationService
             // =========================================================
             $conflict = PengampuKelas::where('guru_mapel_id', $targetGuruMapel->id)
                 ->where('kelas_id', $sourcePk->kelas_id)
+                ->where('academic_period_id', $sourcePk->academic_period_id)
                 ->where('id', '!=', $sourcePk->id)
                 ->first();
 
@@ -211,20 +213,21 @@ class AcademicRelocationService
         int $aktivitasId,
         PengampuKelas $targetPk,
         string $aksi,
-        int $guruId
+        int $guruId,
+        ?int $sourcePengampuId = null
     ): array {
-        $targetPk->load(['guruMapel.mapel', 'kelas']);
+        $targetPk->load(['guruMapel.mapel', 'guruMapel.guru', 'kelas']);
 
         if ((int) $targetPk->guruMapel?->guru_id !== (int) $guruId) {
             throw new \InvalidArgumentException('Kelas dan mata pelajaran tujuan bukan wewenang Anda.');
         }
 
-        return DB::transaction(function () use ($jenis, $aktivitasId, $targetPk, $aksi, $guruId) {
+        return DB::transaction(function () use ($jenis, $aktivitasId, $targetPk, $aksi, $guruId, $sourcePengampuId) {
             return match ($jenis) {
                 'tugas'  => $this->relocateTugas($aktivitasId, $targetPk, $aksi, $guruId),
                 'quiz'   => $this->relocateQuiz($aktivitasId, $targetPk, $aksi, $guruId),
                 'ujian'  => $this->relocateUjian($aktivitasId, $targetPk, $aksi, $guruId),
-                'materi' => $this->relocateMateri($aktivitasId, $targetPk, $aksi, $guruId),
+                'materi' => $this->relocateMateri($aktivitasId, $targetPk, $aksi, $guruId, $sourcePengampuId),
                 default  => throw new \InvalidArgumentException('Jenis aktivitas tidak dikenali.'),
             };
         });
@@ -440,57 +443,165 @@ class AcademicRelocationService
     /**
      * Relokasi / Duplikasi MATERI PEMBELAJARAN.
      */
-    protected function relocateMateri(int $materiId, PengampuKelas $targetPk, string $aksi, int $guruId): array
-    {
-        $materi = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])->findOrFail($materiId);
-        $sourcePk = $materi->pengampuKelases->first();
+    public function relocateMateri(
+        Materi|int $materi,
+        PengampuKelas $targetPk,
+        string $aksi,
+        ?int $guruIdOrSourcePkId = null,
+        ?int $sourcePengampuId = null
+    ): array {
+        $targetPk->loadMissing(['guruMapel.mapel', 'guruMapel.guru', 'kelas']);
+
+        if ($materi instanceof Materi) {
+            $materi->load(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
+            if (func_num_args() <= 4) {
+                $resolvedSourcePkId = $sourcePengampuId ?? $guruIdOrSourcePkId;
+                $guruId = $targetPk->guruMapel?->guru_id ?? $materi->guru_id;
+            } else {
+                $guruId = $guruIdOrSourcePkId;
+                $resolvedSourcePkId = $sourcePengampuId;
+            }
+        } else {
+            $materi = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
+                ->findOrFail($materi);
+            $guruId = $guruIdOrSourcePkId;
+            $resolvedSourcePkId = $sourcePengampuId;
+        }
+
+        $attachedPks = $materi->pengampuKelases;
+
+        if ($resolvedSourcePkId !== null) {
+            $sourcePk = $attachedPks->firstWhere('id', (int) $resolvedSourcePkId);
+            if (!$sourcePk && $attachedPks->count() === 1) {
+                $sourcePk = $attachedPks->first();
+                $resolvedSourcePkId = (int) $sourcePk->id;
+            }
+        } elseif ($attachedPks->count() === 1) {
+            $sourcePk = $attachedPks->first();
+            $resolvedSourcePkId = (int) $sourcePk->id;
+        } else {
+            $sourcePk = $attachedPks->first();
+        }
 
         $ownerGuruId = $materi->guru_id
             ?? $materi->guruMapel?->guru_id
             ?? $sourcePk?->guruMapel?->guru_id;
 
-        if ((int) $ownerGuruId !== (int) $guruId) {
+        if ($guruId !== null && $ownerGuruId !== null && (int) $ownerGuruId !== (int) $guruId) {
             throw new \InvalidArgumentException('Anda tidak memiliki akses pada materi ini.');
         }
 
-        $alreadyInTarget = $materi->pengampuKelases->contains('id', $targetPk->id);
-        if ($alreadyInTarget && $materi->pengampuKelases->count() === 1) {
+        $alreadyInTarget = $attachedPks->contains('id', $targetPk->id);
+        if ($alreadyInTarget && ($attachedPks->count() === 1 || ($resolvedSourcePkId !== null && (int) $resolvedSourcePkId === (int) $targetPk->id))) {
             throw new \InvalidArgumentException('Mapel dan kelas tujuan sama dengan posisi materi saat ini.');
         }
 
         $targetLabel = ($targetPk->guruMapel?->mapel?->nama_mapel ?? 'Mapel') . ' - Kelas ' . ($targetPk->kelas?->nama_kelas ?? '');
+        $targetGuruId = $targetPk->guruMapel?->guru_id ?? $guruId ?? $materi->guru_id;
+        $targetGuruMapelId = $targetPk->guru_mapel_id;
+        $targetTingkatan = $targetPk->kelas?->tingkatan;
+
+        $isDifferentMapel = (int) $materi->guru_mapel_id !== (int) $targetGuruMapelId;
+        $isDifferentTingkatan = $targetTingkatan !== null
+            && $materi->tingkatan !== null
+            && (string) $materi->tingkatan !== (string) $targetTingkatan;
 
         if ($aksi === 'salin') {
-            if ($alreadyInTarget && (int) $materi->guru_mapel_id === (int) $targetPk->guru_mapel_id) {
+            if ($alreadyInTarget && !$isDifferentMapel && !$isDifferentTingkatan) {
                 throw new \InvalidArgumentException("Materi ini sudah terdaftar pada {$targetLabel}.");
             }
 
-            // Jika masih dalam GuruMapel (Mapel) yang sama, cukup tambahkan ke tabel junction
-            if ((int) $materi->guru_mapel_id === (int) $targetPk->guru_mapel_id) {
+            // Jika masih dalam GuruMapel & Tingkatan yang sama, cukup tambahkan ke tabel junction
+            if (!$isDifferentMapel && !$isDifferentTingkatan) {
+                if ($materi->tingkatan === null && $targetTingkatan !== null) {
+                    $materi->update(['tingkatan' => $targetTingkatan]);
+                }
                 $materi->pengampuKelases()->syncWithoutDetaching([$targetPk->id]);
+                $resultMateri = $materi;
             } else {
-                $newMateri = $materi->replicate();
-                $newMateri->guru_id = $targetPk->guruMapel?->guru_id ?? $guruId;
-                $newMateri->guru_mapel_id = $targetPk->guru_mapel_id;
-                $newMateri->save();
-                $newMateri->pengampuKelases()->sync([$targetPk->id]);
+                $cloned = $materi->replicate();
+                $cloned->guru_id = $targetGuruId;
+                $cloned->guru_mapel_id = $targetGuruMapelId;
+                $cloned->tingkatan = $targetTingkatan ?? $materi->tingkatan;
+                $cloned->save();
+                $cloned->pengampuKelases()->sync([$targetPk->id]);
+                $resultMateri = $cloned;
             }
 
+            $this->notifyMateriTargetIfPublished($resultMateri, $targetPk);
+
             return [
+                'materi'  => $resultMateri,
                 'message' => "Materi '{$materi->judul}' berhasil disalin ke {$targetLabel}!",
             ];
         }
 
-        // Mode Pindah:
-        $materi->update([
-            'guru_id'       => $targetPk->guruMapel?->guru_id ?? $guruId,
-            'guru_mapel_id' => $targetPk->guru_mapel_id,
-        ]);
-        $materi->pengampuKelases()->sync([$targetPk->id]);
+        // Mode Pindah (pindah_aman / pindah_reset):
+        $hasOtherClasses = $resolvedSourcePkId !== null
+            ? $attachedPks->contains(fn ($pk) => (int) $pk->id !== (int) $resolvedSourcePkId)
+            : $attachedPks->count() > 1;
+
+        if ($hasOtherClasses) {
+            if ($isDifferentMapel || $isDifferentTingkatan) {
+                if ($resolvedSourcePkId !== null) {
+                    $materi->pengampuKelases()->detach($resolvedSourcePkId);
+                }
+                if ($alreadyInTarget) {
+                    $materi->pengampuKelases()->detach($targetPk->id);
+                }
+
+                $cloned = $materi->replicate();
+                $cloned->guru_id = $targetGuruId;
+                $cloned->guru_mapel_id = $targetGuruMapelId;
+                $cloned->tingkatan = $targetTingkatan ?? $materi->tingkatan;
+                $cloned->save();
+                $cloned->pengampuKelases()->sync([$targetPk->id]);
+                $resultMateri = $cloned;
+            } else {
+                if ($resolvedSourcePkId !== null) {
+                    $materi->pengampuKelases()->detach($resolvedSourcePkId);
+                }
+                $materi->pengampuKelases()->syncWithoutDetaching([$targetPk->id]);
+                $resultMateri = $materi;
+            }
+        } else {
+            $materi->update([
+                'guru_id'       => $targetGuruId,
+                'guru_mapel_id' => $targetGuruMapelId,
+                'tingkatan'     => $targetTingkatan ?? $materi->tingkatan,
+            ]);
+            $materi->pengampuKelases()->sync([$targetPk->id]);
+            $resultMateri = $materi;
+        }
+
+        if (!$alreadyInTarget) {
+            $this->notifyMateriTargetIfPublished($resultMateri, $targetPk);
+        }
 
         return [
+            'materi'  => $resultMateri,
             'message' => "Materi '{$materi->judul}' berhasil dipindahkan ke {$targetLabel}!",
         ];
+    }
+
+    /**
+     * Kirim notifikasi rilis materi ke kelas tujuan jika materi sudah efektif terbit.
+     */
+    protected function notifyMateriTargetIfPublished(Materi $materi, PengampuKelas $targetPk): void
+    {
+        $isPublished = $materi->status === 'published'
+            || (
+                $materi->status === 'scheduled'
+                && $materi->published_at !== null
+                && \Carbon\Carbon::parse($materi->published_at)->lte(now())
+            );
+
+        if ($isPublished && method_exists($materi, 'kirimNotifikasiRilis')) {
+            if ($materi->status === 'scheduled') {
+                $materi->update(['status' => 'published']);
+            }
+            $materi->kirimNotifikasiRilis(collect([$targetPk]));
+        }
     }
 
     /**
@@ -657,7 +768,7 @@ class AcademicRelocationService
      */
     public function detachCrossTeacherGroups(PengampuKelas $pk): void
     {
-        $pk->loadMissing('guruMapel');
+        $pk->load(['guruMapel', 'kelas']);
         $currentGuruId = $pk->guruMapel?->guru_id;
 
         if (!$currentGuruId) {
@@ -694,6 +805,7 @@ class AcademicRelocationService
                 $cloned = $materi->replicate();
                 $cloned->guru_id = $currentGuruId;
                 $cloned->guru_mapel_id = $pk->guru_mapel_id;
+                $cloned->tingkatan = $pk->kelas?->tingkatan ?? $materi->tingkatan;
                 $cloned->save();
                 $cloned->pengampuKelases()->attach($pk->id);
             } else {

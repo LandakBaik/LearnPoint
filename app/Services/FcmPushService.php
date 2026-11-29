@@ -45,7 +45,13 @@ class FcmPushService
             ->whereIn('user_id', $cleanUserIds)
             ->whereHas('user', function ($q) use ($enabledRoles) {
                 $q->where('status', '!=', 'nonaktif')
-                    ->whereIn('role', $enabledRoles);
+                    ->whereIn('role', $enabledRoles)
+                    ->whereDoesntHave('siswa', function ($sq) {
+                        $sq->whereIn('status', ['nonaktif', 'lulus', 'pindah']);
+                    })
+                    ->whereDoesntHave('guru', function ($gq) {
+                        $gq->where('status', 'nonaktif');
+                    });
             })
             ->pluck('fcm_token')
             ->filter()
@@ -54,12 +60,19 @@ class FcmPushService
             ->all();
 
         if (empty($tokens)) {
-            return ['sent' => 0, 'failed' => 0, 'pruned' => 0, 'skipped' => true];
+            return ['sent' => 0, 'failed' => 0, 'pruned' => 0, 'transient_failed' => 0, 'skipped' => true];
         }
 
         $accessToken = $this->getAccessToken($serviceAccount);
         if (!$accessToken) {
-            return ['sent' => 0, 'failed' => count($tokens), 'pruned' => 0, 'skipped' => false];
+            $tokenCount = count($tokens);
+            return [
+                'sent'             => 0,
+                'failed'           => $tokenCount,
+                'pruned'           => 0,
+                'transient_failed' => $tokenCount,
+                'skipped'          => false,
+            ];
         }
 
         $projectId = $serviceAccount['project_id'];
@@ -68,44 +81,49 @@ class FcmPushService
 
         $sent = 0;
         $failed = 0;
+        $transientFailed = 0;
         $invalidTokens = [];
 
         // Kirim paralel dalam batch 25 token agar cepat dan tidak membebani koneksi
         foreach (array_chunk($tokens, 25) as $tokenChunk) {
             $responses = Http::pool(function (Pool $pool) use ($tokenChunk, $endpoint, $accessToken, $title, $body, $stringData) {
                 foreach ($tokenChunk as $index => $token) {
+                    $message = [
+                        'token'        => $token,
+                        'notification' => [
+                            'title' => $title,
+                            'body'  => $body,
+                        ],
+                        'android' => [
+                            'priority'     => 'HIGH',
+                            'notification' => [
+                                'channel_id' => 'learnpoint_default',
+                                'sound'      => 'default',
+                            ],
+                        ],
+                        'apns' => [
+                            'headers' => [
+                                'apns-push-type' => 'alert',
+                                'apns-priority'  => '10',
+                            ],
+                            'payload' => [
+                                'aps' => [
+                                    'sound' => 'default',
+                                ],
+                            ],
+                        ],
+                    ];
+
+                    // FCM HTTP v1 menolak "data": [] (array kosong); hanya kirim jika non-empty map
+                    if (!empty($stringData)) {
+                        $message['data'] = $stringData;
+                    }
+
                     $pool->as((string) $index)
                         ->withToken($accessToken)
                         ->acceptJson()
                         ->timeout(10)
-                        ->post($endpoint, [
-                            'message' => [
-                                'token'        => $token,
-                                'notification' => [
-                                    'title' => $title,
-                                    'body'  => $body,
-                                ],
-                                'data'    => $stringData,
-                                'android' => [
-                                    'priority'     => 'HIGH',
-                                    'notification' => [
-                                        'channel_id' => 'learnpoint_default',
-                                        'sound'      => 'default',
-                                    ],
-                                ],
-                                'apns' => [
-                                    'headers' => [
-                                        'apns-priority' => '10',
-                                    ],
-                                    'payload' => [
-                                        'aps' => [
-                                            'sound'             => 'default',
-                                            'content-available' => 1,
-                                        ],
-                                    ],
-                                ],
-                            ],
-                        ]);
+                        ->post($endpoint, ['message' => $message]);
                 }
             });
 
@@ -113,6 +131,7 @@ class FcmPushService
                 $response = $responses[(string) $index] ?? null;
                 if ($response instanceof Throwable) {
                     $failed++;
+                    $transientFailed++;
                     Log::error('Gagal mengirim FCM push notification (exception).', [
                         'error' => $response->getMessage(),
                     ]);
@@ -125,14 +144,19 @@ class FcmPushService
                 }
 
                 $failed++;
+                $status = $response?->status() ?? 0;
                 $errorBody = $response ? $response->json() : [];
                 $errorCode = $this->extractFcmErrorCode($errorBody);
 
-                if (in_array($errorCode, ['UNREGISTERED', 'INVALID_ARGUMENT'], true)) {
+                if ($this->isInvalidTokenError($errorCode, $errorBody)) {
                     $invalidTokens[] = $token;
                 } else {
+                    if ($status === 429 || $status >= 500 || in_array($errorCode, ['UNAVAILABLE', 'INTERNAL', 'QUOTA_EXCEEDED'], true)) {
+                        $transientFailed++;
+                    }
+
                     Log::warning('FCM HTTP v1 menolak pengiriman push notification.', [
-                        'status'     => $response?->status(),
+                        'status'     => $status,
                         'error_code' => $errorCode,
                         'body'       => $errorBody,
                     ]);
@@ -149,10 +173,11 @@ class FcmPushService
         }
 
         return [
-            'sent'    => $sent,
-            'failed'  => $failed,
-            'pruned'  => $pruned,
-            'skipped' => false,
+            'sent'             => $sent,
+            'failed'           => $failed,
+            'pruned'           => $pruned,
+            'transient_failed' => $transientFailed,
+            'skipped'          => false,
         ];
     }
 
@@ -220,36 +245,47 @@ class FcmPushService
     {
         $cacheKey = 'fcm_oauth_token_' . md5($serviceAccount['client_email'] . '|' . $serviceAccount['project_id']);
 
-        return Cache::remember($cacheKey, now()->addMinutes(50), function () use ($serviceAccount) {
-            try {
-                $jwt = $this->createSignedJwt($serviceAccount);
-                if (!$jwt) {
-                    return null;
-                }
+        $cachedToken = Cache::get($cacheKey);
+        if (is_string($cachedToken) && $cachedToken !== '') {
+            return $cachedToken;
+        }
 
-                $response = Http::asForm()
-                    ->timeout(10)
-                    ->post($serviceAccount['token_uri'], [
-                        'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                        'assertion'  => $jwt,
-                    ]);
+        try {
+            $jwt = $this->createSignedJwt($serviceAccount);
+            if (!$jwt) {
+                return null;
+            }
 
-                if (!$response->successful()) {
-                    Log::error('Gagal menukar JWT menjadi Google OAuth2 access token untuk FCM.', [
-                        'status' => $response->status(),
-                        'body'   => $response->body(),
-                    ]);
-                    return null;
-                }
+            $response = Http::asForm()
+                ->timeout(10)
+                ->post($serviceAccount['token_uri'], [
+                    'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                    'assertion'  => $jwt,
+                ]);
 
-                return $response->json('access_token');
-            } catch (Throwable $e) {
-                Log::error('Exception saat mengambil OAuth2 access token FCM.', [
-                    'error' => $e->getMessage(),
+            if (!$response->successful()) {
+                Log::error('Gagal menukar JWT menjadi Google OAuth2 access token untuk FCM.', [
+                    'status' => $response->status(),
+                    'body'   => $response->body(),
                 ]);
                 return null;
             }
-        });
+
+            $token = $response->json('access_token');
+            if (!is_string($token) || $token === '') {
+                return null;
+            }
+
+            // Hanya simpan ke cache jika access token benar-benar valid (mencegah caching null selama 50 menit)
+            Cache::put($cacheKey, $token, now()->addMinutes(50));
+
+            return $token;
+        } catch (Throwable $e) {
+            Log::error('Exception saat mengambil OAuth2 access token FCM.', [
+                'error' => $e->getMessage(),
+            ]);
+            return null;
+        }
     }
 
     /**
@@ -310,7 +346,45 @@ class FcmPushService
     }
 
     /**
-     * FCM mewajibkan seluruh nilai di payload `data` bertipe string.
+     * Pastikan hanya token yang benar-benar tidak terdaftar / format token salah yang dihapus,
+     * bukan error INVALID_ARGUMENT akibat struktur payload data.
+     */
+    protected function isInvalidTokenError(?string $errorCode, mixed $errorBody): bool
+    {
+        if ($errorCode === 'UNREGISTERED') {
+            return true;
+        }
+
+        if ($errorCode !== 'INVALID_ARGUMENT' || !is_array($errorBody)) {
+            return false;
+        }
+
+        $message = strtolower((string) ($errorBody['error']['message'] ?? ''));
+        if (str_contains($message, 'registration token')) {
+            return true;
+        }
+
+        $details = $errorBody['error']['details'] ?? [];
+        if (is_array($details)) {
+            foreach ($details as $detail) {
+                if (!is_array($detail)) {
+                    continue;
+                }
+                foreach (($detail['fieldViolations'] ?? []) as $violation) {
+                    $field = strtolower((string) ($violation['field'] ?? ''));
+                    $desc = strtolower((string) ($violation['description'] ?? ''));
+                    if (in_array($field, ['message.token', 'token'], true) || str_contains($desc, 'registration token')) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * FCM mewajibkan seluruh nilai di payload `data` bertipe string dan melarang reserved keys.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, string>
@@ -322,7 +396,20 @@ class FcmPushService
             if ($value === null) {
                 continue;
             }
-            $strKey = (string) $key;
+            $strKey = trim((string) $key);
+            if ($strKey === '') {
+                continue;
+            }
+
+            $lowerKey = strtolower($strKey);
+            if (
+                in_array($lowerKey, ['from', 'message_type'], true)
+                || str_starts_with($lowerKey, 'google.')
+                || str_starts_with($lowerKey, 'gcm.')
+            ) {
+                $strKey = 'app_' . $strKey;
+            }
+
             if (is_bool($value)) {
                 $result[$strKey] = $value ? 'true' : 'false';
             } elseif (is_array($value) || is_object($value)) {

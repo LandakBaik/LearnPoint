@@ -69,7 +69,7 @@
             <td class="font-bold">NIS</td>
             <td>: {{ $siswa->nis ?? '-' }}</td>
             <td class="font-bold">Wali Kelas</td>
-            <td>: {{ $kelas?->guru?->nama ?? '-' }}</td>
+            <td>: {{ (array_key_exists('waliKelas', get_defined_vars()) ? $waliKelas?->nama : $kelas?->guru?->nama) ?? '-' }}</td>
         </tr>
         <tr>
             <td class="font-bold">Agama</td>

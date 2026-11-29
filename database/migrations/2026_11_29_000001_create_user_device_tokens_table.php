@@ -11,7 +11,10 @@ return new class extends Migration
         Schema::create('user_device_tokens', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-            $table->string('fcm_token', 512)->unique();
+            $tokenColumn = $table->string('fcm_token', 512)->unique();
+            if (in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $tokenColumn->charset('ascii')->collation('ascii_bin');
+            }
             $table->string('platform', 20)->default('android');
             $table->string('device_name', 150)->nullable();
             $table->timestamp('last_used_at')->nullable();

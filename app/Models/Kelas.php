@@ -95,6 +95,34 @@ class Kelas extends Model
         return $this->kelasPeriods()->where('academic_period_id', $targetPeriodId)->first();
     }
 
+    /**
+     * Ambil Wali Kelas untuk periode akademik tertentu berdasarkan riwayat kelas_periods.
+     * Fallback ke relasi kelases.guru hanya jika periode target adalah periode aktif dan belum ada baris kelas_periods.
+     */
+    public function waliKelasForPeriod(?int $periodId = null): ?Guru
+    {
+        $activePeriodId = Schema::hasTable('academic_periods') ? AcademicPeriod::currentId() : null;
+        $targetPeriodId = $periodId ?? $activePeriodId;
+
+        if (!$targetPeriodId) {
+            return $this->guru;
+        }
+
+        $isTargetActive = $activePeriodId !== null && (int) $targetPeriodId === (int) $activePeriodId;
+
+        if (Schema::hasTable('kelas_periods')) {
+            $kp = $this->relationLoaded('kelasPeriods')
+                ? $this->kelasPeriods->firstWhere('academic_period_id', (int) $targetPeriodId)
+                : $this->kelasPeriods()->where('academic_period_id', $targetPeriodId)->first();
+
+            if ($kp !== null) {
+                return $kp->guru_id ? Guru::find($kp->guru_id) : null;
+            }
+        }
+
+        return $isTargetActive ? $this->guru : null;
+    }
+
     public function siswas(): BelongsToMany
     {
         return $this->belongsToMany(Siswa::class, 'anggota_kelases', 'kelas_id', 'siswa_id')

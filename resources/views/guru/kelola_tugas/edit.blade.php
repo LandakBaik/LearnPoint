@@ -12,7 +12,7 @@
         fileNameEdit: '',
         fileSizeEdit: '',
 
-        bukaModal(data) {
+        bukaModal(data, formattedDeadline = '') {
             this.editData = JSON.parse(JSON.stringify(data || {}));
 
             let tipe = String(
@@ -26,7 +26,11 @@
             this.editData.tipe = this.jenisTugas;
             this.editData.deskripsi = this.editData.deskripsi ?? '';
 
-            if (this.editData.deadline) {
+            if (formattedDeadline) {
+                this.editData.deadline = String(formattedDeadline)
+                    .replace(' ', 'T')
+                    .substring(0, 16);
+            } else if (this.editData.deadline) {
                 this.editData.deadline = String(this.editData.deadline)
                     .replace(' ', 'T')
                     .substring(0, 16);
@@ -175,7 +179,7 @@
             if (hapusInput) hapusInput.value = '0';
         }
     }"
-    x-init="bukaModal(@js($tugas))"
+    x-init="bukaModal(@js($tugas), @js(old('deadline', $tugas->deadline?->format('Y-m-d\TH:i') ?? '')))"
     class="space-y-6 max-w-7xl mx-auto text-slate-900">
 
     {{-- HEADER --}}
@@ -205,6 +209,17 @@
             Kembali
         </a>
     </div>
+
+    @if ($errors->any())
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 shadow-xs">
+            <p class="font-bold">Terdapat kesalahan pada isian formulir:</p>
+            <ul class="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <div class="w-full rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
 
