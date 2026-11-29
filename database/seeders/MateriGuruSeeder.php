@@ -85,56 +85,42 @@ class MateriGuruSeeder extends Seeder
         $pkIpa7B = PengampuKelas::firstOrCreate(['guru_mapel_id' => $gmIpa->id, 'kelas_id' => $kelas7B->id]);
         $pkIpa7C = PengampuKelas::firstOrCreate(['guru_mapel_id' => $gmIpa->id, 'kelas_id' => $kelas7C->id]);
 
-        // 6. Buat 3 Materi dengan id_grub_materi (UUID)
-        
-        // Materi 1: Matematika - Sistem Persamaan Linear (7-A & 7-B)
-        $uuidMateri1 = (string) Str::uuid();
-        Materi::firstOrCreate([
-            'pengampu_kelas_id' => $pkMtk7A->id,
-            'id_grub_materi' => $uuidMateri1,
-        ], [
-            'judul' => 'Sistem Persamaan Linear Satu Variabel',
-            'deskripsi' => 'Pelajari konsep dasar persamaan linear satu variabel beserta contoh soal dan pembahasan.',
-            'file_materi' => 'materi_files/persamaan_linear.pdf',
-            'url_youtube' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        ]);
+        // 6. Buat 3 Materi menggunakan tabel junction materi_pengampu_kelas
 
-        Materi::firstOrCreate([
-            'pengampu_kelas_id' => $pkMtk7B->id,
-            'id_grub_materi' => $uuidMateri1,
-        ], [
+        // Materi 1: Matematika - Sistem Persamaan Linear (7-A & 7-B)
+        $materi1 = Materi::firstOrCreate([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $gmMtk->id,
             'judul' => 'Sistem Persamaan Linear Satu Variabel',
+        ], [
             'deskripsi' => 'Pelajari konsep dasar persamaan linear satu variabel beserta contoh soal dan pembahasan.',
             'file_materi' => 'materi_files/persamaan_linear.pdf',
             'url_youtube' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
         ]);
+        $materi1->pengampuKelases()->sync([$pkMtk7A->id, $pkMtk7B->id]);
 
         // Materi 2: Matematika - Aljabar & Operasi Hitung (7-A, 7-B & 7-C)
-        $uuidMateri2 = (string) Str::uuid();
-        foreach ([$pkMtk7A, $pkMtk7B, $pkMtk7C] as $pk) {
-            Materi::firstOrCreate([
-                'pengampu_kelas_id' => $pk->id,
-                'id_grub_materi' => $uuidMateri2,
-            ], [
-                'judul' => 'Pengenalan Aljabar & Operasi Hitung Dasar',
-                'deskripsi' => 'Pengenalan variabel, koefisien, konstanta, serta penjumlahan dan pengurangan suku sejenis.',
-                'file_materi' => 'materi_files/aljabar_dasar.pdf',
-                'url_youtube' => null,
-            ]);
-        }
+        $materi2 = Materi::firstOrCreate([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $gmMtk->id,
+            'judul' => 'Pengenalan Aljabar & Operasi Hitung Dasar',
+        ], [
+            'deskripsi' => 'Pengenalan variabel, koefisien, konstanta, serta penjumlahan dan pengurangan suku sejenis.',
+            'file_materi' => 'materi_files/aljabar_dasar.pdf',
+            'url_youtube' => null,
+        ]);
+        $materi2->pengampuKelases()->sync([$pkMtk7A->id, $pkMtk7B->id, $pkMtk7C->id]);
 
         // Materi 3: IPA - Klasifikasi Makhluk Hidup (7-A & 7-C)
-        $uuidMateri3 = (string) Str::uuid();
-        foreach ([$pkIpa7A, $pkIpa7C] as $pk) {
-            Materi::firstOrCreate([
-                'pengampu_kelas_id' => $pk->id,
-                'id_grub_materi' => $uuidMateri3,
-            ], [
-                'judul' => 'Klasifikasi Makhluk Hidup & Keanekaragaman',
-                'deskripsi' => 'Modul pembelajaran mengenai taksonomi, ciri-ciri makhluk hidup, dan pengelompokan 5 kingdom.',
-                'file_materi' => 'materi_files/klasifikasi_makhluk_hidup.pdf',
-                'url_youtube' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-            ]);
-        }
+        $materi3 = Materi::firstOrCreate([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $gmIpa->id,
+            'judul' => 'Klasifikasi Makhluk Hidup & Keanekaragaman',
+        ], [
+            'deskripsi' => 'Modul pembelajaran mengenai taksonomi, ciri-ciri makhluk hidup, dan pengelompokan 5 kingdom.',
+            'file_materi' => 'materi_files/klasifikasi_makhluk_hidup.pdf',
+            'url_youtube' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        ]);
+        $materi3->pengampuKelases()->sync([$pkIpa7A->id, $pkIpa7C->id]);
     }
 }

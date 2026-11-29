@@ -88,7 +88,12 @@ class PengampuKelas extends Model
 
     public function materis()
     {
-        return $this->hasMany(Materi::class, 'pengampu_kelas_id');
+        return $this->belongsToMany(
+            Materi::class,
+            'materi_pengampu_kelas',
+            'pengampu_kelas_id',
+            'materi_id'
+        )->withTimestamps();
     }
 
     /**
