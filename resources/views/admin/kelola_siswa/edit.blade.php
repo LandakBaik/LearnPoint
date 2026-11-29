@@ -67,7 +67,7 @@
             <!-- Kelas, Angkatan & Status (Grid 3 Kolom) -->
             @php
                 $selectedAngkatan = (int) old('angkatan', $siswa->angkatan ?? \App\Models\AcademicPeriod::defaultAngkatan());
-                $maxYear = max(\App\Models\Siswa::maxAngkatan(), $selectedAngkatan);
+                $maxYear = max(\App\Models\Siswa::maxAngkatan(), \App\Models\AcademicPeriod::defaultAngkatan(), $selectedAngkatan);
                 $minYear = min(\App\Models\Siswa::MIN_ANGKATAN, $selectedAngkatan > 0 ? $selectedAngkatan : \App\Models\Siswa::MIN_ANGKATAN);
                 $minBirthYear = $selectedAngkatan - \App\Models\Siswa::MAX_ENTRY_AGE;
                 $maxBirthYear = $selectedAngkatan - \App\Models\Siswa::MIN_ENTRY_AGE;

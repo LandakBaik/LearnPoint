@@ -270,6 +270,7 @@
                     @csrf
                     <input type="hidden" name="jenis" :value="selectedItem?.jenis">
                     <input type="hidden" name="aktivitas_id" :value="selectedItem?.id">
+                    <input type="hidden" name="source_pengampu_kelas_id" :value="selectedItem?.pengampu_kelas_id">
 
                     <!-- Info Aktivitas Asal -->
                     <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">

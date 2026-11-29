@@ -225,7 +225,7 @@
 
                         <input
                             type="file"
-                            name="lampiran_tugas"
+                            name="file_tugas_input"
                             id="file_tugas_input"
                             accept=".pdf,.docx,.jpg,.jpeg,.png"
                             @change="handleFileChange($event)"

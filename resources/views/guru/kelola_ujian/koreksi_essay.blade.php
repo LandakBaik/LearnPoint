@@ -216,8 +216,8 @@
                             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
                                 Pertanyaan Soal
                             </label>
-                            <div class="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-sm text-slate-800 leading-relaxed"
-                                x-html="currentSoal.pertanyaan"></div>
+                            <div class="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 text-sm text-slate-800 leading-relaxed whitespace-pre-line"
+                                x-text="currentSoal.pertanyaan"></div>
                             <template x-if="currentSoal.gambar">
                                 <img :src="currentSoal.gambar"
                                     class="max-h-56 rounded-xl border border-slate-200/80 mt-2">

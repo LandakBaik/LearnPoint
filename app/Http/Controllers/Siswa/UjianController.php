@@ -652,7 +652,11 @@ class UjianController extends Controller
 
             foreach ($soals as $soal) {
                 $jawab = $jawabanSiswa->get($soal->id);
-                $bobotSoal = (float) ($soal->bobot ?? 1);
+                $bobotSoal = (float) ($soal->bobot ?? 0);
+
+                if ((int) $soal->kesulitan === 0 || $bobotSoal <= 0) {
+                    continue;
+                }
 
                 if (!$jawab || empty($jawab->jawaban_dipilih)) {
                     continue;

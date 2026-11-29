@@ -8,6 +8,7 @@
         'academic_period_id' => $selectedPeriodId,
         'tingkatan' => !$selectedKelasId ? $selectedTingkatan : null,
         'kelas_id' => $selectedKelasId,
+        'mapel_id' => $selectedMapelId ?? null,
         'status' => $selectedStatus !== 'semua' ? $selectedStatus : null,
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
@@ -22,6 +23,7 @@
         'academic_period_id' => $selectedPeriodId,
         'tingkatan' => !$selectedKelasId ? $selectedTingkatan : null,
         'kelas_id' => $selectedKelasId,
+        'mapel_id' => $selectedMapelId ?? null,
         'status' => $selectedStatus !== 'semua' ? $selectedStatus : null,
         'search' => $search !== '' ? $search : null,
         'mode' => $mode !== 'ringkasan' ? $mode : null,
@@ -95,6 +97,9 @@
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
             <!-- Filter Tahun Ajaran (Kanan Atas, Default Tahun Ajaran Aktif) -->
             <form method="GET" action="{{ route('admin.rekap-nilai.index') }}" class="m-0 shrink-0">
+                @if(!empty($selectedMapelId))
+                    <input type="hidden" name="mapel_id" value="{{ $selectedMapelId }}">
+                @endif
                 @if($mode !== 'ringkasan')
                     <input type="hidden" name="mode" value="{{ $mode }}">
                 @endif
@@ -388,6 +393,9 @@
                 <input type="hidden" name="kelas_id" value="{{ $selectedKelasId }}">
             @elseif($selectedTingkatan)
                 <input type="hidden" name="tingkatan" value="{{ $selectedTingkatan }}">
+            @endif
+            @if(!empty($selectedMapelId))
+                <input type="hidden" name="mapel_id" value="{{ $selectedMapelId }}">
             @endif
             <input type="hidden" name="sort_by" value="{{ $sortBy }}">
             <input type="hidden" name="sort_dir" value="{{ $sortDir }}">

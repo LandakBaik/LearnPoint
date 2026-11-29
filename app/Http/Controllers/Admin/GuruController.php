@@ -489,6 +489,8 @@ class GuruController extends Controller
                 $rowErrors[] = 'Nama guru wajib diisi.';
             } elseif (mb_strlen($nama) > 100) {
                 $rowErrors[] = 'Nama guru maksimal 100 karakter.';
+            } elseif (!preg_match("/^[a-zA-Z\s\.,'\-]+$/u", $nama)) {
+                $rowErrors[] = "Nama guru '{$nama}' hanya boleh berisi huruf, spasi, titik, koma, apostrof, atau tanda hubung.";
             }
 
             if (empty($rawNuptk)) {

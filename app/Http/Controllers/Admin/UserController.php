@@ -226,13 +226,31 @@ class UserController extends Controller
             $validated['siswa_id'] = null;
         }
 
+        // Pertahankan status lama jika tidak dikirim agar tidak menimpa kolom NOT NULL dengan null
+        if (empty($validated['status'])) {
+            $validated['status'] = $user->status ?? 'aktif';
+        }
+
         // Jaga agar akun siswa berstatus lulus / pindah tetap nonaktif dan tidak ditimpa
         $targetSiswa = !empty($validated['siswa_id']) ? Siswa::find($validated['siswa_id']) : null;
         $preservedAlumniWarning = false;
         if ($targetSiswa && in_array($targetSiswa->status, ['lulus', 'pindah'], true)) {
-            if (($validated['status'] ?? null) === 'aktif') {
+            if ($validated['status'] === 'aktif') {
                 $preservedAlumniWarning = true;
             }
+            $validated['status'] = 'nonaktif';
+        }
+
+        // Jika baru menautkan guru/siswa yang berstatus nonaktif, ikuti status profilnya
+        $linkedNewGuru = !empty($validated['guru_id']) && (int) $validated['guru_id'] !== (int) $user->guru_id;
+        if ($linkedNewGuru) {
+            $targetGuru = Guru::find($validated['guru_id']);
+            if ($targetGuru && ($targetGuru->status ?? 'aktif') === 'nonaktif') {
+                $validated['status'] = 'nonaktif';
+            }
+        }
+        $linkedNewSiswa = !empty($validated['siswa_id']) && (int) $validated['siswa_id'] !== (int) $user->siswa_id;
+        if ($linkedNewSiswa && $targetSiswa && ($targetSiswa->status ?? 'aktif') === 'nonaktif') {
             $validated['status'] = 'nonaktif';
         }
 
@@ -241,7 +259,7 @@ class UserController extends Controller
 
         if ($user->guru) {
             $guruUpdate = ['nama' => $validated['name']];
-            if (!empty($validated['status'])) {
+            if (!empty($validated['status']) && !$linkedNewGuru) {
                 $guruUpdate['status'] = $validated['status'];
             }
             $user->guru->update($guruUpdate);
@@ -249,7 +267,7 @@ class UserController extends Controller
 
         if ($user->siswa) {
             $siswaUpdate = ['nama_siswa' => $validated['name']];
-            if (!empty($validated['status']) && !in_array($user->siswa->status, ['lulus', 'pindah'], true)) {
+            if (!empty($validated['status']) && !$linkedNewSiswa && !in_array($user->siswa->status, ['lulus', 'pindah'], true)) {
                 $siswaUpdate['status'] = $validated['status'];
             }
             $user->siswa->update($siswaUpdate);

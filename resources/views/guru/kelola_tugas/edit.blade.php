@@ -26,15 +26,9 @@
             this.editData.tipe = this.jenisTugas;
             this.editData.deskripsi = this.editData.deskripsi ?? '';
 
-            if (formattedDeadline) {
-                this.editData.deadline = String(formattedDeadline)
-                    .replace(' ', 'T')
-                    .substring(0, 16);
-            } else if (this.editData.deadline) {
-                this.editData.deadline = String(this.editData.deadline)
-                    .replace(' ', 'T')
-                    .substring(0, 16);
-            }
+            this.editData.deadline = formattedDeadline
+                ? String(formattedDeadline).replace(' ', 'T').substring(0, 16)
+                : '';
 
             if (this.jenisTugas === 'pilihan_ganda') {
                 let soals = this.editData.soals || [];

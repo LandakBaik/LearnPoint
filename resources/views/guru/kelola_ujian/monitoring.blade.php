@@ -708,7 +708,7 @@
                                             </button>
                                         </div>
                                     @else
-                                        <a :href="`/guru/ujian/${ujianId}/rekap/siswa/${peserta.siswa_id}`"
+                                        <a :href="`/guru/ujian/${peserta.ujian_id || ujianId}/peserta/${peserta.siswa_id}/jawaban`"
                                             class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50/70 hover:bg-blue-100 text-blue-600 border border-blue-200/80 rounded-xl text-xs font-semibold transition shadow-2xs">
                                             <span>Lihat Jawaban</span>
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor"

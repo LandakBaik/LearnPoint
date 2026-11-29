@@ -231,10 +231,21 @@
                                 </div>
                             </td>
                             <td class="py-4 px-4">
-                                @if(($data->status ?? 'aktif') === 'aktif')
+                                @php $stSiswa = $data->status ?? 'aktif'; @endphp
+                                @if($stSiswa === 'aktif')
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60 shadow-2xs">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                         Aktif
+                                    </span>
+                                @elseif($stSiswa === 'lulus')
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/60 shadow-2xs">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                        Lulus
+                                    </span>
+                                @elseif($stSiswa === 'pindah')
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/60 shadow-2xs">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                        Pindah
                                     </span>
                                 @else
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200/60 shadow-2xs">

@@ -17,7 +17,7 @@
         : strtoupper(substr($guru->nama, 0, 2));
 
     $groupedPengampu = $guru->pengampuKelases->groupBy('guru_mapel_id');
-    $totalMapelDiampu = $guru->guruMapels()->has('pengampuKelases')->count();
+    $totalMapelDiampu = $guru->guruMapels()->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count();
     $totalKelasDiampu = $guru->pengampuKelases->pluck('kelas_id')->unique()->count();
 @endphp
 
@@ -103,10 +103,17 @@
                             </span>
                         @endif
 
-                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            Guru Pengajar Aktif
-                        </span>
+                        @if(($guru->status ?? 'aktif') === 'aktif')
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                Guru Pengajar Aktif
+                            </span>
+                        @else
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200/60">
+                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                Guru Nonaktif
+                            </span>
+                        @endif
                     </div>
 
                     <!-- Meta details row -->

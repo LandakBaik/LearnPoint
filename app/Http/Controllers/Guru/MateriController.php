@@ -46,8 +46,10 @@ class MateriController extends Controller
         $sort = $filters['sort'] ?? 'terbaru';
 
         $mapels = Mapel::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guruId) {
-                $query->where('guru_id', $guruId);
+            ->whereHas('pengampuKelases', function ($pk) use ($guruId) {
+                $pk->currentPeriod()->whereHas('guruMapel', function ($query) use ($guruId) {
+                    $query->where('guru_id', $guruId);
+                });
             })
             ->orderBy('nama_mapel')
             ->get(['id', 'nama_mapel']);
@@ -59,11 +61,13 @@ class MateriController extends Controller
         }
 
         $tingkatanOptions = Kelas::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guruId, $mapelId) {
-                $query->where('guru_id', $guruId)
-                    ->when($mapelId, function ($query) use ($mapelId) {
-                        $query->where('mapel_id', $mapelId);
-                    });
+            ->whereHas('pengampuKelases', function ($pk) use ($guruId, $mapelId) {
+                $pk->currentPeriod()->whereHas('guruMapel', function ($query) use ($guruId, $mapelId) {
+                    $query->where('guru_id', $guruId)
+                        ->when($mapelId, function ($query) use ($mapelId) {
+                            $query->where('mapel_id', $mapelId);
+                        });
+                });
             })
             ->distinct()
             ->orderBy('tingkatan')
@@ -76,11 +80,13 @@ class MateriController extends Controller
         }
 
         $kelasOptions = Kelas::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guruId, $mapelId) {
-                $query->where('guru_id', $guruId)
-                    ->when($mapelId, function ($query) use ($mapelId) {
-                        $query->where('mapel_id', $mapelId);
-                    });
+            ->whereHas('pengampuKelases', function ($pk) use ($guruId, $mapelId) {
+                $pk->currentPeriod()->whereHas('guruMapel', function ($query) use ($guruId, $mapelId) {
+                    $query->where('guru_id', $guruId)
+                        ->when($mapelId, function ($query) use ($mapelId) {
+                            $query->where('mapel_id', $mapelId);
+                        });
+                });
             })
             ->when($tingkatan, function ($query) use ($tingkatan) {
                 $query->where('tingkatan', $tingkatan);
@@ -95,29 +101,37 @@ class MateriController extends Controller
             $filters['kelas_id'] = null;
         }
 
+        $materiOwnedScope = function ($q) use ($guruId) {
+            $q->whereHas('pengampuKelases', function ($pk) use ($guruId) {
+                $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })->orWhere(function ($draft) use ($guruId) {
+                $draft->whereDoesntHave('pengampuKelases')
+                    ->where(function ($owner) use ($guruId) {
+                        $owner->where('guru_id', $guruId)
+                            ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                    });
+            });
+        };
+
         $materisQuery = Materi::query()
-            ->where(function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId)
-                    ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
-            })
+            ->where($materiOwnedScope)
             ->when($mapelId, function ($query) use ($mapelId) {
                 $query->where(function ($q) use ($mapelId) {
                     $q->whereHas('guruMapel', fn ($gm) => $gm->where('mapel_id', $mapelId))
-                        ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('mapel_id', $mapelId));
+                        ->orWhereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('mapel_id', $mapelId)));
                 });
             })
             ->when($tingkatan, function ($query) use ($tingkatan) {
                 $query->where(function ($q) use ($tingkatan) {
                     $q->where('tingkatan', $tingkatan)
-                        ->orWhereHas('pengampuKelases.kelas', function ($kelas) use ($tingkatan) {
-                            $kelas->where('tingkatan', $tingkatan);
+                        ->orWhereHas('pengampuKelases', function ($pk) use ($tingkatan) {
+                            $pk->currentPeriod()->whereHas('kelas', fn ($kelas) => $kelas->where('tingkatan', $tingkatan));
                         });
                 });
             })
             ->when($kelasId, function ($query) use ($kelasId) {
                 $query->whereHas('pengampuKelases', function ($pk) use ($kelasId) {
-                    $pk->where('kelas_id', $kelasId);
+                    $pk->currentPeriod()->where('kelas_id', $kelasId);
                 });
             })
             ->when($statusFilter, function ($query) use ($statusFilter) {
@@ -129,8 +143,7 @@ class MateriController extends Controller
             ->with([
                 'guruMapel.guru',
                 'guruMapel.mapel',
-                'pengampuKelases.guruMapel.mapel',
-                'pengampuKelases.kelas',
+                'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
             ]);
 
         match ($sort) {
@@ -142,12 +155,8 @@ class MateriController extends Controller
 
         $materis = $materisQuery->get();
 
-        // Hitung statistik keseluruhan milik guru (selaras dengan kartu statistik Ujian)
-        $baseStatsQuery = Materi::query()->where(function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId)
-                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
-        });
+        // Hitung statistik keseluruhan milik guru pada periode aktif (selaras dengan kartu statistik Ujian)
+        $baseStatsQuery = Materi::query()->where($materiOwnedScope);
 
         $stats = [
             'total'     => (clone $baseStatsQuery)->count(),
@@ -180,6 +189,7 @@ class MateriController extends Controller
         abort_unless($user?->role === 'guru' && $guruId, 403);
 
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', function ($query) use ($guruId) {
                 $query->where('guru_id', $guruId);
             })
@@ -267,6 +277,7 @@ class MateriController extends Controller
 
         if (!empty($submittedKelasIds)) {
             $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->currentPeriod()
                 ->whereIn('id', $submittedKelasIds)
                 ->whereHas('guruMapel', function ($query) use ($guruId, $mapelId) {
                     $query->where('guru_id', $guruId)
@@ -392,7 +403,17 @@ class MateriController extends Controller
         $selectedTingkatan = $materi->tingkatan ?? $firstPk?->kelas?->tingkatan;
         $selectedKelasIds = $materi->pengampuKelases->pluck('id')->toArray();
 
-        $guruMapels = GuruMapel::with(['mapel', 'pengampuKelases.kelas'])
+        $guruMapels = GuruMapel::with([
+                'mapel',
+                'pengampuKelases' => fn ($pk) => $pk
+                    ->where(function ($q) use ($selectedKelasIds) {
+                        $q->currentPeriod();
+                        if (!empty($selectedKelasIds)) {
+                            $q->orWhereIn('pengampu_kelas.id', $selectedKelasIds);
+                        }
+                    })
+                    ->with('kelas'),
+            ])
             ->where('guru_id', $guru_id)
             ->get();
 
@@ -504,7 +525,14 @@ class MateriController extends Controller
         $validPengampuIds = [];
 
         if (!empty($submittedPengampuIds)) {
+            $existingAttachedIds = $materi->pengampuKelases()->pluck('pengampu_kelas.id')->all();
             $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->where(function ($q) use ($existingAttachedIds) {
+                    $q->currentPeriod();
+                    if (!empty($existingAttachedIds)) {
+                        $q->orWhereIn('pengampu_kelas.id', $existingAttachedIds);
+                    }
+                })
                 ->whereIn('id', $submittedPengampuIds)
                 ->whereHas('guruMapel', function ($query) use ($guru_id, $mapelId) {
                     $query->where('guru_id', $guru_id)

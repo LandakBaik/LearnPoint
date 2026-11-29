@@ -560,6 +560,9 @@ class AcademicPeriodService
             return;
         }
 
+        // Nonaktifkan status akun user milik siswa yang lulus agar konsisten dengan SiswaController & UserController
+        User::whereIn('id', $userIds)->update(['status' => 'nonaktif']);
+
         if (Schema::hasTable('sessions')) {
             DB::table('sessions')->whereIn('user_id', $userIds)->delete();
         }

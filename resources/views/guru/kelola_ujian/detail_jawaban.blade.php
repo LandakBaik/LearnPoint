@@ -22,7 +22,7 @@
 
             <div class="flex items-center gap-2.5 flex-wrap">
                 <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                    {{ $siswa->user->name ?? $siswa->nama_lengkap ?? 'Siswa' }}
+                    {{ $siswa->user->name ?? $siswa->nama_siswa ?? 'Siswa' }}
                 </h1>
                 <span
                     class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-600 border border-blue-200/70 shadow-2xs">
@@ -101,9 +101,16 @@
                 </div>
 
                 {{-- Teks Pertanyaan --}}
-                <div class="text-sm text-slate-800 font-medium leading-relaxed">
-                    {!! $soal->pertanyaan !!}
+                <div class="text-sm text-slate-800 font-medium leading-relaxed whitespace-pre-line">
+                    {{ $soal->pertanyaan }}
                 </div>
+                @if(!empty($soal->gambar))
+                    <div class="pt-1">
+                        <img src="{{ asset('storage/' . $soal->gambar) }}"
+                             alt="Gambar Soal No. {{ $item['nomor'] }}"
+                             class="max-h-64 rounded-xl border border-slate-200/80 object-contain">
+                    </div>
+                @endif
 
                 {{-- Jawaban Non-Essay --}}
                 @if($soal->tipe_soal !== 'essay')

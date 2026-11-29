@@ -554,9 +554,10 @@ class TugasController extends Controller
 
         $data = $this->validasiTugas($request, false);
 
-        // Memastikan semua kelas yang dipilih merupakan kelas guru.
+        // Memastikan semua kelas yang dipilih merupakan kelas guru pada periode aktif.
         $pengampuIds = array_values(array_unique(array_map('intval', $data['pengampu_kelas_id'])));
         $pengampus = PengampuKelas::with('guruMapel.mapel')
+            ->currentPeriod()
             ->whereIn('id', $pengampuIds)
             ->whereHas('guruMapel', function ($query) use ($guru_id) {
                 $query->where('guru_id', $guru_id);
@@ -577,9 +578,9 @@ class TugasController extends Controller
         }
 
         $filePath = null;
-        if ($data['tipe'] === 'upload' && $request->hasFile('file_tugas_input')) {
-            $filePath = $request->file('file_tugas_input')
-                ->store('lampiran_tugas', 'local');
+        $uploadedFile = $request->file('file_tugas_input') ?? $request->file('lampiran_tugas');
+        if ($data['tipe'] === 'upload' && $uploadedFile) {
+            $filePath = $uploadedFile->store('lampiran_tugas', 'local');
         }
 
         $uploadedGambarByKey = $data['tipe'] === 'pilihan_ganda'
@@ -693,15 +694,12 @@ class TugasController extends Controller
         abort_unless($kelas, 404, 'Kelas tugas tidak ditemukan.');
 
         // Mengambil siswa dari kelas yang menerima tugas pada periode tugas/aktif (filter agama jika mapel khusus agama).
-        $periodId = $tugas->pengampuKelas?->academic_period_id ?? \App\Models\AcademicPeriod::currentId();
+        $currentPeriodId = \App\Models\AcademicPeriod::currentId();
+        $periodId = $tugas->pengampuKelas?->academic_period_id ?? $currentPeriodId;
+        $isHistoricalPeriod = $periodId !== null && $currentPeriodId !== null && (int) $periodId !== (int) $currentPeriodId;
+        $excludedStatuses = $isHistoricalPeriod ? ['nonaktif', 'pindah'] : ['nonaktif', 'lulus', 'pindah'];
         $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
         $targetAgama = $mapel?->target_agama;
-
-        $siswas = $kelas->siswas()
-            ->wherePivot('academic_period_id', $periodId)
-            ->when(filled($targetAgama), fn($q) => $q->where('siswas.agama', $targetAgama))
-            ->orderBy('siswas.nama_siswa')
-            ->get();
 
         $pengumpulans = Nilai::with('siswa')
             ->where('tugas_id', $tugas->id)
@@ -711,6 +709,21 @@ class TugasController extends Controller
         $pengumpulanBySiswa = $pengumpulans
             ->unique('siswa_id')
             ->keyBy('siswa_id');
+
+        $siswaIdsWithNilai = $pengumpulanBySiswa->keys()->map(fn($sid) => (int) $sid)->all();
+
+        $siswas = $kelas->siswas()
+            ->wherePivot('academic_period_id', $periodId)
+            ->when(filled($targetAgama), fn($q) => $q->where('siswas.agama', $targetAgama))
+            ->where(function ($q) use ($excludedStatuses, $siswaIdsWithNilai) {
+                $q->whereNotIn('siswas.status', $excludedStatuses)
+                    ->orWhereNull('siswas.status');
+                if (!empty($siswaIdsWithNilai)) {
+                    $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
+                }
+            })
+            ->orderBy('siswas.nama_siswa')
+            ->get();
 
         $deadline = $tugas->deadline
             ? Carbon::parse($tugas->deadline)
@@ -884,6 +897,10 @@ class TugasController extends Controller
         $pengampuKelasId = (int) $data['pengampu_kelas_id'];
 
         $pengampu = PengampuKelas::where('id', $pengampuKelasId)
+            ->where(function ($q) use ($tugas) {
+                $q->currentPeriod()
+                    ->orWhere('pengampu_kelas.id', $tugas->pengampu_kelas_id);
+            })
             ->whereHas('guruMapel', function ($query) use ($guru_id) {
                 $query->where('guru_id', $guru_id);
             })
@@ -899,9 +916,9 @@ class TugasController extends Controller
         $hapusLampiran = $request->input('hapus_lampiran') === '1';
         $fileBaru = null;
 
-        if ($data['tipe'] === 'upload' && $request->hasFile('file_tugas_input')) {
-            $fileBaru = $request->file('file_tugas_input')
-                ->store('lampiran_tugas', 'local');
+        $uploadedFile = $request->file('file_tugas_input') ?? $request->file('lampiran_tugas');
+        if ($data['tipe'] === 'upload' && $uploadedFile) {
+            $fileBaru = $uploadedFile->store('lampiran_tugas', 'local');
         }
 
         if ($data['tipe'] !== 'upload') {
@@ -1094,20 +1111,13 @@ class TugasController extends Controller
 
         abort_unless($kelas, 404, 'Kelas tugas tidak ditemukan.');
 
-        $periodId = $tugas->pengampuKelas?->academic_period_id
-            ?? \App\Models\AcademicPeriod::currentId();
+        $currentPeriodId = \App\Models\AcademicPeriod::currentId();
+        $periodId = $tugas->pengampuKelas?->academic_period_id ?? $currentPeriodId;
+        $isHistoricalPeriod = $periodId !== null && $currentPeriodId !== null && (int) $periodId !== (int) $currentPeriodId;
+        $excludedStatuses = $isHistoricalPeriod ? ['nonaktif', 'pindah'] : ['nonaktif', 'lulus', 'pindah'];
 
         $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
         $targetAgama = $mapel?->target_agama;
-
-        $siswas = $kelas->siswas()
-            ->wherePivot('academic_period_id', $periodId)
-            ->when(
-                filled($targetAgama),
-                fn($q) => $q->where('siswas.agama', $targetAgama)
-            )
-            ->orderBy('siswas.nama_siswa')
-            ->get();
 
         $pengumpulans = Nilai::with('siswa')
             ->where('tugas_id', $tugas->id)
@@ -1117,6 +1127,24 @@ class TugasController extends Controller
         $pengumpulanBySiswa = $pengumpulans
             ->unique('siswa_id')
             ->keyBy('siswa_id');
+
+        $siswaIdsWithNilai = $pengumpulanBySiswa->keys()->map(fn($sid) => (int) $sid)->all();
+
+        $siswas = $kelas->siswas()
+            ->wherePivot('academic_period_id', $periodId)
+            ->when(
+                filled($targetAgama),
+                fn($q) => $q->where('siswas.agama', $targetAgama)
+            )
+            ->where(function ($q) use ($excludedStatuses, $siswaIdsWithNilai) {
+                $q->whereNotIn('siswas.status', $excludedStatuses)
+                    ->orWhereNull('siswas.status');
+                if (!empty($siswaIdsWithNilai)) {
+                    $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
+                }
+            })
+            ->orderBy('siswas.nama_siswa')
+            ->get();
 
         $deadline = $tugas->deadline
             ? Carbon::parse($tugas->deadline)
@@ -1144,14 +1172,19 @@ class TugasController extends Controller
                 $status = 'Perlu Diperiksa';
             }
 
+            $formattedWaktu = $waktuKumpul
+                ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i')
+                : '-';
+
             return [
+                'pengumpulan_id' => $pengumpulan?->id,
                 'nis' => $siswa->nis ?? '-',
                 'nama' => $siswa->nama_siswa,
-                'waktu' => $waktuKumpul
-                    ? $waktuKumpul->locale('id')->translatedFormat('d M Y, H:i')
-                    : '-',
+                'waktu' => $formattedWaktu,
+                'waktu_raw' => $formattedWaktu,
                 'terlambat' => (bool) $terlambat,
                 'status' => $status,
+                'status_penilaian' => $status,
                 'nilai' => $pengumpulan?->nilai,
             ];
         })->values();
