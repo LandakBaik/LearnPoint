@@ -85,7 +85,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     // ==========================================
     // Fitur Guru
     // ==========================================
-    Route::middleware(['role:guru'])->group(function () {
+    Route::middleware(['role:guru', 'period.unlocked'])->group(function () {
         Route::get('/guru/dashboard', [DashboardController::class, 'guruDashboard'])->name('guru.dashboard');
         Route::get('/guru/materi', [GuruMateriController::class, 'index'])->name('guru.materi');
         Route::get('/guru/materi/create', [GuruMateriController::class, 'create'])->name('guru.materi.create');
@@ -231,7 +231,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     // ==========================================
     // Fitur Siswa
     // ==========================================
-    Route::middleware(['role:siswa'])->group(function () {
+    Route::middleware(['role:siswa', 'period.unlocked'])->group(function () {
         Route::get('/siswa/dashboard', [DashboardController::class, 'siswaDashboard'])->name('siswa.dashboard');
         Route::get('/siswa/beranda', [DashboardController::class, 'siswaDashboard'])->name('siswa.beranda');
         Route::get('/siswa/mapel', [SiswaMapelController::class, 'index'])->name('siswa.mapel');
@@ -293,6 +293,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('/tahun-ajaran/{academicPeriod}', [AdminAcademicPeriodController::class, 'update'])->name('admin.tahun-ajaran.update');
         Route::delete('/tahun-ajaran/{academicPeriod}', [AdminAcademicPeriodController::class, 'destroy'])->name('admin.tahun-ajaran.destroy');
         Route::patch('/tahun-ajaran/{academicPeriod}/activate', [AdminAcademicPeriodController::class, 'activate'])->name('admin.tahun-ajaran.activate');
+        Route::patch('/tahun-ajaran/{academicPeriod}/toggle-lock', [AdminAcademicPeriodController::class, 'toggleLock'])->name('admin.tahun-ajaran.toggle-lock');
         Route::post('/tahun-ajaran/copy-semester', [AdminAcademicPeriodController::class, 'copySemester'])->name('admin.tahun-ajaran.copy-semester');
         Route::post('/tahun-ajaran/promote', [AdminAcademicPeriodController::class, 'promote'])->name('admin.tahun-ajaran.promote');
 
@@ -312,20 +313,22 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('/siswa/{siswa}/toggle-status', [AdminSiswaController::class, 'toggleStatus'])->name('siswa.toggle-status');
         Route::resource('siswa', AdminSiswaController::class);
 
-        Route::resource('kelas', AdminKelasController::class);
-        Route::resource('mapel', AdminMapelController::class);
+        Route::middleware(['period.unlocked'])->group(function () {
+            Route::resource('kelas', AdminKelasController::class);
+            Route::resource('mapel', AdminMapelController::class);
 
-        // Guru Mapel Assignment
-        Route::post('/guru-mapel', [AdminGuruMapelController::class, 'store'])->name('guru-mapel.store');
-        Route::put('/guru-mapel/{guruMapel}/reassign', [AdminGuruMapelController::class, 'reassign'])->name('guru-mapel.reassign');
-        Route::delete('/guru-mapel/{guruMapel}', [AdminGuruMapelController::class, 'destroy'])->name('guru-mapel.destroy');
+            // Guru Mapel Assignment
+            Route::post('/guru-mapel', [AdminGuruMapelController::class, 'store'])->name('guru-mapel.store');
+            Route::put('/guru-mapel/{guruMapel}/reassign', [AdminGuruMapelController::class, 'reassign'])->name('guru-mapel.reassign');
+            Route::delete('/guru-mapel/{guruMapel}', [AdminGuruMapelController::class, 'destroy'])->name('guru-mapel.destroy');
 
-        // Jadwal (Foto)
-        Route::get('/kelola-jadwal', [AdminJadwalController::class, 'adminIndex'])->name('admin.jadwal.index');
-        Route::post('/kelola-jadwal/kelas', [AdminJadwalController::class, 'uploadJadwalKelas'])->name('admin.jadwal.upload_kelas');
-        Route::post('/kelola-jadwal/guru', [AdminJadwalController::class, 'uploadJadwalGuru'])->name('admin.jadwal.upload_guru');
-        Route::delete('/kelola-jadwal/kelas/{kelas}', [AdminJadwalController::class, 'destroyJadwalKelas'])->name('admin.jadwal.destroy_kelas');
-        Route::delete('/kelola-jadwal/guru/{guruMapel}', [AdminJadwalController::class, 'destroyJadwalGuru'])->name('admin.jadwal.destroy_guru');
+            // Jadwal (Foto)
+            Route::get('/kelola-jadwal', [AdminJadwalController::class, 'adminIndex'])->name('admin.jadwal.index');
+            Route::post('/kelola-jadwal/kelas', [AdminJadwalController::class, 'uploadJadwalKelas'])->name('admin.jadwal.upload_kelas');
+            Route::post('/kelola-jadwal/guru', [AdminJadwalController::class, 'uploadJadwalGuru'])->name('admin.jadwal.upload_guru');
+            Route::delete('/kelola-jadwal/kelas/{kelas}', [AdminJadwalController::class, 'destroyJadwalKelas'])->name('admin.jadwal.destroy_kelas');
+            Route::delete('/kelola-jadwal/guru/{guruMapel}', [AdminJadwalController::class, 'destroyJadwalGuru'])->name('admin.jadwal.destroy_guru');
+        });
 
         // Perekapan Nilai Keseluruhan
         Route::get('/admin/rekap-nilai', [AdminRekapNilaiController::class, 'index'])->name('admin.rekap-nilai.index');

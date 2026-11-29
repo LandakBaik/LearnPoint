@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
 
 class Kelas extends Model
 {
@@ -16,6 +18,11 @@ class Kelas extends Model
 
     protected $table = 'kelases';
 
+    /**
+     * Flag internal untuk mencegah loop sinkronisasi saat pergantian periode aktif.
+     */
+    public static bool $skipPeriodSync = false;
+
     protected $fillable = [
         'nama_kelas',
         'tingkatan',
@@ -23,9 +30,69 @@ class Kelas extends Model
         'jadwal',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(function (Kelas $kelas) {
+            if (static::$skipPeriodSync) {
+                return;
+            }
+
+            if (!Schema::hasTable('kelas_periods') || !Schema::hasTable('academic_periods')) {
+                return;
+            }
+
+            $periodId = AcademicPeriod::currentId();
+            if (!$periodId) {
+                return;
+            }
+
+            if ($kelas->guru_id === null && empty($kelas->jadwal)) {
+                KelasPeriod::where('kelas_id', $kelas->id)
+                    ->where('academic_period_id', $periodId)
+                    ->update([
+                        'guru_id' => null,
+                        'jadwal'  => null,
+                    ]);
+                return;
+            }
+
+            KelasPeriod::updateOrCreate(
+                [
+                    'kelas_id'           => $kelas->id,
+                    'academic_period_id' => $periodId,
+                ],
+                [
+                    'guru_id' => $kelas->guru_id,
+                    'jadwal'  => $kelas->jadwal,
+                ]
+            );
+        });
+    }
+
     public function guru(): BelongsTo
     {
         return $this->belongsTo(Guru::class, 'guru_id');
+    }
+
+    public function kelasPeriods(): HasMany
+    {
+        return $this->hasMany(KelasPeriod::class, 'kelas_id');
+    }
+
+    public function currentKelasPeriod(): HasOne
+    {
+        return $this->hasOne(KelasPeriod::class, 'kelas_id')
+            ->where('academic_period_id', AcademicPeriod::currentId());
+    }
+
+    public function periodSetting(?int $periodId = null): ?KelasPeriod
+    {
+        $targetPeriodId = $periodId ?? AcademicPeriod::currentId();
+        if (!$targetPeriodId) {
+            return null;
+        }
+
+        return $this->kelasPeriods()->where('academic_period_id', $targetPeriodId)->first();
     }
 
     public function siswas(): BelongsToMany

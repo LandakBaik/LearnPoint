@@ -34,8 +34,8 @@ class AuthController extends Controller
             return $this->unauthorizedResponse('Username/Email atau kata sandi yang Anda masukkan salah.');
         }
 
-        if ($user->status === 'nonaktif' || $user->guru?->status === 'nonaktif' || $user->siswa?->status === 'nonaktif') {
-            return $this->forbiddenResponse('Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.');
+        if ($blockMessage = $user->getAccessBlockMessage()) {
+            return $this->forbiddenResponse($blockMessage);
         }
 
         $deviceName = $request->input('device_name', 'Mobile App');
@@ -70,13 +70,13 @@ class AuthController extends Controller
     {
         $user = $request->user()->load(['guru', 'siswa.kelas']);
 
-        if ($user->status === 'nonaktif' || $user->guru?->status === 'nonaktif' || $user->siswa?->status === 'nonaktif') {
+        if ($blockMessage = $user->getAccessBlockMessage()) {
             $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
             if ($token && method_exists($token, 'delete')) {
                 $token->delete();
             }
 
-            return $this->forbiddenResponse('Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.');
+            return $this->forbiddenResponse($blockMessage);
         }
 
         $currentToken = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;

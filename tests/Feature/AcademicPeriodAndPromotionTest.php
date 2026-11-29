@@ -4,10 +4,18 @@ namespace Tests\Feature;
 
 use App\Models\AcademicPeriod;
 use App\Models\AnggotaKelas;
+use App\Models\Guru;
+use App\Models\GuruMapel;
+use App\Models\Inventory;
+use App\Models\Item;
 use App\Models\Kelas;
+use App\Models\KelasPeriod;
+use App\Models\Mapel;
+use App\Models\PengampuKelas;
 use App\Models\Siswa;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class AcademicPeriodAndPromotionTest extends TestCase
@@ -99,5 +107,289 @@ class AcademicPeriodAndPromotionTest extends TestCase
 
         // Siswa kelas 9 menjadi lulus
         $this->assertSame('lulus', $siswa9->status);
+    }
+
+    public function test_stay_student_in_graduating_class_is_not_graduated_and_lulus_cannot_login(): void
+    {
+        $operator = $this->operator();
+        $kelas9A = Kelas::create(['nama_kelas' => '9-A', 'tingkatan' => 9]);
+        $period = AcademicPeriod::current();
+
+        $siswaLulus = Siswa::create([
+            'nama_siswa'    => 'Siswa Lulus',
+            'nis'           => '20240010',
+            'angkatan'      => 2024,
+            'alamat'        => 'Jl. Alumni 10',
+            'tanggal_lahir' => '2011-05-10',
+            'jenis_kelamin' => 'L',
+            'wali_murid'    => 'Wali Lulus',
+            'nohp_wali'     => '081234560010',
+            'status'        => 'aktif',
+        ]);
+        $siswaTinggal = Siswa::create([
+            'nama_siswa'    => 'Siswa Tinggal Kelas 9',
+            'nis'           => '20240011',
+            'angkatan'      => 2024,
+            'alamat'        => 'Jl. Tinggal 11',
+            'tanggal_lahir' => '2011-06-11',
+            'jenis_kelamin' => 'P',
+            'wali_murid'    => 'Wali Tinggal',
+            'nohp_wali'     => '081234560011',
+            'status'        => 'aktif',
+        ]);
+
+        AnggotaKelas::create([
+            'kelas_id'           => $kelas9A->id,
+            'siswa_id'           => $siswaLulus->id,
+            'academic_period_id' => $period->id,
+        ]);
+        AnggotaKelas::create([
+            'kelas_id'           => $kelas9A->id,
+            'siswa_id'           => $siswaTinggal->id,
+            'academic_period_id' => $period->id,
+        ]);
+
+        User::factory()->create([
+            'username' => 'alumni9a',
+            'email'    => 'alumni9a@example.com',
+            'password' => Hash::make('password123'),
+            'role'     => 'siswa',
+            'status'   => 'aktif',
+            'siswa_id' => $siswaLulus->id,
+        ]);
+
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.promote'), [
+            'source_period_id' => $period->id,
+            'tahun_ajaran'     => '2027/2028',
+            'semester'         => 'ganjil',
+            'mapping'          => [
+                $kelas9A->id => 'lulus',
+            ],
+            'stay_student_ids' => [$siswaTinggal->id],
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $siswaLulus->refresh();
+        $siswaTinggal->refresh();
+        $newPeriod = AcademicPeriod::current();
+
+        $this->assertSame('lulus', $siswaLulus->status);
+        $this->assertSame('aktif', $siswaTinggal->status);
+        $this->assertDatabaseHas('anggota_kelases', [
+            'siswa_id'           => $siswaTinggal->id,
+            'kelas_id'           => $kelas9A->id,
+            'academic_period_id' => $newPeriod->id,
+        ]);
+
+        // Siswa yang sudah lulus tidak dapat login ke sistem pembelajaran aktif
+        $this->post(route('logout'));
+        $this->post(route('login'), [
+            'login'    => 'alumni9a',
+            'password' => 'password123',
+        ])->assertSessionHasErrors('login');
+        $this->assertGuest();
+    }
+
+    public function test_copy_semester_respects_unchecked_copy_pengampu_and_optional_gamification_reset(): void
+    {
+        $operator = $this->operator();
+        $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7]);
+        $guru = Guru::create([
+            'nuptk'  => '198001012005011001',
+            'nama'   => 'Pak Budi',
+            'status' => 'aktif',
+        ]);
+        $mapel = Mapel::create(['nama_mapel' => 'Matematika', 'kkm' => 75]);
+        $gm = GuruMapel::create(['guru_id' => $guru->id, 'mapel_id' => $mapel->id]);
+
+        $ganjil = AcademicPeriod::current();
+        PengampuKelas::create([
+            'guru_mapel_id'      => $gm->id,
+            'kelas_id'           => $kelas7A->id,
+            'academic_period_id' => $ganjil->id,
+        ]);
+
+        $siswa = Siswa::create([
+            'nama_siswa'       => 'Siswa Gamifikasi',
+            'nis'              => '20260050',
+            'angkatan'         => 2026,
+            'alamat'           => 'Jl. Gamifikasi 50',
+            'tanggal_lahir'    => '2013-02-20',
+            'jenis_kelamin'    => 'L',
+            'wali_murid'       => 'Wali Gamifikasi',
+            'nohp_wali'        => '081234560050',
+            'status'           => 'aktif',
+            'koin'             => 750,
+            'pity_gacha'       => 8,
+            'unlocked_banners' => ['default', 'space_hero'],
+            'equipped_banner'  => 'space_hero',
+        ]);
+        AnggotaKelas::create([
+            'kelas_id'           => $kelas7A->id,
+            'siswa_id'           => $siswa->id,
+            'academic_period_id' => $ganjil->id,
+        ]);
+
+        Inventory::initializeDefaultInventory($siswa);
+        $powerItem = Item::powers()->where('is_active', true)->firstOrFail();
+        $expectedDefaultStock = max(0, (int) $powerItem->stok_awal);
+        Inventory::where('siswa_id', $siswa->id)
+            ->where('item_id', $powerItem->id)
+            ->update(['jumlah' => $expectedDefaultStock + 10]);
+
+        // Uncheck copy_pengampu (tidak dikirim di request) & aktifkan reset_gamification
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id'   => $ganjil->id,
+            'tahun_ajaran'       => '2026/2027',
+            'semester'           => 'genap',
+            'reset_gamification' => '1',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $genap = AcademicPeriod::current();
+        $this->assertSame(0, PengampuKelas::where('academic_period_id', $genap->id)->count());
+
+        $siswa->refresh();
+        $this->assertSame(0, $siswa->koin);
+        $this->assertSame(0, $siswa->pity_gacha);
+        $this->assertSame(['default', 'space_hero'], $siswa->unlocked_banners);
+        $this->assertSame('space_hero', $siswa->equipped_banner);
+
+        $powerInv = Inventory::where('siswa_id', $siswa->id)->where('item_id', $powerItem->id)->firstOrFail();
+        $this->assertSame($expectedDefaultStock, $powerInv->jumlah);
+    }
+
+    public function test_validation_blocks_invalid_year_sequence_duplicate_and_backward_transition(): void
+    {
+        $operator = $this->operator();
+        $ganjil = AcademicPeriod::current(); // 2026/2027 ganjil
+
+        // Tahun ajaran tidak berurutan (2026/2025)
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.store'), [
+            'tahun_ajaran' => '2026/2025',
+            'semester'     => 'ganjil',
+        ])->assertSessionHasErrors('tahun_ajaran');
+
+        // Duplikat periode yang sudah ada
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.store'), [
+            'tahun_ajaran' => '2026/2027',
+            'semester'     => 'ganjil',
+        ])->assertSessionHasErrors('semester');
+
+        // Transisi mundur (dari 2026/2027 ganjil ke 2025/2026 genap)
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id' => $ganjil->id,
+            'tahun_ajaran'     => '2025/2026',
+            'semester'         => 'genap',
+        ])->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('academic_periods', [
+            'tahun_ajaran' => '2025/2026',
+            'semester'     => 'genap',
+        ]);
+
+        // Halaman index Tahun Ajaran dirender tanpa error
+        $this->actingAs($operator)
+            ->get(route('admin.tahun-ajaran.index'))
+            ->assertOk()
+            ->assertSee('Reset Gamifikasi Periode Baru');
+    }
+
+    public function test_wali_kelas_and_jadwal_are_isolated_per_academic_period(): void
+    {
+        $operator = $this->operator();
+        $guruA = Guru::create(['nuptk' => '1111111111111111', 'nama' => 'Wali Kelas A', 'status' => 'aktif']);
+        $guruB = Guru::create(['nuptk' => '2222222222222222', 'nama' => 'Wali Kelas B', 'status' => 'aktif']);
+
+        $period1 = AcademicPeriod::current(); // 2026/2027 ganjil
+        $kelas7A = Kelas::create([
+            'nama_kelas' => '7-A',
+            'tingkatan'  => 7,
+            'guru_id'    => $guruA->id,
+            'jadwal'     => 'jadwal/kelas/7a-ganjil.jpg',
+        ]);
+
+        // Otomatis tersimpan di kelas_periods untuk periode 1
+        $this->assertDatabaseHas('kelas_periods', [
+            'kelas_id'           => $kelas7A->id,
+            'academic_period_id' => $period1->id,
+            'guru_id'            => $guruA->id,
+            'jadwal'             => 'jadwal/kelas/7a-ganjil.jpg',
+        ]);
+
+        // Buat & aktifkan periode baru (2027/2028 ganjil) tanpa menyalin wali kelas
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.store'), [
+            'tahun_ajaran' => '2027/2028',
+            'semester'     => 'ganjil',
+            'activate'     => '1',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $period2 = AcademicPeriod::current();
+        $kelas7A->refresh();
+        $this->assertNull($kelas7A->guru_id);
+        $this->assertNull($kelas7A->jadwal);
+
+        // Tetapkan Wali Kelas B & jadwal baru di periode 2
+        $kelas7A->update([
+            'guru_id' => $guruB->id,
+            'jadwal'  => 'jadwal/kelas/7a-baru.jpg',
+        ]);
+
+        $this->assertDatabaseHas('kelas_periods', [
+            'kelas_id'           => $kelas7A->id,
+            'academic_period_id' => $period2->id,
+            'guru_id'            => $guruB->id,
+            'jadwal'             => 'jadwal/kelas/7a-baru.jpg',
+        ]);
+
+        // Kembali aktifkan periode 1 -> wali kelas & jadwal periode 1 otomatis dipulihkan tanpa hilang
+        $this->actingAs($operator)->patch(route('admin.tahun-ajaran.activate', $period1))
+            ->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $kelas7A->refresh();
+        $this->assertSame($guruA->id, $kelas7A->guru_id);
+        $this->assertSame('jadwal/kelas/7a-ganjil.jpg', $kelas7A->jadwal);
+    }
+
+    public function test_locked_period_blocks_mutations_while_allowing_read_access(): void
+    {
+        $operator = $this->operator();
+        $period = AcademicPeriod::current();
+
+        // Kunci periode aktif
+        $this->actingAs($operator)->patch(route('admin.tahun-ajaran.toggle-lock', $period))
+            ->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $period->refresh();
+        $this->assertTrue($period->is_locked);
+
+        // Edit periode yang terkunci ditolak
+        $this->actingAs($operator)->put(route('admin.tahun-ajaran.update', $period), [
+            'tahun_ajaran' => '2026/2027',
+            'semester'     => 'ganjil',
+        ])->assertSessionHas('error');
+
+        // Operasi tulis pada Kelas diblokir oleh middleware period.unlocked
+        $this->actingAs($operator)->post(route('kelas.store'), [
+            'nama_kelas' => '7-Z',
+            'tingkatan'  => 7,
+        ])->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('kelases', ['nama_kelas' => '7-Z']);
+
+        // Operasi baca (GET) tetap diizinkan
+        $this->actingAs($operator)->get(route('kelas.index'))->assertOk();
+
+        // Buka kunci kembali -> operasi tulis kembali diizinkan
+        $this->actingAs($operator)->patch(route('admin.tahun-ajaran.toggle-lock', $period))
+            ->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $period->refresh();
+        $this->assertFalse($period->is_locked);
+
+        $this->actingAs($operator)->post(route('kelas.store'), [
+            'nama_kelas' => '7-Z',
+            'tingkatan'  => 7,
+        ])->assertRedirect(route('kelas.index'));
+
+        $this->assertDatabaseHas('kelases', ['nama_kelas' => '7-Z']);
     }
 }

@@ -16,12 +16,14 @@ class AcademicPeriod extends Model
         'tanggal_mulai',
         'tanggal_selesai',
         'is_active',
+        'is_locked',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active'       => 'boolean',
+            'is_locked'       => 'boolean',
             'tanggal_mulai'   => 'date',
             'tanggal_selesai' => 'date',
         ];
@@ -35,6 +37,20 @@ class AcademicPeriod extends Model
     public function pengampuKelases(): HasMany
     {
         return $this->hasMany(PengampuKelas::class, 'academic_period_id');
+    }
+
+    public function kelasPeriods(): HasMany
+    {
+        return $this->hasMany(KelasPeriod::class, 'academic_period_id');
+    }
+
+    public static function isCurrentLocked(): bool
+    {
+        if (!Schema::hasTable('academic_periods') || !Schema::hasColumn('academic_periods', 'is_locked')) {
+            return false;
+        }
+
+        return (bool) static::current()->is_locked;
     }
 
     public function getLabelAttribute(): string
