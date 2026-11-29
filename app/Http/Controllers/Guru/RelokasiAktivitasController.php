@@ -107,28 +107,36 @@ class RelokasiAktivitasController extends Controller
             ]);
 
         // Ambil semua Materi milik guru
-        $materis = Materi::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
-            ->whereHas('pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
+        $materis = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
+            ->where(function ($q) use ($guruId) {
+                $q->where('guru_id', $guruId)
+                    ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
+                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })
             ->latest()
             ->get()
-            ->map(fn(Materi $m) => [
-                'uid'               => 'materi-' . $m->id,
-                'id'                => $m->id,
-                'jenis'             => 'materi',
-                'jenis_label'       => 'Materi Pembelajaran',
-                'badge_color'       => 'blue',
-                'judul'             => $m->judul,
-                'pengampu_kelas_id' => $m->pengampu_kelas_id,
-                'mapel_id'          => $m->pengampuKelas?->guruMapel?->mapel_id,
-                'mapel_nama'        => $m->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-',
-                'kelas_id'          => $m->pengampuKelas?->kelas_id,
-                'kelas_nama'        => $m->pengampuKelas?->kelas?->nama_kelas ?? '-',
-                'tingkatan'         => $m->pengampuKelas?->kelas?->tingkatan ?? '-',
-                'soal_count'        => 0,
-                'submission_count'  => 0,
-                'created_at'        => $m->created_at?->format('d M Y, H:i'),
-                'timestamp'         => $m->created_at?->timestamp ?? 0,
-            ]);
+            ->map(function (Materi $m) {
+                $firstPk = $m->pengampuKelases->first();
+                $kelasNames = $m->pengampuKelases->map(fn ($pk) => $pk->kelas?->nama_kelas)->filter()->unique()->implode(', ');
+                return [
+                    'uid'               => 'materi-' . $m->id,
+                    'id'                => $m->id,
+                    'jenis'             => 'materi',
+                    'jenis_label'       => 'Materi Pembelajaran',
+                    'badge_color'       => 'blue',
+                    'judul'             => $m->judul,
+                    'pengampu_kelas_id' => $firstPk?->id,
+                    'mapel_id'          => $m->guruMapel?->mapel_id ?? $firstPk?->guruMapel?->mapel_id,
+                    'mapel_nama'        => $m->guruMapel?->mapel?->nama_mapel ?? $firstPk?->guruMapel?->mapel?->nama_mapel ?? '-',
+                    'kelas_id'          => $firstPk?->kelas_id,
+                    'kelas_nama'        => $kelasNames !== '' ? $kelasNames : '-',
+                    'tingkatan'         => $firstPk?->kelas?->tingkatan ?? '-',
+                    'soal_count'        => 0,
+                    'submission_count'  => 0,
+                    'created_at'        => $m->created_at?->format('d M Y, H:i'),
+                    'timestamp'         => $m->created_at?->timestamp ?? 0,
+                ];
+            });
 
         $allActivities = collect()
             ->concat($tugases)

@@ -87,6 +87,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/guru/materi', [GuruMateriController::class, 'store'])->name('guru.materi.store');
         Route::get('/guru/materi/{id_grub_materi}/edit', [GuruMateriController::class, 'edit'])->name('guru.materi.edit');
         Route::put('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'update'])->name('guru.materi.update');
+        Route::post('/guru/materi/{id_grub_materi}/publish', [GuruMateriController::class, 'publish'])->name('guru.materi.publish');
         Route::delete('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'destroy'])->name('guru.materi.destroy');
 
         //HALAMAN GURU TUGAS
