@@ -284,7 +284,7 @@
         </a>
     </section>
 
-    <!-- Pilih Kelas (Dipisahkan per Tingkatan + Semua Kelas per Tingkatan) -->
+    <!-- Pilih Kelas (Dipisahkan per Tingkatan + Semua Kelas per Tingkatan, Gaya Card Kepala Sekolah) -->
     @if($kelasList->isNotEmpty())
         <div class="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-4 shadow-2xs">
             <div class="flex items-center justify-between">
@@ -298,54 +298,78 @@
                 @php
                     $isSemuaTingkatanAktif = !$selectedKelasId && (string) $selectedTingkatan === (string) $tingkatan;
                     $labelTingkatan = $tingkatan === 'Lainnya' ? 'Lainnya' : 'Tingkat ' . $tingkatan;
+                    $rataKkmTingkatan = $rekapPerKelas->isNotEmpty() ? (float) $rekapPerKelas->avg('rata_kkm') : 75.0;
+                    $rataSemuaTingkatan = $isSemuaTingkatanAktif ? $summary['rata_keseluruhan'] : null;
+                    $persenTuntasSemuaTingkatan = $isSemuaTingkatanAktif ? $summary['persen_tuntas'] : null;
                 @endphp
                 <div>
                     <div class="text-[11px] font-semibold text-slate-400 mb-2">
                         {{ $labelTingkatan }}
                     </div>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                         <!-- Opsi Semua Kelas khusus Tingkatan ini -->
                         <a href="{{ route('admin.rekap-nilai.index', array_merge($queryParams, ['tingkatan' => $tingkatan, 'kelas_id' => null, 'mode' => 'ringkasan', 'page' => null])) }}"
-                           class="flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border transition-colors {{ $isSemuaTingkatanAktif ? 'bg-blue-600 border-blue-600 text-white' : 'bg-slate-50/70 border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-100/70' }}">
-                            <div class="min-w-0">
-                                <div class="text-xs font-bold truncate">Semua Kelas</div>
-                                <div class="text-[11px] mt-0.5 {{ $isSemuaTingkatanAktif ? 'text-blue-100' : 'text-slate-400' }}">
+                           class="rounded-2xl p-4 transition-all group block {{ $isSemuaTingkatanAktif ? 'bg-blue-50/40 border-2 border-blue-600 shadow-xs' : 'bg-slate-50/60 border border-slate-200/80 shadow-2xs hover:shadow-xs hover:border-blue-300 hover:bg-white' }}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-sm font-extrabold transition-colors truncate flex items-center gap-1.5 {{ $isSemuaTingkatanAktif ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-600' }}">
                                     @if($isSemuaTingkatanAktif)
-                                        {{ $summary['total_siswa'] }} siswa
-                                    @else
-                                        {{ $kelasGroup->count() }} kelas
+                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>
                                     @endif
-                                </div>
-                            </div>
-                            @if($isSemuaTingkatanAktif && $summary['rata_keseluruhan'] !== null)
-                                <span class="text-xs font-bold tabular-nums shrink-0 text-white">
-                                    {{ number_format($summary['rata_keseluruhan'], 1) }}
+                                    <span class="truncate">Semua Kelas</span>
                                 </span>
-                            @endif
+                                <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border shrink-0 tabular-nums {{ $rataSemuaTingkatan === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rataSemuaTingkatan >= $rataKkmTingkatan ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
+                                    {{ $rataSemuaTingkatan !== null ? number_format($rataSemuaTingkatan, 1) : '—' }}
+                                </span>
+                            </div>
+                            <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                                @if($isSemuaTingkatanAktif)
+                                    <span>{{ $summary['total_siswa'] }} Siswa</span>
+                                    <span class="font-bold text-emerald-700">{{ $persenTuntasSemuaTingkatan }}% Tuntas</span>
+                                @else
+                                    <span>{{ $kelasGroup->count() }} Kelas</span>
+                                    <span class="font-semibold text-blue-600">Pilih &rarr;</span>
+                                @endif
+                            </div>
+                            <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full bg-blue-600"
+                                     style="width: {{ $persenTuntasSemuaTingkatan !== null ? min(100, max(0, $persenTuntasSemuaTingkatan)) : 0 }}%"></div>
+                            </div>
                         </a>
 
                         @foreach($kelasGroup as $kelas)
                             @php
                                 $isSelectedKelas = (int) $selectedKelasId === (int) $kelas->id;
                                 $rk = $rekapPerKelasById->get($kelas->id);
+                                $rataKelas = $rk['rata_nilai'] ?? null;
+                                $rataKkmKelas = $rk['rata_kkm'] ?? 75.0;
+                                $persenTuntasKelas = $rk['persen_tuntas'] ?? null;
                             @endphp
                             <a href="{{ route('admin.rekap-nilai.index', array_merge($queryParams, ['tingkatan' => null, 'kelas_id' => $kelas->id, 'page' => null])) }}"
-                               class="flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl border transition-colors {{ $isSelectedKelas ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300 hover:bg-slate-50' }}">
-                                <div class="min-w-0">
-                                    <div class="text-xs font-bold truncate">{{ $kelas->nama_kelas }}</div>
-                                    <div class="text-[11px] mt-0.5 {{ $isSelectedKelas ? 'text-blue-100' : 'text-slate-400' }}">
-                                        @if($rk)
-                                            {{ $rk['total_siswa'] }} siswa
-                                        @else
-                                            {{ $labelTingkatan }}
+                               class="rounded-2xl p-4 transition-all group block {{ $isSelectedKelas ? 'bg-blue-50/40 border-2 border-blue-600 shadow-xs' : 'bg-white border border-slate-200/80 shadow-2xs hover:shadow-xs hover:border-blue-300' }}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-extrabold transition-colors truncate flex items-center gap-1.5 {{ $isSelectedKelas ? 'text-blue-700' : 'text-slate-900 group-hover:text-blue-600' }}">
+                                        @if($isSelectedKelas)
+                                            <span class="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0"></span>
                                         @endif
-                                    </div>
-                                </div>
-                                @if($rk && $rk['rata_nilai'] !== null)
-                                    <span class="text-xs font-bold tabular-nums shrink-0 {{ $isSelectedKelas ? 'text-white' : 'text-slate-600' }}">
-                                        {{ number_format($rk['rata_nilai'], 1) }}
+                                        <span class="truncate">{{ $kelas->nama_kelas }}</span>
                                     </span>
-                                @endif
+                                    <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold border shrink-0 tabular-nums {{ $rataKelas === null ? 'bg-slate-50 text-slate-500 border-slate-200' : ($rataKelas >= $rataKkmKelas ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70' : 'bg-rose-50 text-rose-700 border-rose-200/70') }}">
+                                        {{ $rataKelas !== null ? number_format($rataKelas, 1) : '—' }}
+                                    </span>
+                                </div>
+                                <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                                    @if($rk)
+                                        <span>{{ $rk['total_siswa'] }} Siswa</span>
+                                        <span class="font-bold text-emerald-700">{{ $persenTuntasKelas }}% Tuntas</span>
+                                    @else
+                                        <span>{{ $labelTingkatan }}</span>
+                                        <span class="font-semibold text-blue-600">Pilih &rarr;</span>
+                                    @endif
+                                </div>
+                                <div class="mt-2 w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                    <div class="h-full rounded-full bg-blue-600"
+                                         style="width: {{ $persenTuntasKelas !== null ? min(100, max(0, $persenTuntasKelas)) : 0 }}%"></div>
+                                </div>
                             </a>
                         @endforeach
                     </div>
