@@ -58,28 +58,38 @@ class MateriTugasStudentFlowTest extends TestCase
             'kelas_id' => $kelasB->id,
         ]);
 
-        $groupId = (string) Str::uuid();
-        foreach ([[$assignmentA, 'Aljabar Dasar'], [$assignmentB, 'Aljabar Dasar']] as [$assignment, $title]) {
-            Materi::create([
-                'judul' => $title,
-                'file_materi' => 'materi/aljabar.pdf',
-                'pengampu_kelas_id' => $assignment->id,
-                'id_grub_materi' => $groupId,
-            ]);
-        }
+        $materiAljabar = Materi::create([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $guruMapel->id,
+            'tingkatan' => 7,
+            'judul' => 'Aljabar Dasar',
+            'file_materi' => 'materi/aljabar.pdf',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+        $materiAljabar->pengampuKelases()->sync([$assignmentA->id, $assignmentB->id]);
 
-        Materi::create([
+        $materiDelapan = Materi::create([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $guruMapel->id,
+            'tingkatan' => 8,
             'judul' => 'Aljabar Tingkat 8',
             'file_materi' => 'materi/aljabar-8.pdf',
-            'pengampu_kelas_id' => $assignmentDelapan->id,
-            'id_grub_materi' => (string) Str::uuid(),
+            'status' => 'published',
+            'published_at' => now(),
         ]);
-        Materi::create([
+        $materiDelapan->pengampuKelases()->sync([$assignmentDelapan->id]);
+
+        $materiPribadi = Materi::create([
+            'guru_id' => $guruLain->id,
+            'guru_mapel_id' => $guruMapelLainGuru->id,
+            'tingkatan' => 7,
             'judul' => 'Aljabar Pribadi',
             'file_materi' => 'materi/pribadi.pdf',
-            'pengampu_kelas_id' => $assignmentGuruLain->id,
-            'id_grub_materi' => (string) Str::uuid(),
+            'status' => 'published',
+            'published_at' => now(),
         ]);
+        $materiPribadi->pengampuKelases()->sync([$assignmentGuruLain->id]);
 
         $request = Request::create('/guru/materi', 'GET', [
             'mapel_id' => $mapel->id,
@@ -94,8 +104,8 @@ class MateriTugasStudentFlowTest extends TestCase
             ->getData();
 
         $this->assertCount(1, $viewData['materiGroups']);
-        $this->assertCount(2, $viewData['materiGroups']->first());
-        $this->assertSame($groupId, $viewData['materiGroups']->keys()->first());
+        $this->assertCount(2, $viewData['materiGroups']->first()->pengampuKelases);
+        $this->assertSame($materiAljabar->id, $viewData['materiGroups']->keys()->first());
         $this->assertSame(['IPA', 'Matematika'], $viewData['mapels']->pluck('nama_mapel')->all());
         $this->assertSame(['7-A', '7-B'], $viewData['kelasOptions']->pluck('nama_kelas')->all());
         $this->assertSame(['7', '8'], $viewData['tingkatanOptions']->map(fn ($level) => (string) $level)->all());
@@ -176,18 +186,27 @@ class MateriTugasStudentFlowTest extends TestCase
             'status' => 'aktif',
             'siswa_id' => $siswa->id,
         ]);
-        Materi::create([
+        $materiLinear = Materi::create([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $guruMapel->id,
+            'tingkatan' => 7,
             'judul' => 'Persamaan Linear',
             'file_materi' => 'materi/persamaan-linear.pdf',
-            'pengampu_kelas_id' => $pengampuKelas->id,
-            'id_grub_materi' => (string) Str::uuid(),
+            'status' => 'published',
+            'published_at' => now(),
         ]);
-        Materi::create([
+        $materiLinear->pengampuKelases()->sync([$pengampuKelas->id]);
+
+        $materiSurya = Materi::create([
+            'guru_id' => $guru->id,
+            'guru_mapel_id' => $guruMapelLain->id,
+            'tingkatan' => 7,
             'judul' => 'Sistem Tata Surya',
             'file_materi' => 'materi/tata-surya.pdf',
-            'pengampu_kelas_id' => $pengampuKelasLain->id,
-            'id_grub_materi' => (string) Str::uuid(),
+            'status' => 'published',
+            'published_at' => now(),
         ]);
+        $materiSurya->pengampuKelases()->sync([$pengampuKelasLain->id]);
         Tugas::create([
             'judul' => 'Latihan Persamaan',
             'deadline' => now()->addDay(),

@@ -65,17 +65,22 @@ class MateriCrudGuruTest extends TestCase
         $response->assertRedirect(route('guru.materi'));
         $response->assertSessionHas('success');
 
-        $this->assertDatabaseCount('materis', 2);
-        
-        $materiA = Materi::where('pengampu_kelas_id', $data['pkA']->id)->first();
-        $materiB = Materi::where('pengampu_kelas_id', $data['pkB']->id)->first();
+        $this->assertDatabaseCount('materis', 1);
+        $this->assertDatabaseCount('materi_pengampu_kelas', 2);
 
-        $this->assertNotNull($materiA);
-        $this->assertNotNull($materiB);
-        $this->assertEquals($materiA->id_grub_materi, $materiB->id_grub_materi);
-        $this->assertEquals('Sistem Persamaan Linear', $materiA->judul);
+        $materi = Materi::first();
+        $this->assertNotNull($materi);
+        $this->assertEquals('Sistem Persamaan Linear', $materi->judul);
+        $this->assertDatabaseHas('materi_pengampu_kelas', [
+            'materi_id' => $materi->id,
+            'pengampu_kelas_id' => $data['pkA']->id,
+        ]);
+        $this->assertDatabaseHas('materi_pengampu_kelas', [
+            'materi_id' => $materi->id,
+            'pengampu_kelas_id' => $data['pkB']->id,
+        ]);
 
-        Storage::disk('local')->assertExists($materiA->file_materi);
+        Storage::disk('local')->assertExists($materi->file_materi);
     }
 
     public function test_guru_cannot_create_materi_with_invalid_file_or_missing_fields(): void
@@ -99,27 +104,30 @@ class MateriCrudGuruTest extends TestCase
 
     public function test_guru_can_update_materi_and_sync_classes(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         $data = $this->createGuruWithClasses();
 
         $fileOld = UploadedFile::fake()->create('materi_lama.pdf', 500, 'application/pdf');
-        $idGrub = (string) Str::uuid();
 
-        $materiA = Materi::create([
+        $materi = Materi::create([
+            'guru_id' => $data['guru']->id,
+            'guru_mapel_id' => $data['guruMapel']->id,
+            'tingkatan' => 7,
             'judul' => 'Judul Lama',
             'deskripsi' => 'Deskripsi Lama',
-            'file_materi' => $fileOld->store('materi_files', 'public'),
-            'pengampu_kelas_id' => $data['pkA']->id,
-            'id_grub_materi' => $idGrub,
+            'file_materi' => $fileOld->store('materi_files', 'local'),
+            'status' => 'published',
+            'published_at' => now(),
         ]);
+        $materi->pengampuKelases()->sync([$data['pkA']->id]);
 
         // Edit page
-        $editResponse = $this->actingAs($data['user'])->get(route('guru.materi.edit', $idGrub));
+        $editResponse = $this->actingAs($data['user'])->get(route('guru.materi.edit', $materi->id));
         $editResponse->assertOk();
         $editResponse->assertSee('Judul Lama');
 
         // Update: Ubah judul dan tambah kelas B
-        $updateResponse = $this->actingAs($data['user'])->put(route('guru.materi.update', $idGrub), [
+        $updateResponse = $this->actingAs($data['user'])->put(route('guru.materi.update', $materi->id), [
             'judul' => 'Judul Baru',
             'deskripsi' => 'Deskripsi Baru',
             'mapel_id' => $data['mapel']->id,
@@ -129,74 +137,71 @@ class MateriCrudGuruTest extends TestCase
 
         $updateResponse->assertRedirect(route('guru.materi'));
 
-        $this->assertDatabaseCount('materis', 2);
+        $this->assertDatabaseCount('materis', 1);
         $this->assertDatabaseHas('materis', [
-            'id_grub_materi' => $idGrub,
+            'id' => $materi->id,
             'judul' => 'Judul Baru',
+        ]);
+        $this->assertDatabaseHas('materi_pengampu_kelas', [
+            'materi_id' => $materi->id,
             'pengampu_kelas_id' => $data['pkB']->id,
         ]);
     }
 
     public function test_guru_can_delete_materi_group_and_its_file(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         $data = $this->createGuruWithClasses();
 
         $file = UploadedFile::fake()->create('materi_hapus.pdf', 500, 'application/pdf');
-        $path = $file->store('materi_files', 'public');
-        $idGrub = (string) Str::uuid();
+        $path = $file->store('materi_files', 'local');
 
-        Materi::create([
+        $materi = Materi::create([
+            'guru_id' => $data['guru']->id,
+            'guru_mapel_id' => $data['guruMapel']->id,
+            'tingkatan' => 7,
             'judul' => 'Materi Dihapus',
             'file_materi' => $path,
-            'pengampu_kelas_id' => $data['pkA']->id,
-            'id_grub_materi' => $idGrub,
+            'status' => 'published',
+            'published_at' => now(),
         ]);
+        $materi->pengampuKelases()->sync([$data['pkA']->id, $data['pkB']->id]);
 
-        Materi::create([
-            'judul' => 'Materi Dihapus',
-            'file_materi' => $path,
-            'pengampu_kelas_id' => $data['pkB']->id,
-            'id_grub_materi' => $idGrub,
-        ]);
+        Storage::disk('local')->assertExists($path);
+        $this->assertDatabaseCount('materis', 1);
+        $this->assertDatabaseCount('materi_pengampu_kelas', 2);
 
-        Storage::disk('public')->assertExists($path);
-        $this->assertDatabaseCount('materis', 2);
-
-        $deleteResponse = $this->actingAs($data['user'])->delete(route('guru.materi.destroy', $idGrub));
+        $deleteResponse = $this->actingAs($data['user'])->delete(route('guru.materi.destroy', $materi->id));
 
         $deleteResponse->assertRedirect(route('guru.materi'));
         $deleteResponse->assertSessionHas('success');
 
         $this->assertDatabaseCount('materis', 0);
-        Storage::disk('public')->assertMissing($path);
+        $this->assertDatabaseCount('materi_pengampu_kelas', 0);
+        Storage::disk('local')->assertMissing($path);
     }
 
-    public function test_guru_can_unassign_classes_and_auto_delete_when_zero_classes_remain(): void
+    public function test_guru_can_unassign_classes_and_requires_at_least_one_class_when_published(): void
     {
-        Storage::fake('public');
+        Storage::fake('local');
         $data = $this->createGuruWithClasses();
 
         $file = UploadedFile::fake()->create('materi_sync.pdf', 500, 'application/pdf');
-        $path = $file->store('materi_files', 'public');
-        $idGrub = (string) Str::uuid();
+        $path = $file->store('materi_files', 'local');
 
-        Materi::create([
+        $materi = Materi::create([
+            'guru_id' => $data['guru']->id,
+            'guru_mapel_id' => $data['guruMapel']->id,
+            'tingkatan' => 7,
             'judul' => 'Materi Multi Kelas',
             'file_materi' => $path,
-            'pengampu_kelas_id' => $data['pkA']->id,
-            'id_grub_materi' => $idGrub,
+            'status' => 'published',
+            'published_at' => now(),
         ]);
-
-        Materi::create([
-            'judul' => 'Materi Multi Kelas',
-            'file_materi' => $path,
-            'pengampu_kelas_id' => $data['pkB']->id,
-            'id_grub_materi' => $idGrub,
-        ]);
+        $materi->pengampuKelases()->sync([$data['pkA']->id, $data['pkB']->id]);
 
         // 1. Lepas kelas B (sisa 1 kelas: kelas A)
-        $response1 = $this->actingAs($data['user'])->put(route('guru.materi.update', $idGrub), [
+        $response1 = $this->actingAs($data['user'])->put(route('guru.materi.update', $materi->id), [
             'judul' => 'Materi Multi Kelas',
             'mapel_id' => $data['mapel']->id,
             'tingkatan' => 7,
@@ -204,19 +209,20 @@ class MateriCrudGuruTest extends TestCase
         ]);
         $response1->assertRedirect(route('guru.materi'));
         $this->assertDatabaseCount('materis', 1);
-        $this->assertDatabaseHas('materis', ['pengampu_kelas_id' => $data['pkA']->id]);
+        $this->assertDatabaseCount('materi_pengampu_kelas', 1);
+        $this->assertDatabaseHas('materi_pengampu_kelas', [
+            'materi_id' => $materi->id,
+            'pengampu_kelas_id' => $data['pkA']->id,
+        ]);
 
-        // 2. Lepas semua kelas (0 kelas) -> Otomatis hapus materi & file
-        $response2 = $this->actingAs($data['user'])->put(route('guru.materi.update', $idGrub), [
+        // 2. Materi berstatus published menolak 0 kelas sasaran (harus memakai tombol Hapus)
+        $response2 = $this->actingAs($data['user'])->put(route('guru.materi.update', $materi->id), [
             'judul' => 'Materi Multi Kelas',
             'mapel_id' => $data['mapel']->id,
             'tingkatan' => 7,
             'pengampu_kelas_ids' => [],
         ]);
-        $response2->assertRedirect(route('guru.materi'));
-        $response2->assertSessionHas('success', 'Materi berhasil dihapus dari seluruh kelas.');
-
-        $this->assertDatabaseCount('materis', 0);
-        Storage::disk('public')->assertMissing($path);
+        $response2->assertSessionHasErrors('pengampu_kelas_ids');
+        $this->assertDatabaseCount('materis', 1);
     }
 }

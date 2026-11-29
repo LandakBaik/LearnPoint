@@ -374,25 +374,25 @@ Route::middleware(['auth', 'active'])->group(function () {
                 Route::get('/guru/{guru}', 'showGuru')
                     ->name('kepala_sekolah.monitoring-guru.guru');
             });
+
+        // Perekapan Nilai Keseluruhan Kepala Sekolah
+        Route::prefix('kepala-sekolah/rekap-nilai')
+            ->controller(\App\Http\Controllers\KepalaSekolah\RekapNilaiController::class)
+            ->group(function () {
+                Route::get('/', 'index')
+                    ->name('kepala_sekolah.rekap-nilai.index');
+
+                Route::get('/export-csv', 'exportCsv')
+                    ->name('kepala_sekolah.rekap-nilai.export-csv');
+
+                Route::get('/export-pdf', 'exportPdf')
+                    ->name('kepala_sekolah.rekap-nilai.export-pdf');
+
+                Route::get('/siswa/{siswa}/pdf', 'exportSiswaPdf')
+                    ->name('kepala_sekolah.rekap-nilai.siswa.pdf');
+
+                Route::get('/siswa/{siswa}', 'showSiswa')
+                    ->name('kepala_sekolah.rekap-nilai.siswa');
+            });
     });
-
-
-    Route::prefix('kepala-sekolah/rekap-nilai')
-        ->controller(\App\Http\Controllers\KepalaSekolah\RekapNilaiController::class)
-        ->group(function () {
-            Route::get('/', 'index')
-                ->name('kepala_sekolah.rekap-nilai.index');
-
-            Route::get('/export-csv', 'exportCsv')
-                ->name('kepala_sekolah.rekap-nilai.export-csv');
-
-            Route::get('/export-pdf', 'exportPdf')
-                ->name('kepala_sekolah.rekap-nilai.export-pdf');
-
-            Route::get('/siswa/{siswa}/pdf', 'exportSiswaPdf')
-                ->name('kepala_sekolah.rekap-nilai.siswa.pdf');
-
-            Route::get('/siswa/{siswa}', 'showSiswa')
-                ->name('kepala_sekolah.rekap-nilai.siswa');
-        });
 });

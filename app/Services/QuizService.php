@@ -445,8 +445,10 @@ class QuizService
      */
     public function getClassStudentProgress(Quiz $quiz): Collection
     {
-        $quiz->loadMissing(['pengampuKelas.kelas', 'soals', 'nilais.siswa']);
+        $quiz->loadMissing(['pengampuKelas.kelas', 'pengampuKelas.guruMapel.mapel', 'soals', 'nilais.siswa']);
         $kelas = $quiz->pengampuKelas?->kelas;
+        $mapel = $quiz->pengampuKelas?->guruMapel?->mapel;
+        $periodId = $quiz->pengampuKelas?->academic_period_id;
         $totalSoal = $quiz->soals->count();
         $soalIds = $quiz->soals->pluck('id');
 
@@ -466,12 +468,34 @@ class QuizService
             });
         }
 
+        $nilaiBySiswa = $quiz->nilais->keyBy('siswa_id');
+        $siswaIdsWithNilai = $nilaiBySiswa->keys()->map(fn ($id) => (int) $id)->all();
+
+        $activePeriodId = \App\Models\AcademicPeriod::currentId();
+        $isHistoricalPeriod = $periodId !== null && (
+            $activePeriodId !== null
+                ? (int) $periodId !== (int) $activePeriodId
+                : !\App\Models\AcademicPeriod::where('id', $periodId)->value('is_active')
+        );
+
+        $excludedStatuses = $isHistoricalPeriod
+            ? ['nonaktif', 'pindah']
+            : ['nonaktif', 'lulus', 'pindah'];
+
         $siswas = $kelas->siswas()
+            ->when($periodId !== null, fn ($q) => $q->wherePivot('academic_period_id', $periodId))
+            ->when($mapel, fn ($q) => $q->forMapel($mapel))
+            ->where(function ($q) use ($excludedStatuses, $isHistoricalPeriod, $siswaIdsWithNilai) {
+                $q->whereNull('siswas.status')
+                    ->orWhereNotIn('siswas.status', $excludedStatuses);
+
+                if ($isHistoricalPeriod && !empty($siswaIdsWithNilai)) {
+                    $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
+                }
+            })
             ->orderBy('siswas.nama_siswa')
             ->get()
             ->unique('id');
-
-        $nilaiBySiswa = $quiz->nilais->keyBy('siswa_id');
 
         $answeredBySiswa = collect();
         if ($soalIds->isNotEmpty()) {

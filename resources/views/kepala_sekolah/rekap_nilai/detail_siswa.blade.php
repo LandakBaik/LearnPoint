@@ -101,9 +101,12 @@
                         </span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
+                        @php
+                            $waliKelasNama = (array_key_exists('waliKelas', get_defined_vars()) ? $waliKelas?->nama : $kelas?->guru?->nama) ?? '-';
+                        @endphp
                         <span>NIS: <strong class="text-slate-700">{{ $siswa->nis ?? '-' }}</strong></span>
                         <span>Kelas: <strong class="text-slate-700">{{ $kelas?->nama_kelas ?? 'Belum terdaftar di periode ini' }}</strong></span>
-                        <span>Wali Kelas: <strong class="text-slate-700">{{ $kelas?->guru?->nama ?? '-' }}</strong></span>
+                        <span>Wali Kelas: <strong class="text-slate-700">{{ $waliKelasNama }}</strong></span>
                         @if($siswa->agama)
                             <span>Agama: <strong class="text-slate-700">{{ $siswa->agama }}</strong></span>
                         @endif

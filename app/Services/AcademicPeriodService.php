@@ -10,6 +10,8 @@ use App\Models\Kelas;
 use App\Models\KelasPeriod;
 use App\Models\PengampuKelas;
 use App\Models\Siswa;
+use App\Models\User;
+use App\Models\UserDeviceToken;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -203,8 +205,10 @@ class AcademicPeriodService
         }
 
         return DB::transaction(function () use ($from, $to, $copyPengampu, $activateTarget, $resetGamification) {
-            // Pastikan snapshot wali kelas & jadwal periode asal tersimpan lalu salin ke semester tujuan
-            $this->captureKelasSnapshotsForPeriod($from);
+            // Hanya ambil snapshot dari tabel kelases jika periode asal memang sedang aktif (mencegah polusi histori)
+            if ($from->is_active) {
+                $this->captureKelasSnapshotsForPeriod($from);
+            }
             $copiedKelasPeriods = $this->copyKelasPeriodsSafely($from, $to, true);
             $sourceMembers = AnggotaKelas::with('siswa')
                 ->where('academic_period_id', $from->id)
@@ -296,7 +300,9 @@ class AcademicPeriodService
             $resetGamification,
             $copyWaliKelas
         ) {
-            $this->captureKelasSnapshotsForPeriod($from);
+            if ($from->is_active) {
+                $this->captureKelasSnapshotsForPeriod($from);
+            }
             $sourceMembers = AnggotaKelas::with('siswa')
                 ->where('academic_period_id', $from->id)
                 ->get();
@@ -306,6 +312,7 @@ class AcademicPeriodService
             $graduatedCount = 0;
             $skippedCount   = 0;
             $activeTargetStudentIds = [];
+            $graduatedStudentIds = [];
 
             foreach ($sourceMembers as $member) {
                 $siswa = $member->siswa;
@@ -318,6 +325,7 @@ class AcademicPeriodService
                 // 1. Kelulusan eksplisit per siswa
                 if (in_array((int) $siswa->id, $graduateStudentIds, true)) {
                     $siswa->update(['status' => 'lulus']);
+                    $graduatedStudentIds[] = (int) $siswa->id;
                     $graduatedCount++;
                     continue;
                 }
@@ -344,6 +352,7 @@ class AcademicPeriodService
                 // 3. Kelulusan berdasarkan mapping kelas (misal kelas 9 -> 'lulus')
                 if ($target === 'lulus') {
                     $siswa->update(['status' => 'lulus']);
+                    $graduatedStudentIds[] = (int) $siswa->id;
                     $graduatedCount++;
                     continue;
                 }
@@ -384,6 +393,10 @@ class AcademicPeriodService
             $gamificationReset = 0;
             if ($resetGamification && !empty($activeTargetStudentIds)) {
                 $gamificationReset = $this->resetGamificationForStudents($activeTargetStudentIds);
+            }
+
+            if (!empty($graduatedStudentIds)) {
+                $this->revokeGraduatedStudentSessions($graduatedStudentIds);
             }
 
             if ($activateTarget) {
@@ -453,9 +466,17 @@ class AcademicPeriodService
                 'jadwal'  => null,
             ]);
 
+            $assignedGuruIds = [];
             foreach ($snapshots as $kelasId => $snap) {
+                $guruId = $snap->guru_id !== null ? (int) $snap->guru_id : null;
+                if ($guruId !== null && in_array($guruId, $assignedGuruIds, true)) {
+                    $guruId = null;
+                } elseif ($guruId !== null) {
+                    $assignedGuruIds[] = $guruId;
+                }
+
                 Kelas::where('id', $kelasId)->update([
-                    'guru_id' => $snap->guru_id,
+                    'guru_id' => $guruId,
                     'jadwal'  => $snap->jadwal,
                 ]);
             }
@@ -465,7 +486,8 @@ class AcademicPeriodService
     }
 
     /**
-     * Menyalin pengaturan wali kelas (dan opsional jadwal) dari periode asal ke periode tujuan.
+     * Menyalin pengaturan wali kelas (dan opsional jadwal) dari periode asal ke periode tujuan
+     * sambil mencegah bentrok satu guru menjadi wali di lebih dari satu kelas pada periode yang sama.
      */
     protected function copyKelasPeriodsSafely(AcademicPeriod $from, AcademicPeriod $to, bool $includeJadwal = true): int
     {
@@ -473,11 +495,33 @@ class AcademicPeriodService
             return 0;
         }
 
+        $existingByKelas = KelasPeriod::where('academic_period_id', $to->id)
+            ->pluck('id', 'kelas_id')
+            ->all();
+
+        $usedGuruIds = KelasPeriod::where('academic_period_id', $to->id)
+            ->whereNotNull('guru_id')
+            ->pluck('guru_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
         $sourceSnapshots = KelasPeriod::where('academic_period_id', $from->id)->get();
         $copied = 0;
 
         foreach ($sourceSnapshots as $snap) {
-            if ($snap->guru_id === null && (!$includeJadwal || empty($snap->jadwal))) {
+            if (isset($existingByKelas[$snap->kelas_id])) {
+                continue;
+            }
+
+            $guruId = $snap->guru_id !== null ? (int) $snap->guru_id : null;
+            if ($guruId !== null && in_array($guruId, $usedGuruIds, true)) {
+                $guruId = null;
+            }
+
+            $jadwal = $includeJadwal ? $snap->jadwal : null;
+            if ($guruId === null && empty($jadwal)) {
                 continue;
             }
 
@@ -487,17 +531,49 @@ class AcademicPeriodService
                     'academic_period_id' => $to->id,
                 ],
                 [
-                    'guru_id' => $snap->guru_id,
-                    'jadwal'  => $includeJadwal ? $snap->jadwal : null,
+                    'guru_id' => $guruId,
+                    'jadwal'  => $jadwal,
                 ]
             );
 
             if ($created->wasRecentlyCreated) {
                 $copied++;
+                if ($guruId !== null) {
+                    $usedGuruIds[] = $guruId;
+                }
             }
         }
 
         return $copied;
+    }
+
+    /**
+     * Cabut sesi aktif & token FCM perangkat untuk siswa yang baru saja diluluskan.
+     */
+    protected function revokeGraduatedStudentSessions(array $siswaIds): void
+    {
+        $userIds = User::whereIn('siswa_id', array_values(array_unique($siswaIds)))
+            ->pluck('id')
+            ->all();
+
+        if (empty($userIds)) {
+            return;
+        }
+
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->whereIn('user_id', $userIds)->delete();
+        }
+
+        if (Schema::hasTable('user_device_tokens')) {
+            UserDeviceToken::whereIn('user_id', $userIds)->delete();
+        }
+
+        if (Schema::hasTable('personal_access_tokens')) {
+            DB::table('personal_access_tokens')
+                ->where('tokenable_type', User::class)
+                ->whereIn('tokenable_id', $userIds)
+                ->delete();
+        }
     }
 
     /**

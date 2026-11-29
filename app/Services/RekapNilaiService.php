@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\AcademicPeriod;
 use App\Models\AnggotaKelas;
+use App\Models\Guru;
 use App\Models\Kelas;
+use App\Models\KelasPeriod;
 use App\Models\Mapel;
 use App\Models\Nilai;
 use App\Models\PengampuKelas;
@@ -15,6 +17,7 @@ use App\Models\Tugas;
 use App\Models\Ujian;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class RekapNilaiService
 {
@@ -136,6 +139,49 @@ class RekapNilaiService
         }
 
         return true;
+    }
+
+    /**
+     * Sinkronisasi relasi Wali Kelas historis pada koleksi Kelas berdasarkan periode akademik yang dipilih.
+     *
+     * @param  Collection<int, Kelas>  $kelases
+     */
+    protected function hydrateHistoricalWaliKelas(Collection $kelases, ?int $periodId, ?int $activePeriodId): void
+    {
+        if ($kelases->isEmpty() || !$periodId) {
+            return;
+        }
+
+        $isTargetActive = $activePeriodId !== null && (int) $periodId === (int) $activePeriodId;
+
+        if (!Schema::hasTable('kelas_periods')) {
+            if (!$isTargetActive) {
+                foreach ($kelases as $k) {
+                    $k->setRelation('guru', null);
+                }
+            }
+
+            return;
+        }
+
+        $snapshots = KelasPeriod::where('academic_period_id', $periodId)
+            ->whereIn('kelas_id', $kelases->pluck('id')->all())
+            ->get()
+            ->keyBy('kelas_id');
+
+        $guruIds = $snapshots->pluck('guru_id')->filter()->unique()->values()->all();
+        $gurusById = !empty($guruIds)
+            ? Guru::whereIn('id', $guruIds)->get()->keyBy('id')
+            : collect();
+
+        foreach ($kelases as $k) {
+            if ($snapshots->has($k->id)) {
+                $gId = $snapshots->get($k->id)->guru_id;
+                $k->setRelation('guru', $gId ? ($gurusById->get($gId) ?? null) : null);
+            } elseif (!$isTargetActive) {
+                $k->setRelation('guru', null);
+            }
+        }
     }
 
     /**
@@ -303,6 +349,8 @@ class RekapNilaiService
             $selectedMapelId = $selectedMapel?->id;
         }
 
+        $this->hydrateHistoricalWaliKelas($kelasList, $selectedPeriodId, $activePeriod?->id);
+
         $selectedStatus = $filters['status'] ?? 'semua';
         if (!in_array($selectedStatus, ['semua', 'tuntas', 'tuntas_parsial', 'belum_tuntas', 'belum_ada'], true)) {
             $selectedStatus = 'semua';
@@ -415,11 +463,8 @@ class RekapNilaiService
                 ->get();
             $quizByPengampu = $quizzes->groupBy('pengampu_kelas_id');
 
-            // Poin 1: Abaikan ujian arsip & unpublished yang belum pernah dikerjakan
+            // Poin 1: Abaikan ujian draft & unpublished yang belum pernah dikerjakan (ujian selesai yang diarsipkan tetap dihitung)
             $ujians = Ujian::whereIn('pengampu_kelas_id', $pengampuIds)
-                ->where(function ($q) {
-                    $q->where('is_archived', false)->orWhereNull('is_archived');
-                })
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })
@@ -468,9 +513,6 @@ class RekapNilaiService
 
                 // Poin 6: Fallback nilai dari ujian susulan/remidi anak yang belum tersinkron ke ujian induk
                 $childUjians = Ujian::whereIn('parent_ujian_id', $ujianIds)
-                    ->where(function ($q) {
-                        $q->where('is_archived', false)->orWhereNull('is_archived');
-                    })
                     ->select('id', 'parent_ujian_id')
                     ->get();
 
@@ -1171,6 +1213,11 @@ class RekapNilaiService
             ->first();
 
         $kelas = $anggota?->kelas;
+        $waliKelas = null;
+        if ($kelas) {
+            $waliKelas = $kelas->waliKelasForPeriod($selectedPeriodId);
+            $kelas->setRelation('guru', $waliKelas);
+        }
         $detailMapels = collect();
 
         if ($kelas) {
@@ -1197,9 +1244,6 @@ class RekapNilaiService
                 ->groupBy('pengampu_kelas_id');
 
             $ujians = Ujian::whereIn('pengampu_kelas_id', $pengampuIds)
-                ->where(function ($q) {
-                    $q->where('is_archived', false)->orWhereNull('is_archived');
-                })
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })
@@ -1234,9 +1278,6 @@ class RekapNilaiService
             $childUjianFallback = [];
             if (!empty($allUjianIds)) {
                 $childUjians = Ujian::whereIn('parent_ujian_id', $allUjianIds)
-                    ->where(function ($q) {
-                        $q->where('is_archived', false)->orWhereNull('is_archived');
-                    })
                     ->get(['id', 'parent_ujian_id']);
 
                 if ($childUjians->isNotEmpty()) {
@@ -1488,6 +1529,7 @@ class RekapNilaiService
         return [
             'siswa' => $siswa,
             'kelas' => $kelas,
+            'waliKelas' => $waliKelas,
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'selectedPeriodId' => $selectedPeriodId,
@@ -1555,9 +1597,6 @@ class RekapNilaiService
                 ->get();
 
             $ujians = Ujian::whereIn('pengampu_kelas_id', $pengampuIds)
-                ->where(function ($q) {
-                    $q->where('is_archived', false)->orWhereNull('is_archived');
-                })
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })

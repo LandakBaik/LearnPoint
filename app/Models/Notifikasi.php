@@ -285,7 +285,7 @@ class Notifikasi extends Model
 
         $userIds = User::where('status', '!=', 'nonaktif')
             ->whereHas('siswa', function ($sq) use ($ids) {
-                $sq->where('status', '!=', 'nonaktif')
+                $sq->whereNotIn('status', ['nonaktif', 'lulus', 'pindah'])
                     ->whereIn('id', $ids);
             })
             ->pluck('id');
@@ -302,7 +302,7 @@ class Notifikasi extends Model
 
         $userIds = User::where('status', '!=', 'nonaktif')
             ->whereHas('siswa', function ($sq) use ($kelasId, $periodId, $targetAgama) {
-                $sq->where('status', '!=', 'nonaktif')
+                $sq->whereNotIn('status', ['nonaktif', 'lulus', 'pindah'])
                     ->when(filled($targetAgama), fn ($aq) => $aq->where('agama', $targetAgama))
                     ->whereHas('anggotaKelases', function ($ak) use ($kelasId, $periodId) {
                         $ak->where('kelas_id', $kelasId)

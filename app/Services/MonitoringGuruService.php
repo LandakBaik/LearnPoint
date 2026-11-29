@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AcademicPeriod;
 use App\Models\Guru;
 use App\Models\Kelas;
+use App\Models\KelasPeriod;
 use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Menjawab;
@@ -16,6 +17,9 @@ use App\Models\Soal;
 use App\Models\Tugas;
 use App\Models\Ujian;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class MonitoringGuruService
 {
@@ -69,10 +73,75 @@ class MonitoringGuruService
     }
 
     /**
+     * Sinkronisasi materi terjadwal yang sudah jatuh tempo sebelum menghitung monitoring.
+     */
+    protected function syncScheduledMateris(): void
+    {
+        if (method_exists(Materi::class, 'sinkronisasiTerjadwal')) {
+            Materi::sinkronisasiTerjadwal();
+        }
+    }
+
+    /**
+     * Filter query materi agar mencakup status published maupun scheduled yang sudah jatuh tempo.
+     */
+    protected function applyEffectivePublishedMateriFilter($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('materis.status', 'published')
+                ->orWhere(function ($sq) {
+                    $sq->where('materis.status', 'scheduled')
+                        ->whereNotNull('materis.published_at')
+                        ->where('materis.published_at', '<=', now());
+                });
+        });
+    }
+
+    /**
+     * Petakan guru_id => Kelas wali kelas sesuai periode akademik yang dipilih.
+     *
+     * @param  Collection<int, Kelas>  $kelases
+     * @return array<int, Kelas>
+     */
+    protected function resolveWaliKelasMapForPeriod(Collection $kelases, ?int $periodId, ?int $activePeriodId): array
+    {
+        if ($kelases->isEmpty()) {
+            return [];
+        }
+
+        $isTargetActive = !$periodId || ($activePeriodId !== null && (int) $periodId === (int) $activePeriodId);
+        $snapshots = collect();
+
+        if ($periodId && Schema::hasTable('kelas_periods')) {
+            $snapshots = KelasPeriod::where('academic_period_id', $periodId)
+                ->whereIn('kelas_id', $kelases->pluck('id')->all())
+                ->get()
+                ->keyBy('kelas_id');
+        }
+
+        $map = [];
+        foreach ($kelases as $kelas) {
+            if ($snapshots->has($kelas->id)) {
+                $guruId = $snapshots->get($kelas->id)->guru_id;
+            } else {
+                $guruId = $isTargetActive ? $kelas->guru_id : null;
+            }
+
+            if ($guruId) {
+                $map[(int) $guruId] = $kelas;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
      * Hitung rata-rata total aktivitas keseluruhan guru pada periode akademik tertentu.
      */
     protected function hitungRataRataAktivitasPeriode(?int $academicPeriodId): float
     {
+        $this->syncScheduledMateris();
+
         $totalGuru = Guru::count();
         if ($totalGuru <= 0) {
             return 0.0;
@@ -89,11 +158,10 @@ class MonitoringGuruService
             return 0.0;
         }
 
-        $totalMateri = DB::table('materi_pengampu_kelas')
+        $materiQuery = DB::table('materi_pengampu_kelas')
             ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
-            ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
-            ->where('materis.status', 'published')
-            ->count();
+            ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds);
+        $totalMateri = $this->applyEffectivePublishedMateriFilter($materiQuery)->count();
         $totalTugas = Tugas::whereIn('pengampu_kelas_id', $pengampuIds)->count();
         $totalKuisPub = Quiz::whereIn('pengampu_kelas_id', $pengampuIds)
             ->where('status', 'published')
@@ -120,6 +188,8 @@ class MonitoringGuruService
      */
     public function buildAdminMonitoring(array $filters = []): array
     {
+        $this->syncScheduledMateris();
+
         $periods = AcademicPeriod::orderByDesc('tahun_ajaran')
             ->orderByRaw("CASE WHEN semester = 'genap' THEN 2 ELSE 1 END DESC")
             ->get();
@@ -133,6 +203,7 @@ class MonitoringGuruService
         $selectedPeriodId = $selectedPeriod?->id;
 
         $kelasList = Kelas::orderBy('tingkatan')->orderBy('nama_kelas')->get();
+        $waliKelasByGuru = $this->resolveWaliKelasMapForPeriod($kelasList, $selectedPeriodId, $activePeriod?->id);
         $mapelList = Mapel::orderBy('nama_mapel')->get();
 
         $selectedKelasId = !empty($filters['kelas_id']) ? (int) $filters['kelas_id'] : null;
@@ -186,10 +257,10 @@ class MonitoringGuruService
         $essayMenungguByUjian = collect();
 
         if (!empty($pengampuIds)) {
-            $materis = DB::table('materi_pengampu_kelas')
+            $materiQuery = DB::table('materi_pengampu_kelas')
                 ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
-                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
-                ->where('materis.status', 'published')
+                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds);
+            $materis = $this->applyEffectivePublishedMateriFilter($materiQuery)
                 ->select(
                     'materis.id',
                     'materi_pengampu_kelas.pengampu_kelas_id',
@@ -275,7 +346,8 @@ class MonitoringGuruService
             $quizByPengampu,
             $ujianByPengampu,
             $nilaiTugasStatsByTugas,
-            $essayMenungguByUjian
+            $essayMenungguByUjian,
+            $waliKelasByGuru
         ) {
             $guruPengampus = $pengampuByGuru->get($guru->id) ?? collect();
 
@@ -395,7 +467,7 @@ class MonitoringGuruService
                 'nuptk' => $guru->nuptk ?? '-',
                 'email' => $guru->user?->email ?? '-',
                 'status_akun' => $guru->status ?? 'aktif',
-                'wali_kelas' => $guru->kelas?->nama_kelas,
+                'wali_kelas' => ($waliKelasByGuru[$guru->id] ?? null)?->nama_kelas,
                 'jumlah_kelas' => $kelasNames->count(),
                 'kelas_list' => $kelasNames->all(),
                 'mapel_list' => $mapelNames->all(),
@@ -508,6 +580,8 @@ class MonitoringGuruService
      */
     public function buildGuruDetail(Guru $guru, ?int $academicPeriodId = null): array
     {
+        $this->syncScheduledMateris();
+
         $periods = AcademicPeriod::orderByDesc('tahun_ajaran')
             ->orderByRaw("CASE WHEN semester = 'genap' THEN 2 ELSE 1 END DESC")
             ->get();
@@ -517,7 +591,11 @@ class MonitoringGuruService
         $selectedPeriod = $periods->firstWhere('id', $selectedPeriodId) ?? $activePeriod;
         $selectedPeriodId = $selectedPeriod?->id;
 
-        $guru->loadMissing(['user', 'kelas']);
+        $guru->loadMissing(['user']);
+        $allKelases = Kelas::orderBy('tingkatan')->orderBy('nama_kelas')->get();
+        $waliKelasByGuru = $this->resolveWaliKelasMapForPeriod($allKelases, $selectedPeriodId, $activePeriod?->id);
+        $waliKelas = $waliKelasByGuru[$guru->id] ?? null;
+        $guru->setRelation('kelas', $waliKelas);
 
         $pengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
             ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guru->id))
@@ -529,11 +607,11 @@ class MonitoringGuruService
 
         $pengampuIds = $pengampus->pluck('id')->all();
 
-        $materis = !empty($pengampuIds)
-            ? DB::table('materi_pengampu_kelas')
+        if (!empty($pengampuIds)) {
+            $materiQuery = DB::table('materi_pengampu_kelas')
                 ->join('materis', 'materi_pengampu_kelas.materi_id', '=', 'materis.id')
-                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds)
-                ->where('materis.status', 'published')
+                ->whereIn('materi_pengampu_kelas.pengampu_kelas_id', $pengampuIds);
+            $materis = $this->applyEffectivePublishedMateriFilter($materiQuery)
                 ->select(
                     'materis.id',
                     'materi_pengampu_kelas.pengampu_kelas_id',
@@ -545,8 +623,10 @@ class MonitoringGuruService
                 )
                 ->orderByDesc('materis.created_at')
                 ->get()
-                ->groupBy('pengampu_kelas_id')
-            : collect();
+                ->groupBy('pengampu_kelas_id');
+        } else {
+            $materis = collect();
+        }
 
         $tugases = !empty($pengampuIds)
             ? Tugas::whereIn('pengampu_kelas_id', $pengampuIds)->orderByDesc('created_at')->get()->groupBy('pengampu_kelas_id')
@@ -602,7 +682,7 @@ class MonitoringGuruService
                 'judul' => $m->judul,
                 'has_file' => filled($m->file_materi),
                 'has_youtube' => filled($m->url_youtube),
-                'created_at' => $m->created_at,
+                'created_at' => $m->created_at ? Carbon::parse($m->created_at) : null,
             ])->values();
 
             $pkTugases = ($tugases->get($pk->id) ?? collect())->map(function ($t) use ($nilaiTugasStats) {
@@ -726,6 +806,7 @@ class MonitoringGuruService
 
         return [
             'guru' => $guru,
+            'waliKelas' => $waliKelas,
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'selectedPeriodId' => $selectedPeriodId,

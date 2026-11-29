@@ -46,8 +46,11 @@ class TugasController extends Controller
         $sort = $filters['sort'] ?? 'terbaru';
 
         $mapels = Mapel::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id) {
-                $query->where('guru_id', $guru_id);
+            ->whereHas('pengampuKelases', function ($pkQuery) use ($guru_id) {
+                $pkQuery->currentPeriod()
+                    ->whereHas('guruMapel', function ($query) use ($guru_id) {
+                        $query->where('guru_id', $guru_id);
+                    });
             })
             ->orderBy('nama_mapel')
             ->get(['id', 'nama_mapel']);
@@ -58,9 +61,12 @@ class TugasController extends Controller
         }
 
         $tingkatanOptions = Kelas::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id, $mapelId) {
-                $query->where('guru_id', $guru_id)
-                    ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+            ->whereHas('pengampuKelases', function ($pkQuery) use ($guru_id, $mapelId) {
+                $pkQuery->currentPeriod()
+                    ->whereHas('guruMapel', function ($query) use ($guru_id, $mapelId) {
+                        $query->where('guru_id', $guru_id)
+                            ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+                    });
             })
             ->distinct()
             ->orderBy('tingkatan')
@@ -72,9 +78,12 @@ class TugasController extends Controller
         }
 
         $kelasOptions = Kelas::query()
-            ->whereHas('pengampuKelases.guruMapel', function ($query) use ($guru_id, $mapelId) {
-                $query->where('guru_id', $guru_id)
-                    ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+            ->whereHas('pengampuKelases', function ($pkQuery) use ($guru_id, $mapelId) {
+                $pkQuery->currentPeriod()
+                    ->whereHas('guruMapel', function ($query) use ($guru_id, $mapelId) {
+                        $query->where('guru_id', $guru_id)
+                            ->when($mapelId, fn ($q) => $q->where('mapel_id', $mapelId));
+                    });
             })
             ->when($tingkatan, fn ($q) => $q->where('tingkatan', $tingkatan))
             ->orderBy('tingkatan')
@@ -90,8 +99,11 @@ class TugasController extends Controller
             'pengampuKelas.guruMapel.mapel',
             'pengampuKelas.kelas',
         ])
-            ->whereHas('pengampuKelas.guruMapel', function ($query) use ($guru_id) {
-                $query->where('guru_id', $guru_id);
+            ->whereHas('pengampuKelas', function ($pkQuery) use ($guru_id) {
+                $pkQuery->currentPeriod()
+                    ->whereHas('guruMapel', function ($query) use ($guru_id) {
+                        $query->where('guru_id', $guru_id);
+                    });
             })
             ->withCount([
                 'nilais as pengumpulans_count',
@@ -229,6 +241,7 @@ class TugasController extends Controller
             'guruMapel.mapel',
             'kelas'
         ])
+            ->currentPeriod()
             ->whereHas('guruMapel', function ($query) use ($guru_id) {
                 $query->where('guru_id', $guru_id);
             })
@@ -273,6 +286,10 @@ class TugasController extends Controller
             'guruMapel.mapel',
             'kelas'
         ])
+            ->where(function ($q) use ($tugas) {
+                $q->currentPeriod()
+                    ->orWhere('id', $tugas->pengampu_kelas_id);
+            })
             ->whereHas('guruMapel', function ($query) use ($guru_id) {
                 $query->where('guru_id', $guru_id);
             })
@@ -307,6 +324,12 @@ class TugasController extends Controller
                 : 'required|array|min:1',
 
             'file_tugas_input' => [
+                'nullable',
+                'file',
+                'mimes:pdf,docx,jpg,jpeg,png',
+                'max:10240'
+            ],
+            'lampiran_tugas' => [
                 'nullable',
                 'file',
                 'mimes:pdf,docx,jpg,jpeg,png',

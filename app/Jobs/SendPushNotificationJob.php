@@ -30,11 +30,20 @@ class SendPushNotificationJob implements ShouldQueue
 
     public function handle(FcmPushService $pushService): void
     {
-        $pushService->sendToUserIds(
+        $result = $pushService->sendToUserIds(
             $this->userIds,
             $this->title,
             $this->body,
             $this->data
         );
+
+        // Jika seluruh pengiriman gagal akibat kendala sementara (OAuth/timeout/5xx), lempar exception agar queue me-retry sesuai $tries & $backoff
+        if (
+            !$result['skipped']
+            && $result['sent'] === 0
+            && ($result['transient_failed'] ?? 0) > 0
+        ) {
+            throw new \RuntimeException('Pengiriman FCM mengalami kendala sementara, menjadwalkan ulang job sesuai backoff.');
+        }
     }
 }
