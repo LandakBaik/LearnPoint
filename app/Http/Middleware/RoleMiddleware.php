@@ -30,11 +30,7 @@ class RoleMiddleware
         $user = Auth::user();
         $user->loadMissing(['guru', 'siswa']);
 
-        if (
-            $user->status === 'nonaktif'
-            || $user->guru?->status === 'nonaktif'
-            || $user->siswa?->status === 'nonaktif'
-        ) {
+        if ($blockMessage = $user->getAccessBlockMessage()) {
             if ($request->expectsJson() || $request->is('api/*')) {
                 $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
                 if ($token && method_exists($token, 'delete')) {
@@ -43,7 +39,7 @@ class RoleMiddleware
 
                 return response()->json([
                     'success' => false,
-                    'message' => 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.',
+                    'message' => $blockMessage,
                 ], 403);
             }
 
@@ -54,7 +50,7 @@ class RoleMiddleware
             }
 
             return redirect()->route('login')->withErrors([
-                'login' => 'Akun Anda saat ini berstatus NONAKTIF. Silakan hubungi pihak administrator/sekolah.',
+                'login' => $blockMessage,
             ]);
         }
 

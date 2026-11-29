@@ -44,9 +44,11 @@ class DashboardController extends Controller
 
         $totalMapelDiampu = $guru->guruMapels()->count();
 
-        $totalMateri = Materi::whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId);
-        })->distinct('id_grub_materi')->count('id_grub_materi');
+        $totalMateri = Materi::where(function ($q) use ($guruId) {
+            $q->where('guru_id', $guruId)
+                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
+                ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        })->count();
 
         $totalTugas = Tugas::whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
             $q->where('guru_id', $guruId);
@@ -112,30 +114,35 @@ class DashboardController extends Controller
             ->count();
 
         // Aktivitas Pembelajaran Terbaru Milik Guru
-        $materis = Materi::whereHas('pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
-            ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
+        $materis = Materi::where(function ($q) use ($guruId) {
+            $q->where('guru_id', $guruId)
+                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
+                ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        })
+            ->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
             ->latest()
-            ->get()
-            ->groupBy('id_grub_materi')
             ->take(4)
-            ->map(function ($group) {
-                $m = $group->first();
-                $kelasNames = $group->map(fn($item) => $item->pengampuKelas?->kelas?->nama_kelas)
+            ->get()
+            ->map(function (Materi $m) {
+                $kelasNames = $m->pengampuKelases->map(fn ($pk) => $pk->kelas?->nama_kelas)
                     ->filter()
                     ->unique()
                     ->sort()
                     ->implode(', ');
+                $mapelNama = $m->guruMapel?->mapel?->nama_mapel
+                    ?? $m->pengampuKelases->first()?->guruMapel?->mapel?->nama_mapel
+                    ?? 'Mata Pelajaran';
 
                 return [
                     'id'             => $m->id,
-                    'id_grub_materi' => $m->id_grub_materi,
+                    'id_grub_materi' => (string) $m->id,
                     'tipe'           => 'Materi',
                     'judul'          => $m->judul,
                     'kategori'       => 'Modul Ajar',
-                    'mapel'          => $m->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran',
+                    'mapel'          => $mapelNama,
                     'kelas'          => $kelasNames !== '' ? $kelasNames : '-',
                     'waktu'          => $m->created_at,
-                    'status'         => 'Aktif',
+                    'status'         => $m->status_label,
                 ];
             })
             ->values();
@@ -299,24 +306,28 @@ class DashboardController extends Controller
             }
         }
 
-        // Materi terbaru
+        // Materi terbaru (hanya yang sudah terbit)
         $materiTerbaru = null;
         if ($kelasId) {
-            $materi = Materi::whereHas('pengampuKelas', fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
-                ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.guruMapel.guru'])
+            Materi::sinkronisasiTerjadwal();
+
+            $materi = Materi::published()
+                ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
+                ->with(['guru', 'guruMapel.mapel', 'guruMapel.guru', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.guruMapel.guru'])
                 ->latest()
                 ->first();
 
             if ($materi) {
+                $firstPk = $materi->pengampuKelases->firstWhere('kelas_id', $kelasId) ?? $materi->pengampuKelases->first();
                 $materiTerbaru = [
                     'id'             => $materi->id,
-                    'id_grub_materi' => $materi->id_grub_materi,
+                    'id_grub_materi' => (string) $materi->id,
                     'judul'          => $materi->judul,
                     'deskripsi'      => $materi->deskripsi,
                     'file_url'       => $materi->file_materi ? url("/api/file/materi/{$materi->id}") : null,
                     'url_youtube'    => $materi->url_youtube,
-                    'mapel'          => $materi->pengampuKelas?->guruMapel?->mapel?->nama_mapel,
-                    'guru'           => $materi->pengampuKelas?->guruMapel?->guru?->nama,
+                    'mapel'          => $materi->guruMapel?->mapel?->nama_mapel ?? $firstPk?->guruMapel?->mapel?->nama_mapel,
+                    'guru'           => $materi->guru?->nama ?? $materi->guruMapel?->guru?->nama ?? $firstPk?->guruMapel?->guru?->nama,
                     'created_at'     => $materi->created_at,
                 ];
             }

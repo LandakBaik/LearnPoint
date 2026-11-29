@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicPeriod;
 use App\Models\Guru;
 use App\Models\GuruMapel;
 use App\Models\Kelas;
+use App\Models\KelasPeriod;
 use App\Models\Mapel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -58,12 +60,20 @@ class JadwalController extends Controller
         // Upload file baru
         $path = $request->file('foto_jadwal')->store('jadwal/kelas', 'public');
 
-        // Hapus file lama jika ada
-        if ($kelas->jadwal && Storage::disk('public')->exists($kelas->jadwal)) {
-            Storage::disk('public')->delete($kelas->jadwal);
+        // Hapus file lama hanya jika tidak lagi dipakai oleh arsip periode akademik lain
+        $oldPath = $kelas->jadwal;
+        $activePeriodId = AcademicPeriod::currentId();
+        $usedByOtherPeriod = $oldPath
+            ? KelasPeriod::where('jadwal', $oldPath)
+                ->where('academic_period_id', '!=', $activePeriodId)
+                ->exists()
+            : false;
+
+        if ($oldPath && !$usedByOtherPeriod && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
         }
 
-        // Simpan langsung pada tabel kelases
+        // Simpan ke kelases (otomatis tersinkron ke kelas_periods untuk periode aktif)
         $kelas->update(['jadwal' => $path]);
 
         return redirect()->route('admin.jadwal.index', ['tab' => 'kelas'])
@@ -150,8 +160,16 @@ class JadwalController extends Controller
      */
     public function destroyJadwalKelas(Kelas $kelas)
     {
-        if ($kelas->jadwal && Storage::disk('public')->exists($kelas->jadwal)) {
-            Storage::disk('public')->delete($kelas->jadwal);
+        $oldPath = $kelas->jadwal;
+        $activePeriodId = AcademicPeriod::currentId();
+        $usedByOtherPeriod = $oldPath
+            ? KelasPeriod::where('jadwal', $oldPath)
+                ->where('academic_period_id', '!=', $activePeriodId)
+                ->exists()
+            : false;
+
+        if ($oldPath && !$usedByOtherPeriod && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
         }
 
         $kelas->update(['jadwal' => null]);

@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\AcademicPeriod;
 use App\Models\AnggotaKelas;
+use App\Models\Guru;
 use App\Models\Kelas;
+use App\Models\KelasPeriod;
 use App\Models\Mapel;
 use App\Models\Nilai;
 use App\Models\PengampuKelas;
@@ -15,6 +17,7 @@ use App\Models\Tugas;
 use App\Models\Ujian;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class RekapNilaiService
 {
@@ -104,10 +107,102 @@ class RekapNilaiService
     }
 
     /**
-     * Membangun data perekapan nilai keseluruhan untuk Admin (dan reusable untuk role lain).
+     * Membangun data perekapan nilai khusus untuk Guru (hanya memantau mapel & kelas yang diampu).
+     */
+    public function buildGuruRekap(int $guruId, array $filters = []): array
+    {
+        return $this->buildAdminRekap($filters, $guruId);
+    }
+
+    /**
+     * Cek apakah siswa berstatus aktif untuk periode akademik yang sedang ditinjau.
+     * Pada periode lampau (non-aktif), siswa berstatus 'lulus' tetap dihitung karena dulunya aktif.
+     */
+    protected function isSiswaAktifUntukPeriode(?Siswa $siswa, ?AcademicPeriod $period): bool
+    {
+        if (!$siswa) {
+            return false;
+        }
+
+        $statusSiswa = strtolower((string) ($siswa->status ?? 'aktif'));
+
+        if ($period && !$period->is_active) {
+            return in_array($statusSiswa, ['aktif', 'lulus'], true);
+        }
+
+        if ($statusSiswa !== 'aktif') {
+            return false;
+        }
+
+        if ($siswa->user && !$siswa->user->isAktif()) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Sinkronisasi relasi Wali Kelas historis pada koleksi Kelas berdasarkan periode akademik yang dipilih.
+     *
+     * @param  Collection<int, Kelas>  $kelases
+     */
+    protected function hydrateHistoricalWaliKelas(Collection $kelases, ?int $periodId, ?int $activePeriodId): void
+    {
+        if ($kelases->isEmpty() || !$periodId) {
+            return;
+        }
+
+        $isTargetActive = $activePeriodId !== null && (int) $periodId === (int) $activePeriodId;
+
+        if (!Schema::hasTable('kelas_periods')) {
+            if (!$isTargetActive) {
+                foreach ($kelases as $k) {
+                    $k->setRelation('guru', null);
+                }
+            }
+
+            return;
+        }
+
+        $snapshots = KelasPeriod::where('academic_period_id', $periodId)
+            ->whereIn('kelas_id', $kelases->pluck('id')->all())
+            ->get()
+            ->keyBy('kelas_id');
+
+        $guruIds = $snapshots->pluck('guru_id')->filter()->unique()->values()->all();
+        $gurusById = !empty($guruIds)
+            ? Guru::whereIn('id', $guruIds)->get()->keyBy('id')
+            : collect();
+
+        foreach ($kelases as $k) {
+            if ($snapshots->has($k->id)) {
+                $gId = $snapshots->get($k->id)->guru_id;
+                $k->setRelation('guru', $gId ? ($gurusById->get($gId) ?? null) : null);
+            } elseif (!$isTargetActive) {
+                $k->setRelation('guru', null);
+            }
+        }
+    }
+
+    /**
+     * Cek apakah ujian wajib diikuti siswa berdasarkan daftar peserta_khusus (jika ada).
+     */
+    protected function isUjianWajibUntukSiswa(Ujian $ujian, int $siswaId): bool
+    {
+        $pesertaKhusus = $ujian->peserta_khusus;
+        if (is_array($pesertaKhusus) && count($pesertaKhusus) > 0) {
+            return in_array($siswaId, array_map('intval', $pesertaKhusus), true);
+        }
+
+        return true;
+    }
+
+    /**
+     * Membangun data perekapan nilai keseluruhan untuk Admin (dan reusable untuk role Guru).
      *
      * @param  array{
      *     academic_period_id?: int|string|null,
+     *     tingkatan?: string|null,
      *     kelas_id?: int|string|null,
      *     mapel_id?: int|string|null,
      *     status?: string|null,
@@ -119,7 +214,7 @@ class RekapNilaiService
      *     sort_dir?: string|null,
      * }  $filters
      */
-    public function buildAdminRekap(array $filters = []): array
+    public function buildAdminRekap(array $filters = [], ?int $guruId = null): array
     {
         $periods = AcademicPeriod::orderByDesc('tahun_ajaran')
             ->orderByRaw("CASE WHEN semester = 'genap' THEN 2 ELSE 1 END DESC")
@@ -133,39 +228,131 @@ class RekapNilaiService
         $selectedPeriod = $periods->firstWhere('id', $selectedPeriodId) ?? $activePeriod;
         $selectedPeriodId = $selectedPeriod?->id;
 
-        $kelasList = Kelas::with('guru')
-            ->orderBy('tingkatan')
-            ->orderBy('nama_kelas')
-            ->get();
+        $tingkatanList = collect();
+        $selectedTingkatan = null;
+        $scopeKelasIds = [];
 
-        $selectedKelasId = !empty($filters['kelas_id']) ? (int) $filters['kelas_id'] : null;
-        $selectedKelas = $selectedKelasId ? $kelasList->firstWhere('id', $selectedKelasId) : null;
+        if ($guruId !== null) {
+            // Scope khusus Guru: hanya pengampu, mapel, dan kelas yang benar-benar diampu guru pada periode ini
+            $guruPengampusForPeriod = PengampuKelas::with(['guruMapel.mapel', 'guruMapel.guru', 'kelas.guru'])
+                ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
+                ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
+                ->get()
+                ->filter(fn ($p) => $p->guruMapel?->mapel && $p->kelas)
+                ->values();
 
-        // Ambil pengampu kelas untuk periode (dan kelas jika dipilih)
-        $pengampuQuery = PengampuKelas::with(['guruMapel.mapel', 'guruMapel.guru', 'kelas'])
-            ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
-            ->when($selectedKelasId, fn ($q) => $q->where('kelas_id', $selectedKelasId));
+            // Daftar semua mapel yang diampu guru pada periode ini (selalu lengkap agar guru bebas berpindah mapel)
+            $mapelList = $guruPengampusForPeriod
+                ->map(fn ($p) => $p->guruMapel->mapel)
+                ->unique('id')
+                ->sortBy('nama_mapel')
+                ->values();
 
-        $allPengampus = $pengampuQuery->get()
-            ->filter(fn ($p) => $p->guruMapel?->mapel && $p->kelas)
-            ->values();
+            $selectedMapelId = !empty($filters['mapel_id']) ? (int) $filters['mapel_id'] : null;
+            $selectedMapel = $selectedMapelId ? $mapelList->firstWhere('id', $selectedMapelId) : null;
+            if (!$selectedMapel && $mapelList->isNotEmpty()) {
+                $selectedMapel = $mapelList->first();
+            }
+            $selectedMapelId = $selectedMapel?->id;
 
-        // Daftar mapel unik yang tersedia pada filter periode (+ kelas) saat ini
-        $mapelList = $allPengampus
-            ->map(fn ($p) => $p->guruMapel->mapel)
-            ->unique('id')
-            ->sortBy('nama_mapel')
-            ->values();
+            // Daftar kelas yang diampu guru untuk mapel terpilih
+            $pengampusBySelectedMapel = $selectedMapelId
+                ? $guruPengampusForPeriod->filter(fn ($p) => (int) $p->guruMapel->mapel_id === $selectedMapelId)->values()
+                : $guruPengampusForPeriod;
 
-        if ($mapelList->isEmpty()) {
-            $mapelList = Mapel::orderBy('nama_mapel')->get();
+            $kelasList = $pengampusBySelectedMapel
+                ->map(fn ($p) => $p->kelas)
+                ->unique('id')
+                ->sortBy([['tingkatan', 'asc'], ['nama_kelas', 'asc']])
+                ->values();
+
+            $selectedKelasId = !empty($filters['kelas_id']) ? (int) $filters['kelas_id'] : null;
+            $selectedKelas = $selectedKelasId ? $kelasList->firstWhere('id', $selectedKelasId) : null;
+            if (!$selectedKelas && $kelasList->isNotEmpty()) {
+                $selectedKelas = $kelasList->first();
+            }
+            $selectedKelasId = $selectedKelas?->id;
+            $selectedTingkatan = $selectedKelas
+                ? (filled($selectedKelas->tingkatan) ? (string) $selectedKelas->tingkatan : 'Lainnya')
+                : null;
+
+            $allPengampus = $selectedKelasId
+                ? $guruPengampusForPeriod->where('kelas_id', $selectedKelasId)->values()
+                : $guruPengampusForPeriod;
+        } else {
+            $kelasList = Kelas::with('guru')
+                ->orderBy('tingkatan')
+                ->orderBy('nama_kelas')
+                ->get();
+
+            $tingkatanList = $kelasList
+                ->map(fn ($k) => filled($k->tingkatan) ? (string) $k->tingkatan : 'Lainnya')
+                ->unique()
+                ->sort(SORT_NATURAL)
+                ->values();
+
+            $selectedKelasId = !empty($filters['kelas_id']) ? (int) $filters['kelas_id'] : null;
+            $selectedKelas = $selectedKelasId ? $kelasList->firstWhere('id', $selectedKelasId) : null;
+            $selectedKelasId = $selectedKelas?->id;
+
+            if ($selectedKelas) {
+                $selectedTingkatan = filled($selectedKelas->tingkatan) ? (string) $selectedKelas->tingkatan : 'Lainnya';
+                $scopeKelasIds = [$selectedKelas->id];
+            } else {
+                $requestedTingkatan = isset($filters['tingkatan']) && $filters['tingkatan'] !== ''
+                    ? (string) $filters['tingkatan']
+                    : null;
+
+                if ($requestedTingkatan !== null && $tingkatanList->contains($requestedTingkatan)) {
+                    $selectedTingkatan = $requestedTingkatan;
+                } else {
+                    // Default Admin: Semua Kelas pada Tingkatan pertama (tidak mencampur lintas tingkatan)
+                    $selectedTingkatan = $tingkatanList->first();
+                }
+
+                $scopeKelasIds = $selectedTingkatan !== null
+                    ? $kelasList
+                        ->filter(fn ($k) => (filled($k->tingkatan) ? (string) $k->tingkatan : 'Lainnya') === $selectedTingkatan)
+                        ->pluck('id')
+                        ->values()
+                        ->all()
+                    : [];
+            }
+
+            // Ambil pengampu kelas untuk periode dan scope kelas/tingkatan terpilih
+            $pengampuQuery = PengampuKelas::with(['guruMapel.mapel', 'guruMapel.guru', 'kelas'])
+                ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId));
+
+            if (!empty($scopeKelasIds)) {
+                $pengampuQuery->whereIn('kelas_id', $scopeKelasIds);
+            } else {
+                $pengampuQuery->whereRaw('1 = 0');
+            }
+
+            $allPengampus = $pengampuQuery->get()
+                ->filter(fn ($p) => $p->guruMapel?->mapel && $p->kelas)
+                ->values();
+
+            // Daftar mapel unik yang tersedia pada filter periode (+ kelas/tingkatan) saat ini
+            $mapelList = $allPengampus
+                ->map(fn ($p) => $p->guruMapel->mapel)
+                ->unique('id')
+                ->sortBy('nama_mapel')
+                ->values();
+
+            if ($mapelList->isEmpty()) {
+                $mapelList = Mapel::orderBy('nama_mapel')->get();
+            }
+
+            $selectedMapelId = !empty($filters['mapel_id']) ? (int) $filters['mapel_id'] : null;
+            $selectedMapel = $selectedMapelId ? $mapelList->firstWhere('id', $selectedMapelId) : null;
+            $selectedMapelId = $selectedMapel?->id;
         }
 
-        $selectedMapelId = !empty($filters['mapel_id']) ? (int) $filters['mapel_id'] : null;
-        $selectedMapel = $selectedMapelId ? $mapelList->firstWhere('id', $selectedMapelId) : null;
+        $this->hydrateHistoricalWaliKelas($kelasList, $selectedPeriodId, $activePeriod?->id);
 
         $selectedStatus = $filters['status'] ?? 'semua';
-        if (!in_array($selectedStatus, ['semua', 'tuntas', 'belum_tuntas', 'belum_ada'], true)) {
+        if (!in_array($selectedStatus, ['semua', 'tuntas', 'tuntas_parsial', 'belum_tuntas', 'belum_ada'], true)) {
             $selectedStatus = 'semua';
         }
 
@@ -206,15 +393,42 @@ class RekapNilaiService
             ? $allPengampus->filter(fn ($p) => (int) $p->guruMapel->mapel_id === $selectedMapelId)->values()
             : $allPengampus;
 
-        // Ambil anggota kelas untuk periode (dan kelas jika dipilih)
-        $anggotaQuery = AnggotaKelas::with(['siswa.user', 'kelas'])
-            ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
-            ->when($selectedKelasId, fn ($q) => $q->where('kelas_id', $selectedKelasId))
-            ->whereHas('siswa');
+        // Ambil anggota kelas untuk periode (dan kelas/tingkatan yang dipilih)
+        if ($guruId !== null) {
+            $allowedKelasIds = $pengampus->pluck('kelas_id')->unique()->values()->all();
+            if (empty($allowedKelasIds)) {
+                $anggotaList = collect();
+            } else {
+                $anggotaQuery = AnggotaKelas::with(['siswa.user', 'kelas'])
+                    ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
+                    ->whereIn('kelas_id', $allowedKelasIds)
+                    ->whereHas('siswa');
 
-        $anggotaList = $anggotaQuery->get()
-            ->unique(fn ($a) => $a->siswa_id . '-' . $a->kelas_id)
-            ->values();
+                $anggotaList = $anggotaQuery->get()
+                    ->unique(fn ($a) => $a->siswa_id . '-' . $a->kelas_id)
+                    ->values();
+            }
+        } else {
+            if (empty($scopeKelasIds)) {
+                $anggotaList = collect();
+            } else {
+                $anggotaQuery = AnggotaKelas::with(['siswa.user', 'kelas'])
+                    ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
+                    ->whereIn('kelas_id', $scopeKelasIds)
+                    ->whereHas('siswa');
+
+                $anggotaList = $anggotaQuery->get()
+                    ->unique(fn ($a) => $a->siswa_id . '-' . $a->kelas_id)
+                    ->values();
+            }
+        }
+
+        // Poin 10: Kecualikan siswa non-aktif / pindah agar tidak mendistorsi KPI & ranking kelas
+        $totalAnggotaSebelumFilterAktif = $anggotaList->count();
+        $anggotaList = $anggotaList->filter(
+            fn ($a) => $this->isSiswaAktifUntukPeriode($a->siswa, $selectedPeriod)
+        )->values();
+        $siswaNonaktifDikecualikan = max(0, $totalAnggotaSebelumFilterAktif - $anggotaList->count());
 
         // Jika filter mapel khusus agama dipilih, saring siswa yang berhak mengikuti mapel tersebut
         if ($selectedMapel && filled($selectedMapel->target_agama)) {
@@ -225,6 +439,7 @@ class RekapNilaiService
 
         $pengampuIds = $pengampus->pluck('id')->all();
         $siswaIds = $anggotaList->pluck('siswa_id')->unique()->values()->all();
+        $now = now();
 
         // Batch query semua komponen penilaian sekaligus (hindari N+1)
         $tugasByPengampu = collect();
@@ -234,33 +449,40 @@ class RekapNilaiService
         $nilaiTugasBySiswa = collect();
         $nilaiQuizBySiswa = collect();
         $seleksiUjianBySiswa = collect();
+        $childSeleksiByParentAndSiswa = [];
 
         if (!empty($pengampuIds) && !empty($siswaIds)) {
             $tugases = Tugas::whereIn('pengampu_kelas_id', $pengampuIds)
-                ->select('id', 'judul', 'pengampu_kelas_id')
+                ->select('id', 'judul', 'pengampu_kelas_id', 'deadline')
                 ->get();
             $tugasByPengampu = $tugases->groupBy('pengampu_kelas_id');
 
             $quizzes = Quiz::whereIn('pengampu_kelas_id', $pengampuIds)
                 ->where('status', 'published')
-                ->select('id', 'judul', 'pengampu_kelas_id')
+                ->select('id', 'judul', 'pengampu_kelas_id', 'waktu_mulai', 'waktu_selesai')
                 ->get();
             $quizByPengampu = $quizzes->groupBy('pengampu_kelas_id');
 
+            // Poin 1: Abaikan ujian draft & unpublished yang belum pernah dikerjakan (ujian selesai yang diarsipkan tetap dihitung)
             $ujians = Ujian::whereIn('pengampu_kelas_id', $pengampuIds)
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })
-                ->whereIn('status', ['published', 'completed', 'unpublished'])
-                ->select('id', 'judul', 'pengampu_kelas_id')
+                ->where(function ($q) {
+                    $q->whereIn('status', ['published', 'completed'])
+                        ->orWhere(function ($sub) {
+                            $sub->where('status', 'unpublished')->whereHas('seleksiUjians');
+                        });
+                })
+                ->select('id', 'judul', 'pengampu_kelas_id', 'status', 'deadline', 'peserta_khusus', 'kebijakan_remidi', 'kkm')
                 ->get();
             $ujianByPengampu = $ujians->groupBy('pengampu_kelas_id');
 
+            // Poin 9: Ambil semua Nilai tugas (termasuk yang nilai === null untuk deteksi 'menunggu penilaian')
             $tugasIds = $tugases->pluck('id')->all();
             if (!empty($tugasIds)) {
                 $nilaiTugasBySiswa = Nilai::whereIn('tugas_id', $tugasIds)
                     ->whereIn('siswa_id', $siswaIds)
-                    ->whereNotNull('nilai')
                     ->select('id', 'siswa_id', 'tugas_id', 'nilai', 'status')
                     ->get()
                     ->groupBy('siswa_id');
@@ -288,15 +510,45 @@ class RekapNilaiService
                     ->select('id', 'siswa_id', 'ujian_id', 'nilai_awal', 'nilai_akhir', 'jumlah_remidi', 'status')
                     ->get()
                     ->groupBy('siswa_id');
+
+                // Poin 6: Fallback nilai dari ujian susulan/remidi anak yang belum tersinkron ke ujian induk
+                $childUjians = Ujian::whereIn('parent_ujian_id', $ujianIds)
+                    ->select('id', 'parent_ujian_id')
+                    ->get();
+
+                if ($childUjians->isNotEmpty()) {
+                    $childToParent = $childUjians->pluck('parent_ujian_id', 'id')->all();
+                    $childSeleksis = SeleksiUjian::whereIn('ujian_id', array_keys($childToParent))
+                        ->whereIn('siswa_id', $siswaIds)
+                        ->where(function ($q) {
+                            $q->where('status', 'selesai')->orWhereNotNull('waktu_selesai');
+                        })
+                        ->whereNotNull('nilai_akhir')
+                        ->select('id', 'siswa_id', 'ujian_id', 'nilai_akhir')
+                        ->get();
+
+                    foreach ($childSeleksis as $cs) {
+                        $parentId = (int) ($childToParent[$cs->ujian_id] ?? 0);
+                        if ($parentId <= 0) {
+                            continue;
+                        }
+                        $sId = (int) $cs->siswa_id;
+                        $val = (float) $cs->nilai_akhir;
+                        if (!isset($childSeleksiByParentAndSiswa[$sId][$parentId]) || $val > $childSeleksiByParentAndSiswa[$sId][$parentId]) {
+                            $childSeleksiByParentAndSiswa[$sId][$parentId] = $val;
+                        }
+                    }
+                }
             }
         }
 
         // Pengampu dikelompokkan per kelas_id
         $pengampuByKelas = $pengampus->groupBy('kelas_id');
 
-        // Daftar kolom mapel untuk mode Leger (jika kelas dipilih)
+        // Poin 5: Daftar kolom mapel unik untuk mode Leger (deduplikasi per mapel_id jika ada pengampu ganda)
         $legerMapels = $selectedKelas
             ? ($pengampuByKelas->get($selectedKelas->id) ?? collect())
+                ->unique(fn ($p) => $p->guruMapel->mapel_id)
                 ->sortBy(fn ($p) => strtolower((string) $p->guruMapel->mapel->nama_mapel))
                 ->values()
             : collect();
@@ -310,27 +562,34 @@ class RekapNilaiService
             $nilaiTugasBySiswa,
             $nilaiQuizBySiswa,
             $seleksiUjianBySiswa,
+            $childSeleksiByParentAndSiswa,
             $selectedMapel,
             $hitungKosong,
-            $metodeHitung
+            $metodeHitung,
+            $now
         ) {
             $siswa = $anggota->siswa;
             $kelas = $anggota->kelas;
-            $pengampuKelasList = ($pengampuByKelas->get($kelas->id) ?? collect())
-                ->sortBy(fn ($p) => strtolower((string) $p->guruMapel->mapel->nama_mapel))
-                ->values();
+
+            // Poin 5: Kelompokkan pengampu kelas per mapel_id agar pengampu ganda (ganti guru/team teaching) tidak overwrite/double-count
+            $pengampuGroupedByMapel = ($pengampuByKelas->get($kelas->id) ?? collect())
+                ->groupBy(fn ($p) => $p->guruMapel->mapel_id)
+                ->sortBy(fn ($group) => strtolower((string) $group->first()->guruMapel->mapel->nama_mapel));
 
             $siswaTugasMap = ($nilaiTugasBySiswa->get($siswa->id) ?? collect())->keyBy('tugas_id');
             $siswaQuizMap = ($nilaiQuizBySiswa->get($siswa->id) ?? collect())->keyBy('quiz_id');
             $siswaUjianMap = ($seleksiUjianBySiswa->get($siswa->id) ?? collect())->keyBy('ujian_id');
+            $siswaChildUjianMap = $childSeleksiByParentAndSiswa[$siswa->id] ?? [];
 
             $mapelScores = [];
-            $allTugasScores = [];
-            $allQuizScores = [];
-            $allUjianScores = [];
+            // Poin 4: Basis rata-rata komponen per mapel agar sinkron dengan nilai_akhir antar mapel
+            $rataTugasPerMapel = [];
+            $rataQuizPerMapel = [];
+            $rataUjianPerMapel = [];
 
             $totalTugasTersedia = 0;
             $totalTugasDinilai = 0;
+            $totalTugasMenunggu = 0;
             $totalQuizTersedia = 0;
             $totalQuizDinilai = 0;
             $totalUjianTersedia = 0;
@@ -344,8 +603,8 @@ class RekapNilaiService
             $mapelDinilaiCount = 0;
             $mapelBelumTuntasList = [];
 
-            foreach ($pengampuKelasList as $pk) {
-                $mapel = $pk->guruMapel->mapel;
+            foreach ($pengampuGroupedByMapel as $pkGroup) {
+                $mapel = $pkGroup->first()->guruMapel->mapel;
                 $kkm = (float) ($mapel->kkm ?? 75);
 
                 // Cek kecocokan agama untuk mapel khusus agama
@@ -368,8 +627,12 @@ class RekapNilaiService
                 $totalMapelWajib++;
                 $kkmPerMapel[] = $kkm;
 
-                // 1. Tugas pada pengampu ini
-                $pkTugases = $tugasByPengampu->get($pk->id) ?? collect();
+                // Gabungkan semua item tugas/kuis/ujian dari seluruh pengampu mapel ini di kelas tersebut
+                $pkTugases = $pkGroup->flatMap(fn ($pk) => $tugasByPengampu->get($pk->id) ?? collect())->unique('id')->values();
+                $pkQuizzes = $pkGroup->flatMap(fn ($pk) => $quizByPengampu->get($pk->id) ?? collect())->unique('id')->values();
+                $pkUjians = $pkGroup->flatMap(fn ($pk) => $ujianByPengampu->get($pk->id) ?? collect())->unique('id')->values();
+
+                // 1. Tugas pada mapel ini
                 $totalTugasTersedia += $pkTugases->count();
                 $pkTugasVals = [];
                 foreach ($pkTugases as $t) {
@@ -377,19 +640,26 @@ class RekapNilaiService
                     if ($n && $n->nilai !== null) {
                         $val = (float) $n->nilai;
                         $pkTugasVals[] = $val;
-                        $allTugasScores[] = $val;
                         $totalTugasDinilai++;
-                    } elseif ($hitungKosong === 'nol') {
-                        $pkTugasVals[] = 0.0;
-                        $allTugasScores[] = 0.0;
+                    } else {
+                        if ($n && $n->nilai === null) {
+                            $totalTugasMenunggu++;
+                        }
+                        // Poin 2: Hitung 0 hanya jika tugas sudah lewat deadline
+                        $isPastDue = $t->deadline && $now->greaterThan($t->deadline);
+                        if ($hitungKosong === 'nol' && $isPastDue) {
+                            $pkTugasVals[] = 0.0;
+                        }
                     }
                 }
                 $rataTugasMapel = count($pkTugasVals) > 0
                     ? round(array_sum($pkTugasVals) / count($pkTugasVals), 2)
                     : null;
+                if ($rataTugasMapel !== null) {
+                    $rataTugasPerMapel[] = $rataTugasMapel;
+                }
 
-                // 2. Kuis pada pengampu ini
-                $pkQuizzes = $quizByPengampu->get($pk->id) ?? collect();
+                // 2. Kuis pada mapel ini
                 $totalQuizTersedia += $pkQuizzes->count();
                 $pkQuizVals = [];
                 foreach ($pkQuizzes as $qz) {
@@ -397,36 +667,51 @@ class RekapNilaiService
                     if ($n && $n->nilai !== null) {
                         $val = (float) $n->nilai;
                         $pkQuizVals[] = $val;
-                        $allQuizScores[] = $val;
                         $totalQuizDinilai++;
-                    } elseif ($hitungKosong === 'nol') {
-                        $pkQuizVals[] = 0.0;
-                        $allQuizScores[] = 0.0;
+                    } else {
+                        // Poin 2: Hitung 0 hanya jika kuis sudah berakhir (waktu_selesai terlewati)
+                        $isEnded = $qz->waktu_selesai && $now->greaterThan($qz->waktu_selesai);
+                        if ($hitungKosong === 'nol' && $isEnded) {
+                            $pkQuizVals[] = 0.0;
+                        }
                     }
                 }
                 $rataQuizMapel = count($pkQuizVals) > 0
                     ? round(array_sum($pkQuizVals) / count($pkQuizVals), 2)
                     : null;
+                if ($rataQuizMapel !== null) {
+                    $rataQuizPerMapel[] = $rataQuizMapel;
+                }
 
-                // 3. Ujian pada pengampu ini
-                $pkUjians = $ujianByPengampu->get($pk->id) ?? collect();
-                $totalUjianTersedia += $pkUjians->count();
+                // 3. Ujian pada mapel ini (Poin 6: cek peserta_khusus & fallback susulan/remidi)
                 $pkUjianVals = [];
                 foreach ($pkUjians as $uj) {
+                    if (!$this->isUjianWajibUntukSiswa($uj, (int) $siswa->id)) {
+                        continue;
+                    }
+                    $totalUjianTersedia++;
                     $s = $siswaUjianMap->get($uj->id);
-                    if ($s && $s->nilai_akhir !== null) {
-                        $val = (float) $s->nilai_akhir;
-                        $pkUjianVals[] = $val;
-                        $allUjianScores[] = $val;
+                    $nilaiUjianVal = ($s && $s->nilai_akhir !== null)
+                        ? (float) $s->nilai_akhir
+                        : ($siswaChildUjianMap[$uj->id] ?? null);
+
+                    if ($nilaiUjianVal !== null) {
+                        $pkUjianVals[] = $nilaiUjianVal;
                         $totalUjianDinilai++;
-                    } elseif ($hitungKosong === 'nol') {
-                        $pkUjianVals[] = 0.0;
-                        $allUjianScores[] = 0.0;
+                    } else {
+                        // Poin 2: Hitung 0 hanya jika ujian sudah selesai/lewat deadline
+                        $isUjianEnded = $uj->status === 'completed' || ($uj->deadline && $now->greaterThan($uj->deadline));
+                        if ($hitungKosong === 'nol' && $isUjianEnded) {
+                            $pkUjianVals[] = 0.0;
+                        }
                     }
                 }
                 $rataUjianMapel = count($pkUjianVals) > 0
                     ? round(array_sum($pkUjianVals) / count($pkUjianVals), 2)
                     : null;
+                if ($rataUjianMapel !== null) {
+                    $rataUjianPerMapel[] = $rataUjianMapel;
+                }
 
                 // Nilai akhir mapel berdasarkan metode hitung (rata-rata setara atau berbobot)
                 $nilaiAkhirMapel = self::hitungNilaiAkhirKomponen(
@@ -467,14 +752,14 @@ class RekapNilaiService
                 ];
             }
 
-            $rataTugas = count($allTugasScores) > 0
-                ? round(array_sum($allTugasScores) / count($allTugasScores), 2)
+            $rataTugas = count($rataTugasPerMapel) > 0
+                ? round(array_sum($rataTugasPerMapel) / count($rataTugasPerMapel), 2)
                 : null;
-            $rataKuis = count($allQuizScores) > 0
-                ? round(array_sum($allQuizScores) / count($allQuizScores), 2)
+            $rataKuis = count($rataQuizPerMapel) > 0
+                ? round(array_sum($rataQuizPerMapel) / count($rataQuizPerMapel), 2)
                 : null;
-            $rataUjian = count($allUjianScores) > 0
-                ? round(array_sum($allUjianScores) / count($allUjianScores), 2)
+            $rataUjian = count($rataUjianPerMapel) > 0
+                ? round(array_sum($rataUjianPerMapel) / count($rataUjianPerMapel), 2)
                 : null;
 
             $nilaiAkhirKeseluruhan = count($nilaiAkhirPerMapel) > 0
@@ -486,14 +771,17 @@ class RekapNilaiService
                 ? (float) ($selectedMapel->kkm ?? 75)
                 : (count($kkmPerMapel) > 0 ? round(array_sum($kkmPerMapel) / count($kkmPerMapel), 2) : 75.0);
 
+            // Poin 3: Bedakan Tuntas Penuh vs Tuntas Parsial (Sementara) pada Semua Mapel
             if ($nilaiAkhirKeseluruhan === null) {
                 $statusKeseluruhan = 'belum_ada';
             } elseif ($selectedMapel) {
                 $statusKeseluruhan = $nilaiAkhirKeseluruhan >= $kkmAcuan ? 'tuntas' : 'belum_tuntas';
+            } elseif ($mapelBelumTuntasCount > 0) {
+                $statusKeseluruhan = 'belum_tuntas';
+            } elseif ($mapelDinilaiCount < $totalMapelWajib) {
+                $statusKeseluruhan = 'tuntas_parsial';
             } else {
-                $statusKeseluruhan = ($mapelBelumTuntasCount === 0 && $mapelDinilaiCount > 0)
-                    ? 'tuntas'
-                    : 'belum_tuntas';
+                $statusKeseluruhan = 'tuntas';
             }
 
             return [
@@ -507,6 +795,7 @@ class RekapNilaiService
                 'kkm_acuan' => $kkmAcuan,
                 'rata_tugas' => $rataTugas,
                 'tugas_dinilai' => $totalTugasDinilai,
+                'tugas_menunggu' => $totalTugasMenunggu,
                 'tugas_total' => $totalTugasTersedia,
                 'rata_kuis' => $rataKuis,
                 'kuis_dinilai' => $totalQuizDinilai,
@@ -526,6 +815,11 @@ class RekapNilaiService
                 'peringkat' => null,
             ];
         });
+
+        // Khusus Guru: hanya tampilkan siswa yang mengikuti minimal 1 mapel yang diampu guru
+        if ($guruId !== null) {
+            $rows = $rows->filter(fn ($r) => ($r['mapel_wajib'] ?? 0) > 0)->values();
+        }
 
         // Urutkan berdasarkan nilai_akhir tertinggi (null di bawah), lalu nama A-Z, lalu beri peringkat (Standard Competition Ranking untuk nilai seri)
         $rankedRows = $rows
@@ -573,9 +867,11 @@ class RekapNilaiService
 
         $totalSiswa = $rankedRows->count();
         $jumlahTuntas = $rankedRows->where('status_ketuntasan', 'tuntas')->count();
+        $jumlahTuntasParsial = $rankedRows->where('status_ketuntasan', 'tuntas_parsial')->count();
         $jumlahBelumTuntas = $rankedRows->where('status_ketuntasan', 'belum_tuntas')->count();
         $jumlahBelumAda = $rankedRows->where('status_ketuntasan', 'belum_ada')->count();
-        $siswaDinilai = $jumlahTuntas + $jumlahBelumTuntas;
+        $siswaDinilai = $jumlahTuntas + $jumlahTuntasParsial + $jumlahBelumTuntas;
+        $totalTugasMenungguScope = (int) $rankedRows->sum('tugas_menunggu');
 
         $topStudent = $rankedRows->first(fn ($r) => $r['nilai_akhir'] !== null);
         $lowestStudent = $rankedRows->filter(fn ($r) => $r['nilai_akhir'] !== null)->last();
@@ -584,6 +880,7 @@ class RekapNilaiService
             'total_siswa' => $totalSiswa,
             'siswa_dinilai' => $siswaDinilai,
             'jumlah_tuntas' => $jumlahTuntas,
+            'jumlah_tuntas_parsial' => $jumlahTuntasParsial,
             'jumlah_belum_tuntas' => $jumlahBelumTuntas,
             'jumlah_belum_ada' => $jumlahBelumAda,
             'persen_tuntas' => $siswaDinilai > 0 ? round(($jumlahTuntas / $siswaDinilai) * 100, 1) : 0,
@@ -595,6 +892,8 @@ class RekapNilaiService
             'siswa_tertinggi' => $topStudent['nama_siswa'] ?? null,
             'nilai_terendah' => $lowestStudent['nilai_akhir'] ?? null,
             'siswa_terendah' => $lowestStudent['nama_siswa'] ?? null,
+            'total_tugas_menunggu' => $totalTugasMenungguScope,
+            'siswa_nonaktif_dikecualikan' => $siswaNonaktifDikecualikan,
         ];
 
         $distribusiPredikat = [
@@ -618,7 +917,7 @@ class RekapNilaiService
                 $vals = $group->pluck('nilai_akhir')->filter(fn ($v) => $v !== null);
                 $kkmVals = $group->pluck('kkm_acuan')->filter(fn ($v) => $v !== null);
                 $tuntas = $group->where('status_ketuntasan', 'tuntas')->count();
-                $dinilai = $group->whereIn('status_ketuntasan', ['tuntas', 'belum_tuntas'])->count();
+                $dinilai = $group->whereIn('status_ketuntasan', ['tuntas', 'tuntas_parsial', 'belum_tuntas'])->count();
 
                 return [
                     'kelas_id' => $first['kelas_id'],
@@ -735,10 +1034,56 @@ class RekapNilaiService
             return strcasecmp((string) $a['nama_siswa'], (string) $b['nama_siswa']);
         })->values();
 
+        // Evaluasi kesiapan ekspor Halaman Index:
+        // Hanya diblokir jika data 0 siswa; jika nilai belum lengkap (termasuk tugas menunggu penilaian), tetap bisa ekspor dengan konfirmasi & cap DRAFT.
+        $exportRowsCount = $filteredRows->count();
+        $exportTugasMenunggu = (int) $filteredRows->sum('tugas_menunggu');
+        $exportSiswaBelumAda = $filteredRows->where('status_ketuntasan', 'belum_ada')->count();
+        $exportSiswaTuntasParsial = $filteredRows->where('status_ketuntasan', 'tuntas_parsial')->count();
+        $exportSiswaKomponenKurang = $filteredRows->filter(function ($r) {
+            return ($r['tugas_dinilai'] < $r['tugas_total'])
+                || ($r['kuis_dinilai'] < $r['kuis_total'])
+                || ($r['ujian_dinilai'] < $r['ujian_total']);
+        })->count();
+
+        $exportBlocked = $exportRowsCount === 0;
+        $exportBlockReason = $exportBlocked
+            ? 'Tidak ada data siswa yang dapat diekspor pada filter saat ini.'
+            : null;
+
+        $exportWarnings = [];
+        if (!$exportBlocked) {
+            if ($exportTugasMenunggu > 0) {
+                $exportWarnings[] = "{$exportTugasMenunggu} tugas sudah dikumpulkan siswa namun belum dinilai guru.";
+            }
+            if ($exportSiswaBelumAda > 0) {
+                $exportWarnings[] = "{$exportSiswaBelumAda} siswa belum memiliki nilai sama sekali.";
+            }
+            if ($exportSiswaTuntasParsial > 0) {
+                $exportWarnings[] = "{$exportSiswaTuntasParsial} siswa berstatus Tuntas Sementara (belum semua mata pelajaran wajib memiliki nilai).";
+            }
+            if ($exportSiswaKomponenKurang > 0) {
+                $exportWarnings[] = "{$exportSiswaKomponenKurang} siswa masih memiliki tugas, kuis, atau ujian yang belum dikerjakan/dinilai.";
+            }
+        }
+
+        $exportReadiness = [
+            'blocked' => $exportBlocked,
+            'block_reason' => $exportBlockReason,
+            'is_draft' => !$exportBlocked && count($exportWarnings) > 0,
+            'warnings' => $exportWarnings,
+            'tugas_menunggu' => $exportTugasMenunggu,
+            'siswa_belum_ada' => $exportSiswaBelumAda,
+            'siswa_tuntas_parsial' => $exportSiswaTuntasParsial,
+            'siswa_komponen_kurang' => $exportSiswaKomponenKurang,
+        ];
+
         return [
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'selectedPeriodId' => $selectedPeriodId,
+            'tingkatanList' => $tingkatanList,
+            'selectedTingkatan' => $selectedTingkatan,
             'kelasList' => $kelasList,
             'selectedKelas' => $selectedKelas,
             'selectedKelasId' => $selectedKelasId,
@@ -756,11 +1101,82 @@ class RekapNilaiService
             'rows' => $filteredRows,
             'allRowsCount' => $totalSiswa,
             'summary' => $summary,
+            'exportReadiness' => $exportReadiness,
             'distribusiPredikat' => $distribusiPredikat,
             'predikatThreshold' => $predikatThreshold,
             'rekapPerKelas' => $rekapPerKelas,
             'rekapPerMapel' => $rekapPerMapel,
         ];
+    }
+
+    /**
+     * Cek apakah seorang guru berhak melihat rekap detail seorang siswa
+     * (siswa berada di kelas yang diampu oleh guru tersebut).
+     */
+    public function guruCanAccessSiswa(int $guruId, Siswa $siswa, ?int $academicPeriodId = null): bool
+    {
+        $pengampuQuery = PengampuKelas::whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId));
+
+        if ($academicPeriodId) {
+            $kelasIdsInPeriod = (clone $pengampuQuery)
+                ->where('academic_period_id', $academicPeriodId)
+                ->pluck('kelas_id')
+                ->unique()
+                ->all();
+
+            if (!empty($kelasIdsInPeriod)) {
+                $existsInPeriod = AnggotaKelas::where('siswa_id', $siswa->id)
+                    ->where('academic_period_id', $academicPeriodId)
+                    ->whereIn('kelas_id', $kelasIdsInPeriod)
+                    ->exists();
+
+                if ($existsInPeriod) {
+                    return true;
+                }
+            }
+        }
+
+        // Fallback: izinkan jika siswa berada di kelas yang pernah diampu guru pada periode mana pun
+        // (berguna saat guru mengganti dropdown periode di halaman detail siswa).
+        $allGuruPairs = $pengampuQuery->get(['kelas_id', 'academic_period_id']);
+        if ($allGuruPairs->isEmpty()) {
+            return false;
+        }
+
+        $anggotaPairs = AnggotaKelas::where('siswa_id', $siswa->id)
+            ->get(['kelas_id', 'academic_period_id']);
+
+        foreach ($anggotaPairs as $ap) {
+            $matched = $allGuruPairs->contains(function ($gp) use ($ap) {
+                if ((int) $gp->kelas_id !== (int) $ap->kelas_id) {
+                    return false;
+                }
+                if ($gp->academic_period_id && $ap->academic_period_id) {
+                    return (int) $gp->academic_period_id === (int) $ap->academic_period_id;
+                }
+
+                return true;
+            });
+
+            if ($matched) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Membangun transkrip detail nilai seorang siswa khusus untuk mapel yang diampu guru tertentu.
+     */
+    public function buildGuruSiswaDetail(
+        int $guruId,
+        Siswa $siswa,
+        ?int $academicPeriodId = null,
+        string $hitungKosong = 'abaikan',
+        string $metodeHitung = 'rata'
+    ): array {
+        return $this->buildSiswaDetail($siswa, $academicPeriodId, $hitungKosong, $metodeHitung, $guruId);
     }
 
     /**
@@ -770,7 +1186,8 @@ class RekapNilaiService
         Siswa $siswa,
         ?int $academicPeriodId = null,
         string $hitungKosong = 'abaikan',
-        string $metodeHitung = 'rata'
+        string $metodeHitung = 'rata',
+        ?int $guruId = null
     ): array {
         if (!in_array($hitungKosong, ['abaikan', 'nol'], true)) {
             $hitungKosong = 'abaikan';
@@ -796,12 +1213,18 @@ class RekapNilaiService
             ->first();
 
         $kelas = $anggota?->kelas;
+        $waliKelas = null;
+        if ($kelas) {
+            $waliKelas = $kelas->waliKelasForPeriod($selectedPeriodId);
+            $kelas->setRelation('guru', $waliKelas);
+        }
         $detailMapels = collect();
 
         if ($kelas) {
             $pengampus = PengampuKelas::with(['guruMapel.mapel', 'guruMapel.guru'])
                 ->where('kelas_id', $kelas->id)
                 ->when($selectedPeriodId, fn ($q) => $q->where('academic_period_id', $selectedPeriodId))
+                ->when($guruId !== null, fn ($q) => $q->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId)))
                 ->get()
                 ->filter(fn ($p) => $p->guruMapel?->mapel && $p->guruMapel->mapel->isAccessibleBySiswa($siswa))
                 ->sortBy(fn ($p) => strtolower((string) $p->guruMapel->mapel->nama_mapel))
@@ -824,7 +1247,12 @@ class RekapNilaiService
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })
-                ->whereIn('status', ['published', 'completed', 'unpublished'])
+                ->where(function ($q) {
+                    $q->whereIn('status', ['published', 'completed'])
+                        ->orWhere(function ($sub) {
+                            $sub->where('status', 'unpublished')->whereHas('seleksiUjians');
+                        });
+                })
                 ->orderBy('waktu_mulai')
                 ->orderBy('id')
                 ->get()
@@ -846,22 +1274,75 @@ class RekapNilaiService
                 ? SeleksiUjian::where('siswa_id', $siswa->id)->whereIn('ujian_id', $allUjianIds)->get()->keyBy('ujian_id')
                 : collect();
 
-            $detailMapels = $pengampus->map(function ($pk) use (
+            // Fallback nilai susulan/remidi anak untuk siswa ini
+            $childUjianFallback = [];
+            if (!empty($allUjianIds)) {
+                $childUjians = Ujian::whereIn('parent_ujian_id', $allUjianIds)
+                    ->get(['id', 'parent_ujian_id']);
+
+                if ($childUjians->isNotEmpty()) {
+                    $childToParent = $childUjians->pluck('parent_ujian_id', 'id')->all();
+                    $childSeleksis = SeleksiUjian::where('siswa_id', $siswa->id)
+                        ->whereIn('ujian_id', array_keys($childToParent))
+                        ->where(function ($q) {
+                            $q->where('status', 'selesai')->orWhereNotNull('waktu_selesai');
+                        })
+                        ->whereNotNull('nilai_akhir')
+                        ->get();
+
+                    foreach ($childSeleksis as $cs) {
+                        $parentId = (int) ($childToParent[$cs->ujian_id] ?? 0);
+                        if ($parentId <= 0) {
+                            continue;
+                        }
+                        if (!isset($childUjianFallback[$parentId]) || (float) $cs->nilai_akhir > (float) $childUjianFallback[$parentId]->nilai_akhir) {
+                            $childUjianFallback[$parentId] = $cs;
+                        }
+                    }
+                }
+            }
+
+            $now = now();
+
+            // Poin 5: Kelompokkan pengampu per mapel_id agar pengampu ganda tidak duplikat/overwrite
+            $pengampusByMapel = $pengampus
+                ->groupBy(fn ($p) => $p->guruMapel->mapel_id)
+                ->sortBy(fn ($group) => strtolower((string) $group->first()->guruMapel->mapel->nama_mapel))
+                ->values();
+
+            $detailMapels = $pengampusByMapel->map(function ($pkGroup) use (
+                $siswa,
                 $tugases,
                 $quizzes,
                 $ujians,
                 $nilaiTugasMap,
                 $nilaiQuizMap,
                 $seleksiUjianMap,
+                $childUjianFallback,
                 $hitungKosong,
-                $metodeHitung
+                $metodeHitung,
+                $now
             ) {
-                $mapel = $pk->guruMapel->mapel;
-                $guru = $pk->guruMapel->guru;
+                $firstPk = $pkGroup->first();
+                $mapel = $firstPk->guruMapel->mapel;
+                $guruNames = $pkGroup
+                    ->map(fn ($p) => $p->guruMapel?->guru?->nama)
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
                 $kkm = (float) ($mapel->kkm ?? 75);
 
+                $pkTugases = $pkGroup->flatMap(fn ($pk) => $tugases->get($pk->id) ?? collect())->unique('id')->sortBy('created_at')->values();
+                $pkQuizzes = $pkGroup->flatMap(fn ($pk) => $quizzes->get($pk->id) ?? collect())->unique('id')->sortBy('created_at')->values();
+                $pkUjians = $pkGroup->flatMap(fn ($pk) => $ujians->get($pk->id) ?? collect())
+                    ->unique('id')
+                    ->filter(fn ($uj) => $this->isUjianWajibUntukSiswa($uj, (int) $siswa->id))
+                    ->sortBy('waktu_mulai')
+                    ->values();
+
                 // Rincian Tugas
-                $tugasItems = ($tugases->get($pk->id) ?? collect())->map(function ($t) use ($nilaiTugasMap) {
+                $tugasItems = $pkTugases->map(function ($t) use ($nilaiTugasMap, $now) {
                     $n = $nilaiTugasMap->get($t->id);
                     $status = 'belum_mengumpulkan';
                     if ($n) {
@@ -872,6 +1353,7 @@ class RekapNilaiService
                         'id' => $t->id,
                         'judul' => $t->judul,
                         'deadline' => $t->deadline,
+                        'is_past_due' => (bool) ($t->deadline && $now->greaterThan($t->deadline)),
                         'nilai' => $n?->nilai !== null ? round((float) $n->nilai, 2) : null,
                         'status_pengumpulan' => $n?->status,
                         'status' => $status,
@@ -879,13 +1361,14 @@ class RekapNilaiService
                 })->values();
 
                 // Rincian Kuis
-                $quizItems = ($quizzes->get($pk->id) ?? collect())->map(function ($qz) use ($nilaiQuizMap) {
+                $quizItems = $pkQuizzes->map(function ($qz) use ($nilaiQuizMap, $now) {
                     $n = $nilaiQuizMap->get($qz->id);
                     $selesai = $n && $n->status === 'selesai' && $n->nilai !== null;
 
                     return [
                         'id' => $qz->id,
                         'judul' => $qz->judul,
+                        'is_ended' => (bool) ($qz->waktu_selesai && $now->greaterThan($qz->waktu_selesai)),
                         'nilai' => $selesai ? round((float) $n->nilai, 2) : null,
                         'durasi' => $n?->durasi_formatted,
                         'status' => $selesai ? 'selesai' : 'belum_dikerjakan',
@@ -893,33 +1376,52 @@ class RekapNilaiService
                 })->values();
 
                 // Rincian Ujian (KKM mengikuti kolom kkm pada tabel mapels)
-                $ujianItems = ($ujians->get($pk->id) ?? collect())->map(function ($uj) use ($seleksiUjianMap, $kkm) {
+                $ujianItems = $pkUjians->map(function ($uj) use ($seleksiUjianMap, $childUjianFallback, $kkm, $now) {
                     $s = $seleksiUjianMap->get($uj->id);
                     $selesai = $s && ($s->status === 'selesai' || !is_null($s->waktu_selesai)) && $s->nilai_akhir !== null;
+                    $fallback = !$selesai ? ($childUjianFallback[$uj->id] ?? null) : null;
+                    if ($fallback) {
+                        $s = $fallback;
+                        $selesai = true;
+                    }
 
                     return [
                         'id' => $uj->id,
                         'judul' => $uj->judul,
                         'kkm' => $kkm,
                         'waktu_mulai' => $uj->waktu_mulai,
-                        'nilai_awal' => $selesai ? round((float) $s->nilai_awal, 2) : null,
+                        'is_ended' => (bool) ($uj->status === 'completed' || ($uj->deadline && $now->greaterThan($uj->deadline))),
+                        'nilai_awal' => $selesai ? round((float) ($s->nilai_awal ?? $s->nilai_akhir), 2) : null,
                         'nilai_akhir' => $selesai ? round((float) $s->nilai_akhir, 2) : null,
                         'jumlah_remidi' => (int) ($s->jumlah_remidi ?? 0),
                         'status' => $selesai ? 'selesai' : ($s ? 'sedang_dikerjakan' : 'belum_ujian'),
                     ];
                 })->values();
 
-                $tugasVals = $hitungKosong === 'nol'
-                    ? $tugasItems->map(fn ($item) => $item['nilai'] ?? 0.0)
-                    : $tugasItems->pluck('nilai')->filter(fn ($v) => $v !== null);
+                // Poin 2: Hitung 0 hanya untuk item yang sudah melewati tenggat / selesai
+                $tugasVals = $tugasItems->map(function ($item) use ($hitungKosong) {
+                    if ($item['nilai'] !== null) {
+                        return $item['nilai'];
+                    }
 
-                $quizVals = $hitungKosong === 'nol'
-                    ? $quizItems->map(fn ($item) => $item['nilai'] ?? 0.0)
-                    : $quizItems->pluck('nilai')->filter(fn ($v) => $v !== null);
+                    return ($hitungKosong === 'nol' && $item['is_past_due']) ? 0.0 : null;
+                })->filter(fn ($v) => $v !== null);
 
-                $ujianVals = $hitungKosong === 'nol'
-                    ? $ujianItems->map(fn ($item) => $item['nilai_akhir'] ?? 0.0)
-                    : $ujianItems->pluck('nilai_akhir')->filter(fn ($v) => $v !== null);
+                $quizVals = $quizItems->map(function ($item) use ($hitungKosong) {
+                    if ($item['nilai'] !== null) {
+                        return $item['nilai'];
+                    }
+
+                    return ($hitungKosong === 'nol' && $item['is_ended']) ? 0.0 : null;
+                })->filter(fn ($v) => $v !== null);
+
+                $ujianVals = $ujianItems->map(function ($item) use ($hitungKosong) {
+                    if ($item['nilai_akhir'] !== null) {
+                        return $item['nilai_akhir'];
+                    }
+
+                    return ($hitungKosong === 'nol' && $item['is_ended']) ? 0.0 : null;
+                })->filter(fn ($v) => $v !== null);
 
                 $rataTugas = $tugasVals->isNotEmpty() ? round($tugasVals->avg(), 2) : null;
                 $rataKuis = $quizVals->isNotEmpty() ? round($quizVals->avg(), 2) : null;
@@ -933,12 +1435,12 @@ class RekapNilaiService
                 }
 
                 return [
-                    'pengampu_kelas_id' => $pk->id,
+                    'pengampu_kelas_id' => $firstPk->id,
                     'mapel_id' => $mapel->id,
                     'nama_mapel' => $mapel->nama_mapel,
                     'tipe_label' => $mapel->tipe_label,
                     'kkm' => $kkm,
-                    'nama_guru' => $guru->nama ?? '-',
+                    'nama_guru' => !empty($guruNames) ? implode(', ', $guruNames) : '-',
                     'rata_tugas' => $rataTugas,
                     'rata_kuis' => $rataKuis,
                     'rata_ujian' => $rataUjian,
@@ -956,9 +1458,78 @@ class RekapNilaiService
         $rataKeseluruhan = $nilaiValid->isNotEmpty() ? round($nilaiValid->avg(), 2) : null;
         $rataKkm = $detailMapels->isNotEmpty() ? round((float) $detailMapels->avg('kkm'), 2) : 75.0;
 
+        // Evaluasi kesiapan ekspor Transkrip Detail Siswa (dikunci sementara jika nilai siswa belum lengkap)
+        $transkripReasons = [];
+        $tugasMenungguCount = 0;
+        $tugasBelumCount = 0;
+        $kuisBelumCount = 0;
+        $ujianBelumCount = 0;
+        $mapelBelumAdaNilaiCount = 0;
+
+        if (!$kelas || $detailMapels->isEmpty()) {
+            $transkripReasons[] = 'Belum ada mata pelajaran aktif pada periode ini untuk siswa tersebut.';
+        } else {
+            foreach ($detailMapels as $dm) {
+                if ($dm['nilai_akhir'] === null) {
+                    $mapelBelumAdaNilaiCount++;
+                }
+
+                foreach ($dm['tugas_items'] as $ti) {
+                    if ($ti['status'] === 'menunggu_penilaian') {
+                        $tugasMenungguCount++;
+                    } elseif ($ti['nilai'] === null && !($hitungKosong === 'nol' && !empty($ti['is_past_due']))) {
+                        $tugasBelumCount++;
+                    }
+                }
+
+                foreach ($dm['quiz_items'] as $qi) {
+                    if ($qi['nilai'] === null && !($hitungKosong === 'nol' && !empty($qi['is_ended']))) {
+                        $kuisBelumCount++;
+                    }
+                }
+
+                foreach ($dm['ujian_items'] as $ui) {
+                    if ($ui['nilai_akhir'] === null && !($hitungKosong === 'nol' && !empty($ui['is_ended']))) {
+                        $ujianBelumCount++;
+                    }
+                }
+            }
+
+            if ($tugasMenungguCount > 0) {
+                $transkripReasons[] = "{$tugasMenungguCount} tugas sudah dikumpulkan siswa tetapi belum dinilai guru.";
+            }
+            if ($tugasBelumCount > 0) {
+                $transkripReasons[] = "{$tugasBelumCount} tugas belum dikumpulkan/dinilai.";
+            }
+            if ($kuisBelumCount > 0) {
+                $transkripReasons[] = "{$kuisBelumCount} kuis belum diselesaikan.";
+            }
+            if ($ujianBelumCount > 0) {
+                $transkripReasons[] = "{$ujianBelumCount} ujian belum diselesaikan.";
+            }
+            if ($mapelBelumAdaNilaiCount > 0) {
+                $transkripReasons[] = "{$mapelBelumAdaNilaiCount} mata pelajaran belum memiliki nilai akhir.";
+            }
+        }
+
+        $transkripBlocked = count($transkripReasons) > 0;
+        $transkripReadiness = [
+            'blocked' => $transkripBlocked,
+            'reasons' => $transkripReasons,
+            'block_reason' => $transkripBlocked
+                ? 'Ekspor PDF Transkrip dikunci sementara karena nilai siswa belum lengkap: ' . implode(' ', $transkripReasons)
+                : null,
+            'tugas_menunggu' => $tugasMenungguCount,
+            'tugas_belum' => $tugasBelumCount,
+            'kuis_belum' => $kuisBelumCount,
+            'ujian_belum' => $ujianBelumCount,
+            'mapel_belum_ada' => $mapelBelumAdaNilaiCount,
+        ];
+
         return [
             'siswa' => $siswa,
             'kelas' => $kelas,
+            'waliKelas' => $waliKelas,
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'selectedPeriodId' => $selectedPeriodId,
@@ -966,6 +1537,7 @@ class RekapNilaiService
             'metodeHitung' => $metodeHitung,
             'predikatThreshold' => self::predikatThreshold($rataKkm),
             'detailMapels' => $detailMapels,
+            'transkripReadiness' => $transkripReadiness,
             'summary' => [
                 'total_mapel' => $detailMapels->count(),
                 'mapel_dinilai' => $nilaiValid->count(),
@@ -1028,9 +1600,16 @@ class RekapNilaiService
                 ->where(function ($q) {
                     $q->where('jenis_ujian', 'reguler')->orWhereNull('jenis_ujian');
                 })
-                ->whereIn('status', ['published', 'completed', 'unpublished'])
-                ->select('id', 'judul', 'kkm', 'pengampu_kelas_id', 'waktu_mulai', 'created_at')
-                ->get();
+                ->where(function ($q) {
+                    $q->whereIn('status', ['published', 'completed'])
+                        ->orWhere(function ($sub) {
+                            $sub->where('status', 'unpublished')->whereHas('seleksiUjians');
+                        });
+                })
+                ->select('id', 'judul', 'kkm', 'pengampu_kelas_id', 'waktu_mulai', 'created_at', 'peserta_khusus')
+                ->get()
+                ->filter(fn ($uj) => $this->isUjianWajibUntukSiswa($uj, (int) $siswaId))
+                ->values();
 
             $tugasIds = $tugases->pluck('id')->all();
             if (!empty($tugasIds)) {

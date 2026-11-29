@@ -19,7 +19,11 @@ class GuruController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Guru::query()->with(['user', 'kelas', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
+        $query = Guru::query()->with([
+            'user',
+            'kelas',
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+        ]);
 
         // Search filter
         if ($request->filled('search')) {
@@ -30,12 +34,14 @@ class GuruController extends Controller
             });
         }
 
-        // Filter berdasarkan tingkatan (7, 8, 9)
+        // Filter berdasarkan tingkatan (7, 8, 9) pada periode aktif
         if ($request->filled('tingkatan')) {
             $tingkatan = $request->tingkatan;
             $query->where(function ($q) use ($tingkatan) {
-                $q->whereHas('pengampuKelases.kelas', function ($q2) use ($tingkatan) {
-                    $q2->where('tingkatan', $tingkatan);
+                $q->whereHas('pengampuKelases', function ($pkQ) use ($tingkatan) {
+                    $pkQ->currentPeriod()->whereHas('kelas', function ($q2) use ($tingkatan) {
+                        $q2->where('tingkatan', $tingkatan);
+                    });
                 })->orWhereHas('kelas', function ($q2) use ($tingkatan) {
                     $q2->where('tingkatan', $tingkatan);
                 });
@@ -47,15 +53,15 @@ class GuruController extends Controller
             if ($request->filter === 'wali_kelas') {
                 $query->has('kelas');
             } elseif ($request->filter === 'pengampu') {
-                $query->has('pengampuKelases');
+                $query->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod());
             } elseif ($request->filter === 'aktif') {
-                $query->whereHas('user', fn($q) => $q->where('status', 'aktif'));
+                $query->whereHas('user', fn ($q) => $q->where('status', 'aktif'));
             }
         }
 
         $totalGuru = Guru::count();
         $countWaliKelas = Guru::has('kelas')->count();
-        $countPengampu = Guru::has('pengampuKelases')->count();
+        $countPengampu = Guru::whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count();
         $countAktif = Guru::whereHas('user', function ($q) {
             $q->where('status', 'aktif');
         })->count();
@@ -72,9 +78,10 @@ class GuruController extends Controller
     {
         $mapels = Mapel::orderBy('nama_mapel', 'asc')->get();
         $kelases = Kelas::orderBy('tingkatan', 'asc')->orderBy('nama_kelas', 'asc')->get();
-        $existingPengampus = \App\Models\PengampuKelas::with(['guruMapel.guru'])
+        $existingPengampus = \App\Models\PengampuKelas::currentPeriod()
+            ->with(['guruMapel.guru'])
             ->get()
-            ->map(fn($pk) => [
+            ->map(fn ($pk) => [
                 'mapel_id'  => $pk->guruMapel?->mapel_id,
                 'kelas_id'  => $pk->kelas_id,
                 'guru_id'   => $pk->guruMapel?->guru_id,
@@ -90,7 +97,7 @@ class GuruController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'nama'                      => 'required|string|max:100|regex:/^[a-zA-Z\s\.,]+$/u',
+            'nama'                      => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nuptk'                     => 'required|numeric|digits:16|unique:gurus,nuptk',
             'jenis_kelamin'             => 'nullable|in:Laki-laki,Perempuan,L,P',
             'nomor_telepon'             => 'nullable|string|regex:/^[0-9]{10,13}$/',
@@ -101,31 +108,54 @@ class GuruController extends Controller
             'assignments.*.kelas_ids.*' => 'exists:kelases,id',
         ], [
             'nama.max'            => 'Nama lengkap guru maksimal 100 karakter.',
-            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'nuptk.numeric'       => 'NUPTK guru harus berupa angka.',
             'nuptk.digits'        => 'NUPTK guru harus tepat 16 digit angka.',
             'nuptk.unique'        => 'NUPTK ini sudah terdaftar untuk guru lain.',
             'nomor_telepon.regex' => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
         ]);
 
-        // Validasi aturan: 1 kelas hanya boleh diampu oleh 1 guru per mata pelajaran
+        $autoEmail = $validated['nuptk'] . '@guru.learnpoint.sch.id';
+        if (User::where('username', $validated['nuptk'])->orWhere('email', $autoEmail)->exists()) {
+            return back()->withInput()->withErrors([
+                'nuptk' => 'NUPTK ini sudah digunakan sebagai username atau email pada akun pengguna lain.',
+            ]);
+        }
+
+        // Validasi kelengkapan dan konflik penugasan: 1 kelas hanya boleh diampu oleh 1 guru per mata pelajaran
+        $hasAssignments = false;
         if (!empty($validated['assignments'])) {
             $seenPairs = [];
             foreach ($validated['assignments'] as $idx => $assign) {
-                if (empty($assign['mapel_id'])) {
-                    continue;
-                }
-                $mapelId = $assign['mapel_id'];
+                $mapelId = $assign['mapel_id'] ?? null;
                 $kelasIds = $assign['kelas_ids'] ?? [];
                 if (!empty($assign['kelas_id']) && !in_array($assign['kelas_id'], $kelasIds)) {
                     $kelasIds[] = $assign['kelas_id'];
                 }
 
+                if (empty($mapelId) && empty($kelasIds)) {
+                    continue;
+                }
+
+                if (!empty($mapelId) && empty($kelasIds)) {
+                    return back()->withInput()->withErrors([
+                        'assignments' => 'Pilih minimal satu kelas untuk setiap mata pelajaran yang ditugaskan.',
+                    ]);
+                }
+
+                if (empty($mapelId) && !empty($kelasIds)) {
+                    return back()->withInput()->withErrors([
+                        'assignments' => 'Pilih mata pelajaran untuk kelas yang ditugaskan.',
+                    ]);
+                }
+
+                $hasAssignments = true;
+
                 foreach ($kelasIds as $kId) {
                     $pairKey = "{$mapelId}-{$kId}";
                     if (isset($seenPairs[$pairKey])) {
                         return back()->withInput()->withErrors([
-                            "assignments" => "Mata pelajaran dan kelas yang sama dipilih lebih dari satu kali pada form penugasan."
+                            'assignments' => 'Mata pelajaran dan kelas yang sama dipilih lebih dari satu kali pada form penugasan.',
                         ]);
                     }
                     $seenPairs[$pairKey] = true;
@@ -133,7 +163,7 @@ class GuruController extends Controller
                     // Cek apakah mata pelajaran ini di kelas ini sudah diampu guru lain pada periode aktif
                     $existing = \App\Models\PengampuKelas::currentPeriod()
                         ->where('kelas_id', $kId)
-                        ->whereHas('guruMapel', fn($q) => $q->where('mapel_id', $mapelId))
+                        ->whereHas('guruMapel', fn ($q) => $q->where('mapel_id', $mapelId))
                         ->with(['guruMapel.guru', 'guruMapel.mapel', 'kelas'])
                         ->first();
 
@@ -142,14 +172,21 @@ class GuruController extends Controller
                         $mapelNama = $existing->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran';
                         $kelasNama = $existing->kelas?->nama_kelas ?? 'Kelas';
                         return back()->withInput()->withErrors([
-                            "assignments" => "Mata pelajaran {$mapelNama} di kelas {$kelasNama} sudah diampu oleh {$guruNama}. Hanya diperbolehkan 1 guru untuk setiap mata pelajaran dalam 1 kelas."
+                            'assignments' => "Mata pelajaran {$mapelNama} di kelas {$kelasNama} sudah diampu oleh {$guruNama}. Hanya diperbolehkan 1 guru untuk setiap mata pelajaran dalam 1 kelas.",
                         ]);
                     }
                 }
             }
         }
 
-        DB::transaction(function () use ($validated) {
+        if ($hasAssignments && \App\Models\AcademicPeriod::isCurrentLocked()) {
+            return back()->withInput()->with(
+                'error',
+                'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Penugasan mengajar kelas tidak dapat ditambahkan pada periode terkunci.'
+            );
+        }
+
+        DB::transaction(function () use ($validated, $autoEmail) {
             $guru = Guru::create([
                 'nama'          => $validated['nama'],
                 'nuptk'         => $validated['nuptk'],
@@ -158,19 +195,16 @@ class GuruController extends Controller
                 'status'        => 'aktif',
             ]);
 
-            // Auto Create Akun User Guru (Poin 5)
-            $autoEmail = $validated['nuptk'] . '@guru.learnpoint.sch.id';
-            User::firstOrCreate(
-                ['username' => $validated['nuptk']],
-                [
-                    'name'     => $validated['nama'],
-                    'email'    => $autoEmail,
-                    'password' => Hash::make($validated['nuptk']),
-                    'role'     => 'guru',
-                    'status'   => 'aktif',
-                    'guru_id'  => $guru->id,
-                ]
-            );
+            // Auto Create Akun User Guru
+            User::create([
+                'name'     => $validated['nama'],
+                'username' => $validated['nuptk'],
+                'email'    => $autoEmail,
+                'password' => Hash::make($validated['nuptk']),
+                'role'     => 'guru',
+                'status'   => 'aktif',
+                'guru_id'  => $guru->id,
+            ]);
 
             // Tambah penugasan mapel yang diampu sekaligus jika ada
             if (!empty($validated['assignments'])) {
@@ -208,19 +242,21 @@ class GuruController extends Controller
     public function show(Guru $guru)
     {
         $guru->load([
-            'user', 
-            'kelas.siswas', 
-            'guruMapels.mapel', 
-            'guruMapels.pengampuKelases.kelas', 
-            'pengampuKelases.guruMapel.mapel', 
-            'pengampuKelases.kelas'
+            'user',
+            'kelas',
+            'guruMapels' => fn ($q) => $q->with([
+                'mapel',
+                'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with('kelas'),
+            ]),
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
         ]);
 
         $allMapels = Mapel::orderBy('nama_mapel', 'asc')->get();
         $allKelases = Kelas::orderBy('tingkatan', 'asc')->orderBy('nama_kelas', 'asc')->get();
-        $allExistingPengampus = \App\Models\PengampuKelas::with(['guruMapel.guru'])
+        $allExistingPengampus = \App\Models\PengampuKelas::currentPeriod()
+            ->with(['guruMapel.guru'])
             ->get()
-            ->map(fn($pk) => [
+            ->map(fn ($pk) => [
                 'mapel_id'  => $pk->guruMapel?->mapel_id,
                 'kelas_id'  => $pk->kelas_id,
                 'guru_id'   => $pk->guruMapel?->guru_id,
@@ -235,12 +271,16 @@ class GuruController extends Controller
      */
     public function edit(Guru $guru)
     {
-        $guru->load(['user', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
+        $guru->load([
+            'user',
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+        ]);
         $mapels = Mapel::orderBy('nama_mapel', 'asc')->get();
         $kelases = Kelas::orderBy('tingkatan', 'asc')->orderBy('nama_kelas', 'asc')->get();
-        $allExistingPengampus = \App\Models\PengampuKelas::with(['guruMapel.guru'])
+        $allExistingPengampus = \App\Models\PengampuKelas::currentPeriod()
+            ->with(['guruMapel.guru'])
             ->get()
-            ->map(fn($pk) => [
+            ->map(fn ($pk) => [
                 'mapel_id'  => $pk->guruMapel?->mapel_id,
                 'kelas_id'  => $pk->kelas_id,
                 'guru_id'   => $pk->guruMapel?->guru_id,
@@ -256,7 +296,7 @@ class GuruController extends Controller
     public function update(Request $request, Guru $guru)
     {
         $validated = $request->validate([
-            'nama'            => 'required|string|max:100|regex:/^[a-zA-Z\s\.,]+$/u',
+            'nama'            => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nuptk'           => ['required', 'numeric', 'digits:16', Rule::unique('gurus')->ignore($guru->id)],
             'jenis_kelamin'   => 'nullable|in:Laki-laki,Perempuan,L,P',
             'nomor_telepon'   => 'nullable|string|regex:/^[0-9]{10,13}$/',
@@ -266,7 +306,7 @@ class GuruController extends Controller
             'new_kelas_id'    => 'nullable|exists:kelases,id',
         ], [
             'nama.max'            => 'Nama lengkap guru maksimal 100 karakter.',
-            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'nuptk.numeric'       => 'NUPTK guru harus berupa angka.',
             'nuptk.digits'        => 'NUPTK guru harus tepat 16 digit angka.',
             'nuptk.unique'        => 'NUPTK ini sudah terdaftar untuk guru lain.',
@@ -279,12 +319,31 @@ class GuruController extends Controller
             $newKelasIds[] = $request->new_kelas_id;
         }
 
+        if (!empty($validated['new_mapel_id']) && empty($newKelasIds)) {
+            return back()->withInput()->withErrors([
+                'new_kelas_ids' => 'Pilih minimal satu kelas yang akan diampu untuk mata pelajaran tersebut.',
+            ]);
+        }
+
+        if (empty($validated['new_mapel_id']) && !empty($newKelasIds)) {
+            return back()->withInput()->withErrors([
+                'new_mapel_id' => 'Pilih mata pelajaran terlebih dahulu sebelum memilih kelas.',
+            ]);
+        }
+
+        if ((!empty($validated['new_mapel_id']) || !empty($newKelasIds)) && \App\Models\AcademicPeriod::isCurrentLocked()) {
+            return back()->withInput()->with(
+                'error',
+                'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Penugasan mengajar tidak dapat ditambahkan atau diubah.'
+            );
+        }
+
         // Cek konflik guru lain pada mapel dan kelas yang dipilih (periode aktif)
         if (!empty($validated['new_mapel_id']) && !empty($newKelasIds)) {
             foreach ($newKelasIds as $kId) {
                 $existing = \App\Models\PengampuKelas::currentPeriod()
                     ->where('kelas_id', $kId)
-                    ->whereHas('guruMapel', fn($q) => $q->where('mapel_id', $validated['new_mapel_id']))
+                    ->whereHas('guruMapel', fn ($q) => $q->where('mapel_id', $validated['new_mapel_id']))
                     ->with(['guruMapel.guru', 'guruMapel.mapel', 'kelas'])
                     ->first();
 
@@ -293,13 +352,15 @@ class GuruController extends Controller
                     $mapelNama = $existing->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran';
                     $kelasNama = $existing->kelas?->nama_kelas ?? 'Kelas';
                     return back()->withInput()->withErrors([
-                        'new_kelas_ids' => "Mata pelajaran {$mapelNama} di kelas {$kelasNama} sudah diampu oleh {$guruNama}. Hanya diperbolehkan 1 guru untuk setiap mata pelajaran dalam 1 kelas."
+                        'new_kelas_ids' => "Mata pelajaran {$mapelNama} di kelas {$kelasNama} sudah diampu oleh {$guruNama}. Hanya diperbolehkan 1 guru untuk setiap mata pelajaran dalam 1 kelas.",
                     ]);
                 }
             }
         }
 
-        DB::transaction(function () use ($validated, $guru, $request, $newKelasIds) {
+        $oldNuptk = $guru->nuptk;
+
+        DB::transaction(function () use ($validated, $guru, $request, $newKelasIds, $oldNuptk) {
             $updateGuru = [
                 'nama'  => $validated['nama'],
                 'nuptk' => $validated['nuptk'],
@@ -312,9 +373,18 @@ class GuruController extends Controller
             }
             $guru->update($updateGuru);
 
-            // Update user name jika terhubung
+            // Sinkronkan nama & username akun user jika terhubung
             if ($guru->user) {
-                $guru->user->update(['name' => $validated['nama']]);
+                $userUpdate = ['name' => $validated['nama']];
+                if ($oldNuptk !== $validated['nuptk'] && $guru->user->username === $oldNuptk) {
+                    $usernameTaken = User::where('username', $validated['nuptk'])
+                        ->where('id', '!=', $guru->user->id)
+                        ->exists();
+                    if (!$usernameTaken) {
+                        $userUpdate['username'] = $validated['nuptk'];
+                    }
+                }
+                $guru->user->update($userUpdate);
             }
 
             if (!empty($validated['new_mapel_id']) && !empty($newKelasIds)) {
@@ -364,6 +434,10 @@ class GuruController extends Controller
      */
     public function importCsv(Request $request)
     {
+        if (\App\Models\AcademicPeriod::isCurrentLocked()) {
+            return back()->with('error', 'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Import CSV tidak dapat dilakukan.');
+        }
+
         $request->validate([
             'csv_file' => 'required|file|mimes:csv,txt|max:5120',
         ]);
@@ -408,24 +482,30 @@ class GuruController extends Controller
 
             $nama = trim($row[$nameIdx] ?? '');
             $rawNuptk = trim($row[$nuptkIdx] ?? '');
+            $nuptk = null;
             $rowErrors = [];
 
             if (empty($nama)) {
                 $rowErrors[] = 'Nama guru wajib diisi.';
+            } elseif (mb_strlen($nama) > 100) {
+                $rowErrors[] = 'Nama guru maksimal 100 karakter.';
             }
 
             if (empty($rawNuptk)) {
                 $rowErrors[] = 'NUPTK wajib diisi.';
             } else {
                 $nuptk = preg_replace('/[^0-9]/', '', $rawNuptk);
+                $autoEmail = $nuptk . '@guru.learnpoint.sch.id';
                 if (empty($nuptk)) {
                     $rowErrors[] = "NUPTK '{$rawNuptk}' tidak valid (harus berupa angka).";
                 } elseif (strlen($nuptk) !== 16) {
                     $rowErrors[] = "NUPTK '{$nuptk}' harus tepat 16 digit angka.";
-                } elseif (in_array($nuptk, $seenNuptk)) {
+                } elseif (in_array($nuptk, $seenNuptk, true)) {
                     $rowErrors[] = "NUPTK '{$nuptk}' duplikat dalam file CSV ini.";
                 } elseif (Guru::where('nuptk', $nuptk)->exists()) {
                     $rowErrors[] = "NUPTK '{$nuptk}' sudah terdaftar dalam sistem.";
+                } elseif (User::where('username', $nuptk)->orWhere('email', $autoEmail)->exists()) {
+                    $rowErrors[] = "Akun pengguna dengan username/email untuk NUPTK '{$nuptk}' sudah digunakan.";
                 } else {
                     $seenNuptk[] = $nuptk;
                 }
@@ -457,21 +537,20 @@ class GuruController extends Controller
         DB::transaction(function () use ($rowsToImport) {
             foreach ($rowsToImport as $data) {
                 $guru = Guru::create([
-                    'nama'  => $data['nama'],
-                    'nuptk' => $data['nuptk'],
+                    'nama'   => $data['nama'],
+                    'nuptk'  => $data['nuptk'],
+                    'status' => 'aktif',
                 ]);
 
-                User::firstOrCreate(
-                    ['username' => $data['nuptk']],
-                    [
-                        'name'     => $data['nama'],
-                        'email'    => $data['nuptk'] . '@guru.learnpoint.sch.id',
-                        'password' => Hash::make($data['nuptk']),
-                        'role'     => 'guru',
-                        'status'   => 'aktif',
-                        'guru_id'  => $guru->id,
-                    ]
-                );
+                User::create([
+                    'name'     => $data['nama'],
+                    'username' => $data['nuptk'],
+                    'email'    => $data['nuptk'] . '@guru.learnpoint.sch.id',
+                    'password' => Hash::make($data['nuptk']),
+                    'role'     => 'guru',
+                    'status'   => 'aktif',
+                    'guru_id'  => $guru->id,
+                ]);
             }
         });
 

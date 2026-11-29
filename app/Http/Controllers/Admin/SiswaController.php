@@ -106,7 +106,7 @@ class SiswaController extends Controller
     public function store(Request $request)
     {
         $minAngkatan = Siswa::MIN_ANGKATAN;
-        $maxAngkatan = Siswa::maxAngkatan();
+        $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan());
         $effectiveAngkatan = $request->filled('angkatan') && is_numeric($request->input('angkatan'))
             ? (int) $request->input('angkatan')
             : AcademicPeriod::defaultAngkatan();
@@ -114,7 +114,7 @@ class SiswaController extends Controller
         $maxBirthYear = $effectiveAngkatan - Siswa::MIN_ENTRY_AGE;
 
         $validated = $request->validate([
-            'nama_siswa'    => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z\s\.,]+$/u'],
+            'nama_siswa'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nis'           => 'required|numeric|digits_between:4,10|unique:siswas,nis',
             'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
@@ -133,13 +133,13 @@ class SiswaController extends Controller
             ],
             'jenis_kelamin' => 'required|in:L,P',
             'agama'         => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
-            'wali_murid'    => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z\s\.,]+$/u'],
+            'wali_murid'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nohp_wali'     => 'required|numeric|digits_between:10,13',
             'kelas_id'      => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required'           => 'Nama lengkap siswa wajib diisi.',
             'nama_siswa.max'                => 'Nama lengkap siswa maksimal 100 karakter.',
-            'nama_siswa.regex'              => 'Nama hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'nama_siswa.regex'              => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'angkatan.date_format'          => 'Angkatan harus berupa format tahun 4 digit (contoh: 2026).',
             'angkatan.min'                  => "Angkatan tidak boleh kurang dari tahun {$minAngkatan}.",
             'angkatan.max'                  => "Angkatan tidak boleh lebih dari tahun {$maxAngkatan}.",
@@ -154,49 +154,63 @@ class SiswaController extends Controller
             'tanggal_lahir.before_or_equal' => 'Tanggal lahir tidak boleh melebihi hari ini.',
             'jenis_kelamin.required'        => 'Jenis kelamin wajib dipilih.',
             'wali_murid.required'           => 'Nama wali murid wajib diisi.',
-            'wali_murid.regex'              => 'Nama wali murid hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'wali_murid.regex'              => 'Nama wali murid hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'nohp_wali.required'            => 'Nomor HP / WhatsApp wali murid wajib diisi.',
             'nohp_wali.numeric'             => 'Nomor HP / WhatsApp wali murid harus berupa angka.',
             'nohp_wali.digits_between'      => 'Nomor HP / WhatsApp wali murid harus terdiri dari 10 hingga 13 digit angka.',
         ]);
 
-        $statusSiswa = $validated['status'] ?? 'aktif';
-        $activePeriod = AcademicPeriod::current();
-        $siswa = Siswa::create([
-            'nama_siswa'    => $validated['nama_siswa'],
-            'nis'           => $validated['nis'],
-            'angkatan'      => $validated['angkatan'] ?? AcademicPeriod::defaultAngkatan(),
-            'alamat'        => $validated['alamat'],
-            'tanggal_lahir' => $validated['tanggal_lahir'],
-            'jenis_kelamin' => $validated['jenis_kelamin'],
-            'agama'         => $validated['agama'] ?? null,
-            'wali_murid'    => $validated['wali_murid'],
-            'nohp_wali'     => $validated['nohp_wali'],
-            'status'        => $statusSiswa,
-        ]);
+        if (!empty($validated['kelas_id']) && AcademicPeriod::isCurrentLocked()) {
+            return back()->withInput()->with(
+                'error',
+                'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Tidak dapat menempatkan siswa ke kelas pada periode terkunci.'
+            );
+        }
 
-        // Jika kelas dipilih, daftarkan otomatis ke anggota_kelases pada periode aktif
-        if (!empty($validated['kelas_id'])) {
-            AnggotaKelas::firstOrCreate([
-                'kelas_id'           => $validated['kelas_id'],
-                'siswa_id'           => $siswa->id,
-                'academic_period_id' => $activePeriod->id,
+        $autoEmail = $validated['nis'] . '@siswa.learnpoint.sch.id';
+        if (User::where('username', $validated['nis'])->orWhere('email', $autoEmail)->exists()) {
+            return back()->withInput()->withErrors([
+                'nis' => 'NIS ini sudah digunakan sebagai username atau email pada akun pengguna lain.',
             ]);
         }
 
-        // Auto Create Akun User Siswa (Poin 5)
-        $autoEmail = $validated['nis'] . '@siswa.learnpoint.sch.id';
-        User::firstOrCreate(
-            ['username' => $validated['nis']],
-            [
+        $statusSiswa = $validated['status'] ?? 'aktif';
+        $activePeriod = AcademicPeriod::current();
+
+        DB::transaction(function () use ($validated, $statusSiswa, $activePeriod, $autoEmail) {
+            $siswa = Siswa::create([
+                'nama_siswa'    => $validated['nama_siswa'],
+                'nis'           => $validated['nis'],
+                'angkatan'      => $validated['angkatan'] ?? AcademicPeriod::defaultAngkatan(),
+                'alamat'        => $validated['alamat'],
+                'tanggal_lahir' => $validated['tanggal_lahir'],
+                'jenis_kelamin' => $validated['jenis_kelamin'],
+                'agama'         => $validated['agama'] ?? null,
+                'wali_murid'    => $validated['wali_murid'],
+                'nohp_wali'     => $validated['nohp_wali'],
+                'status'        => $statusSiswa,
+            ]);
+
+            // Jika kelas dipilih, daftarkan otomatis ke anggota_kelases pada periode aktif
+            if (!empty($validated['kelas_id'])) {
+                AnggotaKelas::firstOrCreate([
+                    'kelas_id'           => $validated['kelas_id'],
+                    'siswa_id'           => $siswa->id,
+                    'academic_period_id' => $activePeriod->id,
+                ]);
+            }
+
+            // Auto Create Akun User Siswa
+            User::create([
                 'name'     => $validated['nama_siswa'],
+                'username' => $validated['nis'],
                 'email'    => $autoEmail,
                 'password' => Hash::make($validated['nis']),
                 'role'     => 'siswa',
                 'status'   => $statusSiswa === 'aktif' ? 'aktif' : 'nonaktif',
                 'siswa_id' => $siswa->id,
-            ]
-        );
+            ]);
+        });
 
         return redirect()->route('siswa.index')->with('success', 'Data siswa dan akun pengguna berhasil ditambahkan secara otomatis!');
     }
@@ -206,7 +220,7 @@ class SiswaController extends Controller
      */
     public function show(Siswa $siswa)
     {
-        $siswa->load(['kelas.guru', 'user', 'anggotaKelases.kelas']);
+        $siswa->load(['kelas.guru', 'user', 'anggotaKelases.kelas', 'anggotaKelases.academicPeriod']);
 
         return view('admin.kelola_siswa.show', compact('siswa'));
     }
@@ -227,7 +241,7 @@ class SiswaController extends Controller
     public function update(Request $request, Siswa $siswa)
     {
         $minAngkatan = Siswa::MIN_ANGKATAN;
-        $maxAngkatan = Siswa::maxAngkatan();
+        $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan(), (int) ($siswa->angkatan ?? 0));
         $effectiveAngkatan = $request->filled('angkatan') && is_numeric($request->input('angkatan'))
             ? (int) $request->input('angkatan')
             : ($siswa->angkatan ?? AcademicPeriod::defaultAngkatan());
@@ -235,7 +249,7 @@ class SiswaController extends Controller
         $maxBirthYear = $effectiveAngkatan - Siswa::MIN_ENTRY_AGE;
 
         $validated = $request->validate([
-            'nama_siswa'    => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z\s\.,]+$/u'],
+            'nama_siswa'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nis'           => ['required', 'numeric', 'digits_between:4,10', Rule::unique('siswas')->ignore($siswa->id)],
             'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
@@ -254,13 +268,13 @@ class SiswaController extends Controller
             ],
             'jenis_kelamin' => 'required|in:L,P',
             'agama'         => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
-            'wali_murid'    => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z\s\.,]+$/u'],
+            'wali_murid'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nohp_wali'     => 'required|numeric|digits_between:10,13',
             'kelas_id'      => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required'           => 'Nama lengkap siswa wajib diisi.',
             'nama_siswa.max'                => 'Nama lengkap siswa maksimal 100 karakter.',
-            'nama_siswa.regex'              => 'Nama hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'nama_siswa.regex'              => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'angkatan.date_format'          => 'Angkatan harus berupa format tahun 4 digit (contoh: 2026).',
             'angkatan.min'                  => "Angkatan tidak boleh kurang dari tahun {$minAngkatan}.",
             'angkatan.max'                  => "Angkatan tidak boleh lebih dari tahun {$maxAngkatan}.",
@@ -275,46 +289,73 @@ class SiswaController extends Controller
             'tanggal_lahir.before_or_equal' => 'Tanggal lahir tidak boleh melebihi hari ini.',
             'jenis_kelamin.required'        => 'Jenis kelamin wajib dipilih.',
             'wali_murid.required'           => 'Nama wali murid wajib diisi.',
-            'wali_murid.regex'              => 'Nama wali murid hanya boleh berisi huruf, spasi, koma (,), dan titik (.).',
+            'wali_murid.regex'              => 'Nama wali murid hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
             'nohp_wali.required'            => 'Nomor HP / WhatsApp wali murid wajib diisi.',
             'nohp_wali.numeric'             => 'Nomor HP / WhatsApp wali murid harus berupa angka.',
             'nohp_wali.digits_between'      => 'Nomor HP / WhatsApp wali murid harus terdiri dari 10 hingga 13 digit angka.',
         ]);
 
-        $updatePayload = array_diff_key($validated, ['kelas_id' => true]);
-        if (empty($updatePayload['angkatan'])) {
-            unset($updatePayload['angkatan']);
-        }
-        if (empty($updatePayload['status'])) {
-            unset($updatePayload['status']);
-        }
-        $siswa->update($updatePayload);
-
-        // Sinkronisasi ke anggota_kelases pada periode aktif
         $activePeriod = AcademicPeriod::current();
-        if (!empty($validated['kelas_id'])) {
-            AnggotaKelas::updateOrCreate(
-                [
-                    'siswa_id'           => $siswa->id,
-                    'academic_period_id' => $activePeriod->id,
-                ],
-                [
-                    'kelas_id'           => $validated['kelas_id'],
-                ]
+        $currentKelasId = AnggotaKelas::where('siswa_id', $siswa->id)
+            ->where('academic_period_id', $activePeriod->id)
+            ->value('kelas_id');
+        $requestedKelasId = $validated['kelas_id'] ?? null;
+        $kelasChanged = (int) ($currentKelasId ?? 0) !== (int) ($requestedKelasId ?? 0);
+
+        if ($kelasChanged && AcademicPeriod::isCurrentLocked()) {
+            return back()->withInput()->with(
+                'error',
+                'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Penempatan kelas siswa pada periode terkunci tidak dapat diubah.'
             );
-        } else {
-            AnggotaKelas::where('siswa_id', $siswa->id)
-                ->where('academic_period_id', $activePeriod->id)
-                ->delete();
         }
 
-        if ($siswa->user) {
-            $userUpdate = ['name' => $validated['nama_siswa']];
-            if (!empty($validated['status'])) {
-                $userUpdate['status'] = $validated['status'] === 'aktif' ? 'aktif' : 'nonaktif';
+        $oldNis = $siswa->nis;
+
+        DB::transaction(function () use ($validated, $siswa, $activePeriod, $oldNis) {
+            $updatePayload = array_diff_key($validated, ['kelas_id' => true]);
+            if (empty($updatePayload['angkatan'])) {
+                unset($updatePayload['angkatan']);
             }
-            $siswa->user->update($userUpdate);
-        }
+            if (empty($updatePayload['status'])) {
+                unset($updatePayload['status']);
+            }
+            $siswa->update($updatePayload);
+
+            // Sinkronisasi ke anggota_kelases pada periode aktif jika periode tidak terkunci
+            if (!AcademicPeriod::isCurrentLocked()) {
+                if (!empty($validated['kelas_id'])) {
+                    AnggotaKelas::updateOrCreate(
+                        [
+                            'siswa_id'           => $siswa->id,
+                            'academic_period_id' => $activePeriod->id,
+                        ],
+                        [
+                            'kelas_id'           => $validated['kelas_id'],
+                        ]
+                    );
+                } else {
+                    AnggotaKelas::where('siswa_id', $siswa->id)
+                        ->where('academic_period_id', $activePeriod->id)
+                        ->delete();
+                }
+            }
+
+            if ($siswa->user) {
+                $userUpdate = ['name' => $validated['nama_siswa']];
+                if (!empty($validated['status'])) {
+                    $userUpdate['status'] = $validated['status'] === 'aktif' ? 'aktif' : 'nonaktif';
+                }
+                if ($oldNis !== $validated['nis'] && $siswa->user->username === $oldNis) {
+                    $usernameTaken = User::where('username', $validated['nis'])
+                        ->where('id', '!=', $siswa->user->id)
+                        ->exists();
+                    if (!$usernameTaken) {
+                        $userUpdate['username'] = $validated['nis'];
+                    }
+                }
+                $siswa->user->update($userUpdate);
+            }
+        });
 
         return redirect()->route('siswa.index')->with('success', 'Data siswa berhasil diperbarui!');
     }
@@ -324,6 +365,14 @@ class SiswaController extends Controller
      */
     public function toggleStatus(Siswa $siswa)
     {
+        if (in_array($siswa->status, ['lulus', 'pindah'], true)) {
+            $statusLabel = Siswa::STATUS_OPTIONS[$siswa->status] ?? ucfirst($siswa->status);
+            return redirect()->route('siswa.index')->with(
+                'warning',
+                "Status siswa {$siswa->nama_siswa} saat ini adalah {$statusLabel} dan tidak dapat diubah melalui tombol cepat. Silakan gunakan menu Edit Siswa jika ingin mengubah status alumni atau kepindahan."
+            );
+        }
+
         $siswa->status = ($siswa->status === 'aktif') ? 'nonaktif' : 'aktif';
         $siswa->save();
 
@@ -348,6 +397,10 @@ class SiswaController extends Controller
      */
     public function importCsv(Request $request)
     {
+        if (AcademicPeriod::isCurrentLocked()) {
+            return back()->with('error', 'Periode akademik saat ini sedang dikunci (Mode Arsip Read-Only). Import CSV siswa tidak dapat dilakukan pada periode terkunci.');
+        }
+
         $request->validate([
             'csv_file' => 'required|file|mimes:csv,txt|max:5120',
         ]);
@@ -376,17 +429,25 @@ class SiswaController extends Controller
         $jkIdx = array_search('jenis_kelamin', $header) !== false ? array_search('jenis_kelamin', $header) : array_search('jk', $header);
         $waliIdx = array_search('wali_murid', $header) !== false ? array_search('wali_murid', $header) : array_search('wali', $header);
         $nohpIdx = array_search('nohp_wali', $header) !== false ? array_search('nohp_wali', $header) : array_search('telepon', $header);
-        $kelasIdx = array_search('kelas', $header) !== false ? array_search('kelas', $header) : array_search('kelas_id', $header);
+        $hasKelasNameCol = array_search('kelas', $header) !== false;
+        $kelasIdColIdx = array_search('kelas_id', $header);
+        $kelasIdx = $hasKelasNameCol ? array_search('kelas', $header) : $kelasIdColIdx;
         $angkatanIdx = array_search('angkatan', $header);
         $agamaIdx = array_search('agama', $header);
         $statusIdx = array_search('status', $header);
         $minAngkatan = Siswa::MIN_ANGKATAN;
-        $maxAngkatan = Siswa::maxAngkatan();
+        $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan());
 
         if ($nameIdx === false || $nisIdx === false) {
             fclose($handle);
             return back()->with('error', 'Format header CSV harus minimal memiliki kolom: nama_siswa, nis');
         }
+
+        $allKelases = Kelas::all(['id', 'nama_kelas']);
+        $normalizeKelasKey = static function (string $val): string {
+            $stripped = preg_replace('/^kelas\s+/iu', '', trim($val));
+            return strtolower(preg_replace('/[\s\-_\.]+/', '', $stripped));
+        };
 
         $validationErrors = [];
         $rowsToImport = [];
@@ -408,20 +469,25 @@ class SiswaController extends Controller
 
             if (empty($nama)) {
                 $rowErrors[] = 'Nama siswa wajib diisi.';
+            } elseif (mb_strlen($nama) > 100) {
+                $rowErrors[] = 'Nama siswa maksimal 100 karakter.';
             }
 
             if (empty($rawNis)) {
                 $rowErrors[] = 'NIS wajib diisi.';
             } else {
                 $nis = preg_replace('/[^0-9]/', '', $rawNis);
+                $autoEmail = $nis . '@siswa.learnpoint.sch.id';
                 if (empty($nis)) {
                     $rowErrors[] = "NIS '{$rawNis}' tidak valid (harus berupa angka).";
                 } elseif (strlen($nis) < 4 || strlen($nis) > 10) {
                     $rowErrors[] = "NIS '{$nis}' harus terdiri dari 4 hingga 10 digit angka.";
-                } elseif (in_array($nis, $seenNis)) {
+                } elseif (in_array($nis, $seenNis, true)) {
                     $rowErrors[] = "NIS '{$nis}' duplikat dalam file CSV ini.";
                 } elseif (Siswa::where('nis', $nis)->exists()) {
                     $rowErrors[] = "NIS '{$nis}' sudah terdaftar dalam sistem.";
+                } elseif (User::where('username', $nis)->orWhere('email', $autoEmail)->exists()) {
+                    $rowErrors[] = "Akun pengguna dengan username/email untuk NIS '{$nis}' sudah digunakan.";
                 } else {
                     $seenNis[] = $nis;
                 }
@@ -471,23 +537,51 @@ class SiswaController extends Controller
             $jk = in_array($rawJk, ['L', 'LAKI-LAKI', 'PRIA']) ? 'L' : 'P';
 
             // Wali & Nohp
-            $wali = $waliIdx !== false && !empty(trim($row[$waliIdx] ?? '')) ? trim($row[$waliIdx]) : ($nama ? 'Wali Murid ' . $nama : 'Wali Murid');
-            $rawNohp = $nohpIdx !== false ? trim($row[$nohpIdx] ?? '') : '';
-            $nohp = preg_replace('/[^0-9]/', '', $rawNohp);
-            if (empty($nohp)) {
-                $nohp = '081234567890';
+            $hasCustomWali = $waliIdx !== false && trim($row[$waliIdx] ?? '') !== '';
+            $wali = $hasCustomWali
+                ? trim($row[$waliIdx])
+                : ($nama ? mb_substr('Wali Murid ' . $nama, 0, 100) : 'Wali Murid');
+            if (mb_strlen($wali) > 100) {
+                $rowErrors[] = 'Nama wali murid maksimal 100 karakter.';
             }
 
-            // Cari Kelas jika diisi
+            $rawNohp = $nohpIdx !== false ? trim($row[$nohpIdx] ?? '') : '';
+            if ($rawNohp === '') {
+                $nohp = '081234567890';
+            } else {
+                $nohp = preg_replace('/[^0-9]/', '', $rawNohp);
+                if (strlen($nohp) < 10 || strlen($nohp) > 15) {
+                    $rowErrors[] = "Nomor HP wali '{$rawNohp}' harus terdiri dari 10 hingga 15 digit angka.";
+                }
+            }
+
+            // Cari Kelas jika diisi: exact match LOWER(nama_kelas) = LOWER($kelasVal) lebih dulu, lalu normalized ('7A' <-> '7-A')
             $kelasId = null;
-            if ($kelasIdx !== false && !empty(trim($row[$kelasIdx] ?? ''))) {
+            if ($kelasIdx !== false && trim($row[$kelasIdx] ?? '') !== '') {
                 $kelasVal = trim($row[$kelasIdx]);
-                if (is_numeric($kelasVal)) {
-                    $kelasId = Kelas::where('id', $kelasVal)->value('id');
+                $exactMatch = $allKelases->first(
+                    fn ($k) => mb_strtolower(trim($k->nama_kelas)) === mb_strtolower($kelasVal)
+                );
+
+                if ($exactMatch) {
+                    $kelasId = $exactMatch->id;
+                } else {
+                    $normInput = $normalizeKelasKey($kelasVal);
+                    if ($normInput !== '') {
+                        $normMatches = $allKelases->filter(
+                            fn ($k) => $normalizeKelasKey($k->nama_kelas) === $normInput
+                        );
+                        if ($normMatches->count() === 1) {
+                            $kelasId = $normMatches->first()->id;
+                        }
+                    }
+
+                    // Hanya cek kolom id jika header CSV secara eksplisit bernama 'kelas_id' (bukan 'kelas')
+                    if (!$kelasId && !$hasKelasNameCol && $kelasIdColIdx !== false && ctype_digit($kelasVal)) {
+                        $kelasId = $allKelases->firstWhere('id', (int) $kelasVal)?->id;
+                    }
                 }
-                if (!$kelasId) {
-                    $kelasId = Kelas::where('nama_kelas', 'like', "%{$kelasVal}%")->value('id');
-                }
+
                 if (!$kelasId) {
                     $rowErrors[] = "Kelas '{$kelasVal}' tidak ditemukan di database.";
                 }
@@ -566,17 +660,15 @@ class SiswaController extends Controller
                     );
                 }
 
-                User::firstOrCreate(
-                    ['username' => $data['nis']],
-                    [
-                        'name'     => $data['nama_siswa'],
-                        'email'    => $data['nis'] . '@siswa.learnpoint.sch.id',
-                        'password' => Hash::make($data['nis']),
-                        'role'     => 'siswa',
-                        'status'   => ($data['status'] ?? 'aktif') === 'aktif' ? 'aktif' : 'nonaktif',
-                        'siswa_id' => $siswa->id,
-                    ]
-                );
+                User::create([
+                    'name'     => $data['nama_siswa'],
+                    'username' => $data['nis'],
+                    'email'    => $data['nis'] . '@siswa.learnpoint.sch.id',
+                    'password' => Hash::make($data['nis']),
+                    'role'     => 'siswa',
+                    'status'   => ($data['status'] ?? 'aktif') === 'aktif' ? 'aktif' : 'nonaktif',
+                    'siswa_id' => $siswa->id,
+                ]);
             }
         });
 

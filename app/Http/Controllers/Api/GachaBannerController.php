@@ -20,7 +20,7 @@ class GachaBannerController extends Controller
     }
 
     /**
-     * API: Info status gacha & katalog banner untuk Mobile.
+     * API: Info status gacha, katalog banner, & stok inventori power siswa untuk Mobile.
      */
     public function status(Request $request)
     {
@@ -28,6 +28,44 @@ class GachaBannerController extends Controller
         if (!$siswa) {
             return $this->notFoundResponse('Profil siswa tidak ditemukan.');
         }
+
+        Item::ensureDefaultCatalog();
+        Inventory::initializeDefaultInventory($siswa);
+
+        $ownedMap = Inventory::where('siswa_id', $siswa->id)
+            ->get()
+            ->keyBy('item_id');
+
+        $powersList = Item::powers()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get()
+            ->map(function (Item $p) use ($ownedMap) {
+                $owned = $ownedMap->get($p->id);
+                $jumlah = $owned ? (int) $owned->jumlah : 0;
+
+                return [
+                    'id'          => $p->id,
+                    'kode'        => $p->kode,
+                    'code'        => $p->kode,
+                    'nama'        => $p->nama,
+                    'name'        => $p->nama,
+                    'tagline'     => $p->tagline,
+                    'deskripsi'   => $p->deskripsi,
+                    'description' => $p->deskripsi,
+                    'detail_efek' => $p->detail_efek,
+                    'tipe_efek'   => $p->tipe_efek,
+                    'rarity'      => $p->rarity,
+                    'bobot_gacha' => $p->bobot_gacha,
+                    'icon'        => $p->icon,
+                    'tema_warna'  => $p->tema_warna,
+                    'is_active'   => (bool) $p->is_active,
+                    'is_owned'    => $jumlah > 0,
+                    'qty'         => $jumlah,
+                    'jumlah'      => $jumlah,
+                ];
+            })
+            ->values();
 
         return $this->successResponse([
             'koin'             => (int) ($siswa->koin ?? 0),
@@ -38,6 +76,7 @@ class GachaBannerController extends Controller
             'equipped_banner'  => $siswa->equipped_banner ?? 'default',
             'active_banner'    => $siswa->active_banner,
             'banners_list'     => $siswa->banners_list,
+            'powers_list'      => $powersList,
         ]);
     }
 
@@ -52,19 +91,33 @@ class GachaBannerController extends Controller
         }
 
         Item::ensureDefaultCatalog();
-        $powers = Item::powers()->where('is_active', true)->orderBy('id')->get()->map(fn (Item $p) => [
-            'id'          => $p->id,
-            'kode'        => $p->kode,
-            'nama'        => $p->nama,
-            'tagline'     => $p->tagline,
-            'deskripsi'   => $p->deskripsi,
-            'detail_efek' => $p->detail_efek,
-            'tipe_efek'   => $p->tipe_efek,
-            'rarity'      => $p->rarity,
-            'bobot_gacha' => $p->bobot_gacha,
-            'icon'        => $p->icon,
-            'tema_warna'  => $p->tema_warna,
-        ]);
+        Inventory::initializeDefaultInventory($siswa);
+
+        $ownedMap = Inventory::where('siswa_id', $siswa->id)
+            ->get()
+            ->keyBy('item_id');
+
+        $powers = Item::powers()->where('is_active', true)->orderBy('id')->get()->map(function (Item $p) use ($ownedMap) {
+            $owned = $ownedMap->get($p->id);
+            $jumlah = $owned ? (int) $owned->jumlah : 0;
+
+            return [
+                'id'          => $p->id,
+                'kode'        => $p->kode,
+                'nama'        => $p->nama,
+                'tagline'     => $p->tagline,
+                'deskripsi'   => $p->deskripsi,
+                'detail_efek' => $p->detail_efek,
+                'tipe_efek'   => $p->tipe_efek,
+                'rarity'      => $p->rarity,
+                'bobot_gacha' => $p->bobot_gacha,
+                'icon'        => $p->icon,
+                'tema_warna'  => $p->tema_warna,
+                'is_owned'    => $jumlah > 0,
+                'qty'         => $jumlah,
+                'jumlah'      => $jumlah,
+            ];
+        });
 
         return $this->successResponse([
             'pity_max'  => GachaService::PITY_LIMIT,
