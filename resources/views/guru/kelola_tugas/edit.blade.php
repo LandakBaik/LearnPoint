@@ -176,21 +176,28 @@
         }
     }"
     x-init="bukaModal(@js($tugas))"
-    class="space-y-6 text-slate-900">
+    class="space-y-6 max-w-7xl mx-auto text-slate-900">
 
     {{-- HEADER --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-                Edit Tugas
-            </h1>
-            <p class="text-sm text-gray-500 mt-1">
-                Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
-            </p>
+        <div class="flex items-start sm:items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0 shadow-sm">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                    Edit Tugas
+                </h1>
+                <p class="text-sm text-slate-500 mt-0.5">
+                    Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
+                </p>
+            </div>
         </div>
 
         <a href="{{ route('guru.tugas') }}"
-            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50 transition-colors shadow-sm">
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors shadow-sm shrink-0">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                     d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -199,7 +206,7 @@
         </a>
     </div>
 
-    <div class="w-full rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+    <div class="w-full rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
 
         {{-- FORM EDIT --}}
         <form
@@ -372,9 +379,9 @@
                             id="editBtnBukaKelas"
                             class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500 transition hover:border-blue-300">
 
-                            <span id="editTeksPilihKelas">Pilih Kelas</span>
+                            <span id="editTeksPilihKelas" class="truncate">Pilih Kelas</span>
 
-                            <svg id="editIconKelas" class="h-4 w-4 transition-transform"
+                            <svg id="editIconKelas" class="h-4 w-4 shrink-0 transition-transform"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                     d="m19 9-7 7-7-7" />
@@ -404,7 +411,7 @@
                             @foreach($pengampuKelases as $pk)
                             <label
                                 class="itemPengampuEdit flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white p-3 transition hover:border-blue-300 hover:bg-blue-50/70"
-                                data-tingkat="{{ preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}"
+                                data-tingkat="{{ $pk->kelas?->tingkatan ?? preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}"
                                 data-mapel="{{ (string) ($pk->guruMapel?->mapel_id ?? '') }}">
 
                                 <input type="radio"
@@ -693,7 +700,7 @@
                     type="submit"
                     form="formHapusTugasEdit"
                     onclick="return confirm('Yakin ingin menghapus tugas ini?')"
-                    class="inline-flex items-center justify-center rounded-xl border border-red-100 bg-red-50 px-5 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
+                    class="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-100 cursor-pointer">
                     Hapus Tugas
                 </button>
 
@@ -704,7 +711,7 @@
                     </a>
 
                     <button type="submit"
-                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98]">
+                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98] cursor-pointer">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M5 13l4 4L19 7" />
@@ -771,7 +778,7 @@
                 nilaiTingkat.forEach(nilai => {
                     const option = document.createElement('option');
                     option.value = nilai;
-                    option.textContent = 'Kelas ' + nilai;
+                    option.textContent = 'Tingkat ' + nilai;
                     tingkat.appendChild(option);
                 });
             }
