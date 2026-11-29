@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\UserDeviceToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -16,9 +17,11 @@ class AuthController extends Controller
     public function login(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'login'    => ['required', 'string'],
-            'password' => ['required', 'string'],
+            'login'       => ['required', 'string'],
+            'password'    => ['required', 'string'],
             'device_name' => ['nullable', 'string'],
+            'fcm_token'   => ['nullable', 'string', 'max:512'],
+            'platform'    => ['nullable', 'string', 'in:android,ios,web'],
         ]);
 
         if ($validator->fails()) {
@@ -42,6 +45,18 @@ class AuthController extends Controller
 
         // Hapus token sebelumnya agar hanya satu sesi mobile yang aktif per akun
         $revokedTokensCount = $user->tokens()->delete();
+
+        // Bersihkan FCM token perangkat lama milik user agar tidak salah kirim notifikasi
+        $user->deviceTokens()->delete();
+
+        if ($request->filled('fcm_token')) {
+            UserDeviceToken::registerForUser(
+                $user->id,
+                (string) $request->input('fcm_token'),
+                (string) $request->input('platform', 'android'),
+                $deviceName
+            );
+        }
 
         $token = $user->createToken($deviceName)->plainTextToken;
 
@@ -103,7 +118,21 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        $token = $request->user()?->currentAccessToken();
+        $user = $request->user();
+        $fcmToken = trim((string) $request->input('fcm_token', ''));
+
+        if ($user) {
+            if ($fcmToken !== '') {
+                UserDeviceToken::query()
+                    ->where('user_id', $user->id)
+                    ->where('fcm_token', $fcmToken)
+                    ->delete();
+            } else {
+                $user->deviceTokens()->delete();
+            }
+        }
+
+        $token = $user?->currentAccessToken();
         if ($token && method_exists($token, 'delete')) {
             $token->delete();
         }
