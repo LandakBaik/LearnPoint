@@ -30,8 +30,9 @@ class QuizController extends Controller
             ->paginate(12)
             ->withQueryString();
 
-        // Pengampu kelas untuk dropdown pilihan kelas
+        // Pengampu kelas untuk dropdown pilihan kelas (hanya periode akademik aktif)
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
             ->get();
 

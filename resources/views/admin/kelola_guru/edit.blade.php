@@ -298,7 +298,7 @@
                 <p class="text-xs text-gray-500 mt-0.5">Penugasan mengajar aktif untuk guru {{ $guru->nama }}.</p>
             </div>
             <span class="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-bold">
-                {{ $guru->guruMapels()->has('pengampuKelases')->count() }} Mata Pelajaran ({{ $guru->pengampuKelases->count() }} Kelas)
+                {{ $guru->guruMapels()->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count() }} Mata Pelajaran ({{ $guru->pengampuKelases->count() }} Kelas)
             </span>
         </div>
 

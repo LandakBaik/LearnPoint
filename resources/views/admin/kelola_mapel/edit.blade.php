@@ -265,7 +265,7 @@
                 <p class="text-xs text-slate-500 mt-0.5">Seluruh tenaga pendidik yang saat ini mengajar mapel ini pada masing-masing kelas.</p>
             </div>
             <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-bold border border-blue-100">
-                {{ $mapel->guruMapels()->has('pengampuKelases')->count() }} Guru ({{ $mapel->pengampuKelases->count() }} Kelas)
+                {{ $mapel->guruMapels()->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count() }} Guru ({{ $mapel->pengampuKelases->count() }} Kelas)
             </span>
         </div>
 

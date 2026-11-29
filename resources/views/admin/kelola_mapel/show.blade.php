@@ -77,7 +77,7 @@
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $mapel->guruMapels()->has('pengampuKelases')->count() }} Guru</div>
+            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $mapel->guruMapels()->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count() }} Guru</div>
             <p class="text-[11px] text-slate-400 mt-1">Mengajar di {{ $mapel->pengampuKelases->count() }} kelas</p>
         </div>
     </div>

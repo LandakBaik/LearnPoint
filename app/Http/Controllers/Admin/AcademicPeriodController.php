@@ -20,7 +20,11 @@ class AcademicPeriodController extends Controller
     public function index(Request $request)
     {
         $activePeriod = $this->periodService->getActivePeriod();
-        $periods = AcademicPeriod::withCount(['anggotaKelases', 'pengampuKelases', 'kelasPeriods'])
+        $periods = AcademicPeriod::withCount([
+                'anggotaKelases',
+                'pengampuKelases',
+                'kelasPeriods' => fn ($q) => $q->where(fn ($sub) => $sub->whereNotNull('guru_id')->orWhereNotNull('jadwal')),
+            ])
             ->orderByDesc('tahun_ajaran')
             ->orderByRaw("CASE WHEN semester = 'genap' THEN 2 ELSE 1 END DESC")
             ->get();

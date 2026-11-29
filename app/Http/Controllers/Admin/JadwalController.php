@@ -24,10 +24,16 @@ class JadwalController extends Controller
             ->latest()
             ->get();
 
-        // 2. Data Jadwal Guru (dari Guru & GuruMapel yang aktif mengajar di kelas)
+        // 2. Data Jadwal Guru (dari GuruMapel aktif periode berjalan atau yang sudah memiliki jadwal)
         $gurus = Guru::with([
             'guruMapels' => function ($q) {
-                $q->has('pengampuKelases')->with(['mapel', 'pengampuKelases.kelas']);
+                $q->where(function ($sub) {
+                    $sub->whereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod())
+                        ->orWhereNotNull('jadwal');
+                })->with([
+                    'mapel',
+                    'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with('kelas'),
+                ]);
             }
         ])->latest()->get();
 
@@ -125,30 +131,29 @@ class JadwalController extends Controller
             $mapelName = $guruMapel->mapel->nama_mapel ?? 'Mata Pelajaran';
             $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
         }
-        // 3. Fallback jika tidak memilih spesifik
+        // 3. Fallback jika tidak memilih spesifik (hanya izinkan bila guru punya tepat 1 mapel aktif)
         else {
-            $firstGm = $guru->guruMapels()->has('pengampuKelases')->first();
-            if ($firstGm) {
-                if ($firstGm->jadwal && Storage::disk('public')->exists($firstGm->jadwal)) {
-                    Storage::disk('public')->delete($firstGm->jadwal);
+            $activeGuruMapels = $guru->guruMapels()
+                ->whereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod())
+                ->get();
+
+            if ($activeGuruMapels->count() !== 1) {
+                if (Storage::disk('public')->exists($path)) {
+                    Storage::disk('public')->delete($path);
                 }
-                $firstGm->update(['jadwal' => $path]);
-                $mapelName = $firstGm->mapel->nama_mapel ?? 'Mata Pelajaran';
-                $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
-            } else {
-                $firstMapel = Mapel::first();
-                if ($firstMapel) {
-                    $gm = GuruMapel::firstOrCreate([
-                        'guru_id'  => $guru->id,
-                        'mapel_id' => $firstMapel->id,
-                    ]);
-                    if ($gm->jadwal && Storage::disk('public')->exists($gm->jadwal)) {
-                        Storage::disk('public')->delete($gm->jadwal);
-                    }
-                    $gm->update(['jadwal' => $path]);
-                }
-                $message = "Foto jadwal mengajar untuk Guru {$guru->nama} berhasil diunggah!";
+
+                return back()->withInput()->withErrors([
+                    'mapel_id' => 'Silakan pilih mata pelajaran yang akan diunggah jadwalnya.',
+                ]);
             }
+
+            $firstGm = $activeGuruMapels->first();
+            if ($firstGm->jadwal && Storage::disk('public')->exists($firstGm->jadwal)) {
+                Storage::disk('public')->delete($firstGm->jadwal);
+            }
+            $firstGm->update(['jadwal' => $path]);
+            $mapelName = $firstGm->mapel->nama_mapel ?? 'Mata Pelajaran';
+            $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
         }
 
         return redirect()->route('admin.jadwal.index', ['tab' => 'guru'])

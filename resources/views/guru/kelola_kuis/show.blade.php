@@ -52,8 +52,8 @@
         allKeys: ['a', 'b', 'c', 'd'],
 
         editQuizData: {
-            judul: '{{ addslashes($quiz->judul) }}',
-            deskripsi: '{{ addslashes($quiz->deskripsi ?? '') }}',
+            judul: @js($quiz->judul),
+            deskripsi: @js($quiz->deskripsi ?? ''),
             pengampu_kelas_id: '{{ $quiz->pengampu_kelas_id }}',
             asset: '{{ (int) ($quiz->asset ?? 0) }}',
             kesulitan_aktif: {{ json_encode($quiz->kesulitan_aktif_array) }},

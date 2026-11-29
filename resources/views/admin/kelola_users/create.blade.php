@@ -37,10 +37,10 @@
                     required 
                     maxlength="100"
                     placeholder="Contoh: Budi Santoso, M.Pd."
-                    oninput="this.value = this.value.replace(/[^a-zA-Z\s\.,]/g, '')"
+                    oninput="this.value = this.value.replace(/[^a-zA-Z\s\.,'\-]/g, '')"
                     class="w-full px-4 py-2.5 rounded-xl border @error('name') border-rose-400 bg-rose-50/30 @else border-slate-200 bg-slate-50/50 @enderror text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800"
                 >
-                <p class="text-[11px] text-slate-400 mt-1">Hanya boleh berisi huruf, spasi, koma (,), dan titik (.) (maks. 100 karakter).</p>
+                <p class="text-[11px] text-slate-400 mt-1">Hanya boleh berisi huruf, spasi, koma (,), titik (.), apostrof ('), dan tanda hubung (-) (maks. 100 karakter).</p>
                 @error('name')
                     <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
                 @enderror
@@ -122,10 +122,10 @@
                 </select>
             </div>
 
-            <!-- Tautan ke Data Guru (Kondisional jika role == guru) -->
+            <!-- Tautan ke Data Guru (Wajib jika role == guru) -->
             <div x-show="selectedRole === 'guru'" x-transition class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200/80 space-y-2">
-                <label for="guru_id" class="block text-xs font-bold uppercase tracking-wider text-blue-900">Hubungkan dengan Data Guru (Opsional)</label>
-                <select id="guru_id" name="guru_id" class="w-full px-4 py-2.5 text-xs rounded-xl border border-blue-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                <label for="guru_id" class="block text-xs font-bold uppercase tracking-wider text-blue-900">Hubungkan dengan Data Guru <span class="text-rose-500">*</span></label>
+                <select id="guru_id" name="guru_id" :disabled="selectedRole !== 'guru'" :required="selectedRole === 'guru'" class="w-full px-4 py-2.5 text-xs rounded-xl border border-blue-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
                     <option value="">-- Pilih Data Guru yang Belum Memiliki Akun --</option>
                     @foreach($unlinkedGurus as $g)
                         <option value="{{ $g->id }}" {{ old('guru_id') == $g->id ? 'selected' : '' }}>
@@ -133,13 +133,16 @@
                         </option>
                     @endforeach
                 </select>
-                <p class="text-[11px] text-blue-700 font-medium">Jika dipilih, akun ini akan langsung dapat mengelola tugas dan melihat jadwal mengajar guru tersebut.</p>
+                @error('guru_id')
+                    <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                @enderror
+                <p class="text-[11px] text-blue-700 font-medium">Akun guru wajib dihubungkan dengan data guru agar dapat mengelola materi, tugas, kuis, dan ujian.</p>
             </div>
 
-            <!-- Tautan ke Data Siswa (Kondisional jika role == siswa) -->
+            <!-- Tautan ke Data Siswa (Wajib jika role == siswa) -->
             <div x-show="selectedRole === 'siswa'" x-transition class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
-                <label for="siswa_id" class="block text-xs font-bold uppercase tracking-wider text-emerald-900">Hubungkan dengan Data Siswa (Opsional)</label>
-                <select id="siswa_id" name="siswa_id" class="w-full px-4 py-2.5 text-xs rounded-xl border border-emerald-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                <label for="siswa_id" class="block text-xs font-bold uppercase tracking-wider text-emerald-900">Hubungkan dengan Data Siswa <span class="text-rose-500">*</span></label>
+                <select id="siswa_id" name="siswa_id" :disabled="selectedRole !== 'siswa'" :required="selectedRole === 'siswa'" class="w-full px-4 py-2.5 text-xs rounded-xl border border-emerald-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
                     <option value="">-- Pilih Data Siswa yang Belum Memiliki Akun --</option>
                     @foreach($unlinkedSiswas as $s)
                         <option value="{{ $s->id }}" {{ old('siswa_id') == $s->id ? 'selected' : '' }}>
@@ -147,7 +150,10 @@
                         </option>
                     @endforeach
                 </select>
-                <p class="text-[11px] text-emerald-700 font-medium">Jika dipilih, akun siswa ini akan langsung terhubung ke materi, tugas, dan jadwal kelasnya.</p>
+                @error('siswa_id')
+                    <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                @enderror
+                <p class="text-[11px] text-emerald-700 font-medium">Akun siswa wajib dihubungkan dengan data siswa agar terhubung ke materi, tugas, dan jadwal kelasnya.</p>
             </div>
 
             <!-- Action Buttons -->

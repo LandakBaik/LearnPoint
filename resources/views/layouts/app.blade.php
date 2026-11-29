@@ -190,7 +190,9 @@
             @if(session('csv_errors'))
                 @php
                     $csvErrList = session('csv_errors');
-                    $htmlList = '<div style="text-align: left; font-size: 12px; background-color: #fef2f2; padding: 12px; border-radius: 10px; border: 1px solid #fecaca; max-height: 200px; overflow-y: auto; font-family: monospace; color: #b91c1c;">';
+                    $csvSummary = session('error') ?? 'Terdapat data tidak valid pada file CSV.';
+                    $htmlList = '<p style="font-size: 13px; color: #334155; margin-bottom: 10px;">' . e($csvSummary) . '</p>';
+                    $htmlList .= '<div style="text-align: left; font-size: 12px; background-color: #fef2f2; padding: 12px; border-radius: 10px; border: 1px solid #fecaca; max-height: 200px; overflow-y: auto; font-family: monospace; color: #b91c1c;">';
                     foreach ($csvErrList as $err) {
                         $htmlList .= '<div style="margin-bottom: 4px;">&bull; ' . e($err) . '</div>';
                     }
@@ -199,7 +201,6 @@
                 Swal.fire({
                     icon: 'error',
                     title: 'Import CSV Dibatalkan',
-                    text: {!! json_encode(session('error') ?? 'Terdapat data tidak valid pada file CSV.') !!},
                     html: {!! json_encode($htmlList) !!},
                     confirmButtonColor: '#ef4444',
                     confirmButtonText: 'Tutup & Perbaiki CSV',
@@ -212,6 +213,21 @@
                     text: {!! json_encode(session('error')) !!},
                     confirmButtonColor: '#ef4444',
                     confirmButtonText: 'Mengerti'
+                });
+            @elseif($errors->any())
+                @php
+                    $valErrHtml = '<div style="text-align: left; font-size: 12px; background-color: #fef2f2; padding: 12px; border-radius: 10px; border: 1px solid #fecaca; max-height: 200px; overflow-y: auto; color: #b91c1c;">';
+                    foreach ($errors->all() as $errMsg) {
+                        $valErrHtml .= '<div style="margin-bottom: 4px;">&bull; ' . e($errMsg) . '</div>';
+                    }
+                    $valErrHtml .= '</div>';
+                @endphp
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Validasi Gagal',
+                    html: {!! json_encode($valErrHtml) !!},
+                    confirmButtonColor: '#ef4444',
+                    confirmButtonText: 'Periksa Kembali'
                 });
             @endif
 

@@ -322,8 +322,16 @@ class SiswaController extends Controller
             $siswa->update($updatePayload);
 
             // Sinkronisasi ke anggota_kelases pada periode aktif jika periode tidak terkunci
+            $effectiveStatus = $validated['status'] ?? $siswa->status ?? 'aktif';
             if (!AcademicPeriod::isCurrentLocked()) {
-                if (!empty($validated['kelas_id'])) {
+                if ($effectiveStatus !== 'aktif') {
+                    // Jangan tambahkan / pertahankan penempatan kelas baru di periode aktif untuk siswa nonaktif/lulus/pindah
+                    if (empty($validated['kelas_id'])) {
+                        AnggotaKelas::where('siswa_id', $siswa->id)
+                            ->where('academic_period_id', $activePeriod->id)
+                            ->delete();
+                    }
+                } elseif (!empty($validated['kelas_id'])) {
                     AnggotaKelas::updateOrCreate(
                         [
                             'siswa_id'           => $siswa->id,
@@ -354,6 +362,19 @@ class SiswaController extends Controller
                     }
                 }
                 $siswa->user->update($userUpdate);
+
+                // Cabut sesi aktif & token jika status siswa diubah menjadi non-aktif (lulus/pindah/nonaktif)
+                if (($userUpdate['status'] ?? null) === 'nonaktif') {
+                    if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
+                        DB::table('sessions')->where('user_id', $siswa->user->id)->delete();
+                    }
+                    if (\Illuminate\Support\Facades\Schema::hasTable('personal_access_tokens')) {
+                        DB::table('personal_access_tokens')
+                            ->where('tokenable_type', User::class)
+                            ->where('tokenable_id', $siswa->user->id)
+                            ->delete();
+                    }
+                }
             }
         });
 
@@ -471,6 +492,8 @@ class SiswaController extends Controller
                 $rowErrors[] = 'Nama siswa wajib diisi.';
             } elseif (mb_strlen($nama) > 100) {
                 $rowErrors[] = 'Nama siswa maksimal 100 karakter.';
+            } elseif (!preg_match("/^[a-zA-Z\s\.,'\-]+$/u", $nama)) {
+                $rowErrors[] = "Nama siswa '{$nama}' hanya boleh berisi huruf, spasi, titik, koma, apostrof, atau tanda hubung.";
             }
 
             if (empty($rawNis)) {
@@ -543,6 +566,8 @@ class SiswaController extends Controller
                 : ($nama ? mb_substr('Wali Murid ' . $nama, 0, 100) : 'Wali Murid');
             if (mb_strlen($wali) > 100) {
                 $rowErrors[] = 'Nama wali murid maksimal 100 karakter.';
+            } elseif ($hasCustomWali && !preg_match("/^[a-zA-Z\s\.,'\-]+$/u", $wali)) {
+                $rowErrors[] = "Nama wali murid '{$wali}' hanya boleh berisi huruf, spasi, titik, koma, apostrof, atau tanda hubung.";
             }
 
             $rawNohp = $nohpIdx !== false ? trim($row[$nohpIdx] ?? '') : '';

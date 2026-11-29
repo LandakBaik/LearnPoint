@@ -32,10 +32,10 @@
                     value="{{ old('name', $user->name) }}" 
                     required 
                     maxlength="100"
-                    oninput="this.value = this.value.replace(/[^a-zA-Z\s\.,]/g, '')"
+                    oninput="this.value = this.value.replace(/[^a-zA-Z\s\.,'\-]/g, '')"
                     class="w-full px-4 py-2.5 rounded-xl border @error('name') border-rose-400 bg-rose-50/30 @else border-slate-200 bg-slate-50/50 @enderror text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800"
                 >
-                <p class="text-[11px] text-slate-400 mt-1">Hanya boleh berisi huruf, spasi, koma (,), dan titik (.) (maks. 100 karakter).</p>
+                <p class="text-[11px] text-slate-400 mt-1">Hanya boleh berisi huruf, spasi, koma (,), titik (.), apostrof ('), dan tanda hubung (-) (maks. 100 karakter).</p>
                 @error('name')
                     <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
                 @enderror
@@ -137,28 +137,34 @@
 
             <!-- Tautan ke Data Guru -->
             <div x-show="selectedRole === 'guru'" x-transition class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200/80 space-y-2">
-                <label for="guru_id" class="block text-xs font-bold uppercase tracking-wider text-blue-900">Hubungkan dengan Data Guru (Opsional)</label>
-                <select id="guru_id" name="guru_id" class="w-full px-4 py-2.5 text-xs rounded-xl border border-blue-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
-                    <option value="">-- Tidak Terhubung ke Guru Tertentu --</option>
+                <label for="guru_id" class="block text-xs font-bold uppercase tracking-wider text-blue-900">Hubungkan dengan Data Guru <span class="text-rose-500">*</span></label>
+                <select id="guru_id" name="guru_id" :disabled="selectedRole !== 'guru'" :required="selectedRole === 'guru'" class="w-full px-4 py-2.5 text-xs rounded-xl border border-blue-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                    <option value="">-- Pilih Data Guru --</option>
                     @foreach($unlinkedGurus as $g)
                         <option value="{{ $g->id }}" {{ old('guru_id', $user->guru_id) == $g->id ? 'selected' : '' }}>
                             {{ $g->nama }} (NUPTK: {{ $g->nuptk }})
                         </option>
                     @endforeach
                 </select>
+                @error('guru_id')
+                    <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                @enderror
             </div>
 
             <!-- Tautan ke Data Siswa -->
             <div x-show="selectedRole === 'siswa'" x-transition class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-2">
-                <label for="siswa_id" class="block text-xs font-bold uppercase tracking-wider text-emerald-900">Hubungkan dengan Data Siswa (Opsional)</label>
-                <select id="siswa_id" name="siswa_id" class="w-full px-4 py-2.5 text-xs rounded-xl border border-emerald-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
-                    <option value="">-- Tidak Terhubung ke Siswa Tertentu --</option>
+                <label for="siswa_id" class="block text-xs font-bold uppercase tracking-wider text-emerald-900">Hubungkan dengan Data Siswa <span class="text-rose-500">*</span></label>
+                <select id="siswa_id" name="siswa_id" :disabled="selectedRole !== 'siswa'" :required="selectedRole === 'siswa'" class="w-full px-4 py-2.5 text-xs rounded-xl border border-emerald-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500">
+                    <option value="">-- Pilih Data Siswa --</option>
                     @foreach($unlinkedSiswas as $s)
                         <option value="{{ $s->id }}" {{ old('siswa_id', $user->siswa_id) == $s->id ? 'selected' : '' }}>
                             {{ $s->nama_siswa }} (NIS: {{ $s->nis }} - Kelas: {{ $s->kelas->nama_kelas ?? '-' }})
                         </option>
                     @endforeach
                 </select>
+                @error('siswa_id')
+                    <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                @enderror
             </div>
 
             <!-- Action Buttons -->

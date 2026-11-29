@@ -19,7 +19,7 @@ class MapelController extends Controller
     {
         $query = Mapel::query()->withCount([
             'guruMapels' => function ($q) {
-                $q->has('pengampuKelases');
+                $q->whereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod());
             }
         ]);
 
@@ -34,7 +34,7 @@ class MapelController extends Controller
 
         if ($request->filled('filter')) {
             if ($request->filter === 'punya_pengampu') {
-                $query->has('pengampuKelases');
+                $query->whereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod());
             } elseif ($request->filter === 'kkm_tinggi') {
                 $query->orderByDesc('kkm');
             }
@@ -44,7 +44,7 @@ class MapelController extends Controller
 
         $totalMapel = Mapel::count();
         $avgKkm = round(Mapel::avg('kkm') ?? 75, 1);
-        $totalAlokasi = \App\Models\PengampuKelas::count();
+        $totalAlokasi = \App\Models\PengampuKelas::currentPeriod()->count();
 
         return view('admin.kelola_mapel.index', compact('mapels', 'totalMapel', 'avgKkm', 'totalAlokasi'));
     }
@@ -84,7 +84,9 @@ class MapelController extends Controller
      */
     public function show(Mapel $mapel)
     {
-        $mapel->load(['pengampuKelases.guruMapel.guru', 'pengampuKelases.kelas']);
+        $mapel->load([
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.guru', 'kelas']),
+        ]);
 
         $gurus = Guru::orderBy('nama', 'asc')->get();
         $kelases = Kelas::orderBy('tingkatan', 'asc')->orderBy('nama_kelas', 'asc')->get();
@@ -97,7 +99,9 @@ class MapelController extends Controller
      */
     public function edit(Mapel $mapel)
     {
-        $mapel->load(['pengampuKelases.guruMapel.guru', 'pengampuKelases.kelas']);
+        $mapel->load([
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.guru', 'kelas']),
+        ]);
         $gurus = Guru::orderBy('nama', 'asc')->get();
         $kelases = Kelas::orderBy('tingkatan', 'asc')->orderBy('nama_kelas', 'asc')->get();
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicPeriod;
 use App\Models\Guru;
 use App\Models\Kelas;
 use App\Models\Mapel;
@@ -16,7 +17,22 @@ class KelasController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Kelas::query()->with(['guru', 'siswas', 'anggotaKelases.siswa'])->withCount('pengampuKelases');
+        $currentPeriodId = AcademicPeriod::currentId();
+
+        $query = Kelas::query()
+            ->with([
+                'guru',
+                'siswas' => fn ($q) => $q
+                    ->when($currentPeriodId, fn ($pq) => $pq->wherePivot('academic_period_id', $currentPeriodId))
+                    ->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status')),
+                'anggotaKelases' => fn ($q) => $q
+                    ->when($currentPeriodId, fn ($aq) => $aq->where('academic_period_id', $currentPeriodId))
+                    ->whereHas('siswa', fn ($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
+                    ->with('siswa'),
+            ])
+            ->withCount([
+                'pengampuKelases' => fn ($q) => $q->currentPeriod(),
+            ]);
 
         if ($request->filled('tingkatan')) {
             $query->where('tingkatan', $request->tingkatan);
@@ -71,20 +87,29 @@ class KelasController extends Controller
     {
         // Parameter binding route 'kelas' returns $kela
         $kelas = $kela;
+        $currentPeriodId = AcademicPeriod::currentId();
+
         $kelas->load([
             'guru',
-            'siswas',
-            'anggotaKelases.siswa',
-            'pengampuKelases' => fn($q) => $q->withCount(['materis', 'tugases', 'quizzes', 'ujians']),
-            'pengampuKelases.guruMapel.guru',
-            'pengampuKelases.guruMapel.mapel',
+            'siswas' => fn ($q) => $q
+                ->when($currentPeriodId, fn ($pq) => $pq->wherePivot('academic_period_id', $currentPeriodId))
+                ->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status')),
+            'anggotaKelases' => fn ($q) => $q
+                ->when($currentPeriodId, fn ($aq) => $aq->where('academic_period_id', $currentPeriodId))
+                ->whereHas('siswa', fn ($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
+                ->with('siswa'),
+            'pengampuKelases' => fn ($q) => $q
+                ->currentPeriod()
+                ->withCount(['materis', 'tugases', 'quizzes', 'ujians'])
+                ->with(['guruMapel.guru', 'guruMapel.mapel']),
         ]);
 
         $allGurus = Guru::orderBy('nama', 'asc')->get();
         $allMapels = Mapel::orderBy('nama_mapel', 'asc')->get();
 
-        // Daftar penugasan kelas lain untuk mendeteksi fitur Tukar Kelas (Swap) antar guru di mapel yang sama
+        // Daftar penugasan kelas lain pada periode aktif untuk mendeteksi fitur Tukar Kelas (Swap) antar guru di mapel yang sama
         $otherPengampus = \App\Models\PengampuKelas::with(['guruMapel.guru', 'guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->where('kelas_id', '!=', $kelas->id)
             ->get()
             ->map(fn($pk) => [
