@@ -230,5 +230,8 @@ class DatabaseSeeder extends Seeder
 
             \App\Models\Inventory::initializeDefaultInventory($s);
         }
+
+        // 10. Seeder Ujian Evaluasi Dummy (Guru Amba)
+        $this->call(UjianSeeder::class);
     }
 }
