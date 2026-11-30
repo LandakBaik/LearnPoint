@@ -482,8 +482,12 @@ class QuizService
             ? ['nonaktif', 'pindah']
             : ['nonaktif', 'lulus', 'pindah'];
 
-        $siswas = $kelas->siswas()
-            ->when($periodId !== null, fn ($q) => $q->wherePivot('academic_period_id', $periodId))
+        $siswasQuery = $kelas->siswas();
+        if ($periodId !== null) {
+            $siswasQuery->wherePivot('academic_period_id', $periodId);
+        }
+
+        $siswas = $siswasQuery
             ->when($mapel, fn ($q) => $q->forMapel($mapel))
             ->where(function ($q) use ($excludedStatuses, $isHistoricalPeriod, $siswaIdsWithNilai) {
                 $q->whereNull('siswas.status')
