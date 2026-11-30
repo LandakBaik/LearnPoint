@@ -185,7 +185,7 @@
                         <tr class="bg-gray-50 border-b border-gray-200 text-[11px] font-extrabold text-gray-500 uppercase">
                             <th class="py-3.5 px-4 w-10 text-center">No</th>
                             <th class="py-3.5 px-4 min-w-[200px]">Nama Siswa</th>
-                            <th class="py-3.5 px-4 w-28">NISN</th>
+                            <th class="py-3.5 px-4 w-28">NIS</th>
                             @forelse($ujianRegulers as $idxUjian => $u)
                                 <th class="py-3.5 px-4 text-center min-w-[120px] border-l border-gray-100">
                                     <div class="text-gray-800 font-black truncate max-w-[140px] mx-auto" title="{{ $u->judul }}">
@@ -285,7 +285,7 @@
                         <tr class="bg-gray-50 border-b border-gray-200 text-[11px] font-extrabold text-gray-500 uppercase">
                             <th class="py-3.5 px-4 w-10 text-center">No</th>
                             <th class="py-3.5 px-4">Nama Siswa</th>
-                            <th class="py-3.5 px-4">NISN</th>
+                            <th class="py-3.5 px-4">NIS</th>
                             <th class="py-3.5 px-4 text-center">Benar / Salah PG</th>
                             <th class="py-3.5 px-4 text-center">Skor PG</th>
                             <th class="py-3.5 px-4 text-center">Skor Essay</th>

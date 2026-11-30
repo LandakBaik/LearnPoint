@@ -161,7 +161,7 @@
                 <tr>
                     <th style="width: 4%;">No</th>
                     <th style="width: 24%;">Nama Siswa</th>
-                    <th style="width: 12%;">NISN</th>
+                    <th style="width: 12%;">NIS</th>
                     @forelse($ujianRegulers as $u)
                         <th style="width: {{ $lebarPerUjian }}%;">
                             {{ $u->judul }}<br>
@@ -219,7 +219,7 @@
                 <tr>
                     <th style="width: 4%;">No</th>
                     <th style="width: 24%;">Nama Siswa</th>
-                    <th style="width: 11%;">NISN</th>
+                    <th style="width: 11%;">NIS</th>
                     <th style="width: 9%;">PG (B/S)</th>
                     <th style="width: 8%;">Skor PG</th>
                     <th style="width: 9%;">Skor Essay</th>
