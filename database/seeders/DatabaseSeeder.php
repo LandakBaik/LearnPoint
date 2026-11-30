@@ -14,13 +14,13 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // 1. Akun Admin / Operator
+        // 1. Akun Admin / Operator (password: operator1234)
         User::updateOrCreate(
             ['email' => 'admin@gmail.com'],
             [
                 'name'     => 'Admin Operator',
                 'username' => 'admin',
-                'password' => Hash::make('1234'),
+                'password' => Hash::make('operator1234'),
                 'role'     => 'operator',
                 'status'   => 'aktif',
             ]

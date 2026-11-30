@@ -160,6 +160,14 @@ class User extends Authenticatable
         return ($this->status ?? 'aktif') === 'aktif';
     }
 
+    /**
+     * Menghasilkan password default otomatis sesuai role pengguna (contoh: guru1234, siswa1234, operator1234, kepala_sekolah1234).
+     */
+    public static function defaultPasswordForRole(string $role): string
+    {
+        return strtolower(trim($role)) . '1234';
+    }
+
     public function getNipAttribute(): ?string
     {
         if ($this->isGuru()) {

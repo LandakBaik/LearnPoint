@@ -214,14 +214,14 @@
                     <p class="text-xs text-indigo-700 mt-0.5 leading-relaxed" x-show="statusKepegawaian === 'pegawai_tetap'">
                         Akun login untuk guru Pegawai Tetap akan otomatis dibuatkan oleh sistem dengan rincian:<br>
                         <span class="font-bold text-indigo-900">Username: NIP</span> &bull; 
-                        <span class="font-bold text-indigo-900">Password: NIP</span> &bull; 
+                        <span class="font-bold text-indigo-900">Password: guru1234</span> &bull; 
                         <span class="font-bold text-indigo-900">Email: NIP@guru.learnpoint.sch.id</span> &bull; 
                         <span class="font-bold text-emerald-700">Status: Aktif</span>
                     </p>
                     <p class="text-xs text-indigo-700 mt-0.5 leading-relaxed" x-show="statusKepegawaian === 'honorer'" style="display: none;">
                         Akun login untuk guru Honorer akan otomatis dibuatkan dari nama guru (contoh: <span class="font-bold text-indigo-900">ahmad.fauzi</span>, atau <span class="font-bold text-indigo-900">ahmad.fauzi1</span> jika nama sama):<br>
                         <span class="font-bold text-indigo-900">Username: generate dari nama</span> &bull; 
-                        <span class="font-bold text-indigo-900">Password: sama dengan username</span> &bull; 
+                        <span class="font-bold text-indigo-900">Password: guru1234</span> &bull; 
                         <span class="font-bold text-emerald-700">Status: Aktif</span>
                     </p>
                 </div>

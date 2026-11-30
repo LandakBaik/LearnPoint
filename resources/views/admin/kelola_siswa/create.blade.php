@@ -238,7 +238,7 @@
                     <p class="text-xs text-emerald-700 mt-0.5 leading-relaxed">
                         Akun login untuk siswa ini akan dibuatkan otomatis oleh sistem dengan rincian:<br>
                         <span class="font-bold text-emerald-900">Username: NIS</span> &bull; 
-                        <span class="font-bold text-emerald-900">Password: NIS</span> &bull; 
+                        <span class="font-bold text-emerald-900">Password: siswa1234</span> &bull; 
                         <span class="font-bold text-emerald-900">Email: NIS@siswa.learnpoint.sch.id</span> &bull; 
                         <span class="font-bold text-emerald-800">Status Akun: Mengikuti Status Siswa (Aktif / Nonaktif)</span>
                     </p>

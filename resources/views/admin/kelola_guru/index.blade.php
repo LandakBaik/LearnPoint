@@ -386,7 +386,7 @@
                     </div>
                     <p class="text-blue-700 text-[11px] leading-relaxed">
                         * Nilai <code class="font-bold">status_kepegawaian</code>: <code class="font-bold">pegawai_tetap</code> (NIP wajib 18 digit) atau <code class="font-bold">honorer</code> (NIP boleh kosong). Jika kolom <code class="font-bold">status_kepegawaian</code> tidak disertakan, baris dengan NIP terisi otomatis menjadi Pegawai Tetap dan NIP kosong menjadi Honorer.<br>
-                        * Akun otomatis dibuat: Pegawai Tetap menggunakan NIP sebagai username &amp; password; Honorer di-generate dari nama (contoh: <code class="font-bold">ahmad.fauzi</code>).
+                        * Akun otomatis dibuat: Pegawai Tetap menggunakan NIP sebagai username; Honorer di-generate dari nama (contoh: <code class="font-bold">ahmad.fauzi</code>); Password default: <code class="font-bold">guru1234</code>.
                     </p>
                     <div class="pt-1">
                         <a href="{{ route('guru.template-csv') }}" class="text-blue-800 font-bold underline hover:text-blue-900 flex items-center gap-1">

@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\Hash;
 class SiswaSeeder extends Seeder
 {
     /**
-     * Seeder data dummy siswa untuk pengujian (mencakup lintas kelas & agama).
+     * Seeder 200 data dummy siswa yang terbagi merata ke seluruh kelas (7A-9E).
+     * - 1 akun demo utama: Budi Siswa (username: siswa, email: siswa@gmail.com, password: siswa1234)
+     * - 199 akun siswa tambahan: NIS 260002 s.d. 260200 (username: NIS, password: siswa1234)
      */
     public function run(): void
     {
@@ -24,163 +26,144 @@ class SiswaSeeder extends Seeder
             $activePeriodId = AcademicPeriod::currentId();
             Item::ensureDefaultCatalog();
 
-            $fallbackKelas = Kelas::orderBy('tingkatan')->orderBy('nama_kelas')->first();
+            $kelases = Kelas::orderBy('tingkatan')->orderBy('nama_kelas')->get()->values();
+            if ($kelases->isEmpty()) {
+                return;
+            }
 
-            $students = [
-                [
-                    'nis'           => '12345',
-                    'nama_siswa'    => 'Budi Siswa',
-                    'email'         => 'siswa@gmail.com',
-                    'username'      => 'siswa',
-                    'alamat'        => 'Jl. Pendidikan No. 123, Jember',
-                    'tanggal_lahir' => '2013-01-10',
-                    'jenis_kelamin' => 'L',
-                    'agama'         => 'Islam',
-                    'wali_murid'    => 'Orang Tua Budi',
-                    'nohp_wali'     => '081234567890',
-                    'kelas'         => '7A',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12346',
-                    'nama_siswa'    => 'Daniel Pratama',
-                    'email'         => 'daniel@gmail.com',
-                    'username'      => 'daniel',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2013-02-14',
-                    'jenis_kelamin' => 'L',
-                    'agama'         => 'Kristen',
-                    'wali_murid'    => 'Yohanes Pratama',
-                    'nohp_wali'     => '081234567891',
-                    'kelas'         => '7A',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12347',
-                    'nama_siswa'    => 'Maria Fransiska',
-                    'email'         => 'maria@gmail.com',
-                    'username'      => 'maria',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2013-04-20',
-                    'jenis_kelamin' => 'P',
-                    'agama'         => 'Katolik',
-                    'wali_murid'    => 'Antonius Susanto',
-                    'nohp_wali'     => '081234567892',
-                    'kelas'         => '7A',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12348',
-                    'nama_siswa'    => 'Siti Aisyah',
-                    'email'         => 'aisyah@gmail.com',
-                    'username'      => 'aisyah',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2013-06-10',
-                    'jenis_kelamin' => 'P',
-                    'agama'         => 'Islam',
-                    'wali_murid'    => 'Ahmad Fauzi',
-                    'nohp_wali'     => '081234567893',
-                    'kelas'         => '7B',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12349',
-                    'nama_siswa'    => 'Made Wirawan',
-                    'email'         => 'made@gmail.com',
-                    'username'      => 'made',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2013-08-05',
-                    'jenis_kelamin' => 'L',
-                    'agama'         => 'Hindu',
-                    'wali_murid'    => 'Wayan Sudarta',
-                    'nohp_wali'     => '081234567894',
-                    'kelas'         => '7B',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12350',
-                    'nama_siswa'    => 'Kevin Wijaya',
-                    'email'         => 'kevin@gmail.com',
-                    'username'      => 'kevin',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2013-09-18',
-                    'jenis_kelamin' => 'L',
-                    'agama'         => 'Buddha',
-                    'wali_murid'    => 'Hendra Wijaya',
-                    'nohp_wali'     => '081234567895',
-                    'kelas'         => '7C',
-                    'angkatan'      => 2026,
-                ],
-                [
-                    'nis'           => '12351',
-                    'nama_siswa'    => 'Mei Ling',
-                    'email'         => 'meiling@gmail.com',
-                    'username'      => 'meiling',
-                    'alamat'        => 'Jl. Pendidikan Jember',
-                    'tanggal_lahir' => '2012-11-22',
-                    'jenis_kelamin' => 'P',
-                    'agama'         => 'Konghucu',
-                    'wali_murid'    => 'Budi Hartono',
-                    'nohp_wali'     => '081234567896',
-                    'kelas'         => '8A',
-                    'angkatan'      => 2025,
-                ],
-                [
-                    'nis'           => '12352',
-                    'nama_siswa'    => 'Rizky Ramadhan',
-                    'email'         => 'rizky@gmail.com',
-                    'username'      => 'rizky',
-                    'alamat'        => 'Jl. Koptu Berlian, Sumbersari, Jember',
-                    'tanggal_lahir' => '2011-07-15',
-                    'jenis_kelamin' => 'L',
-                    'agama'         => 'Islam',
-                    'wali_murid'    => 'Slamet Ramadhan',
-                    'nohp_wali'     => '081234567897',
-                    'kelas'         => '9A',
-                    'angkatan'      => 2024,
-                ],
+            // Hash password sekali di luar loop agar proses seeding 200 siswa tetap sangat cepat
+            $defaultPasswordHash = Hash::make('siswa1234');
+
+            $maleFirstNames = [
+                'Ahmad', 'Aditya', 'Bagas', 'Bima', 'Candra', 'Dafa', 'Dimas', 'Eko', 'Fajar', 'Farhan',
+                'Galih', 'Gilang', 'Hafiz', 'Hendra', 'Ilham', 'Irfan', 'Joko', 'Kevin', 'Luthfi', 'Mahendra',
+                'Naufal', 'Pandu', 'Rafi', 'Raka', 'Rendi', 'Reza', 'Rizky', 'Satria', 'Taufik', 'Wahyu',
+                'Yoga', 'Yusuf', 'Zaki', 'Arif', 'Bayu', 'Danu', 'Fikri', 'Haris', 'Nanda', 'Rama',
             ];
 
-            foreach ($students as $item) {
+            $femaleFirstNames = [
+                'Aisyah', 'Alya', 'Amelia', 'Anisa', 'Aulia', 'Bunga', 'Citra', 'Desi', 'Dewi', 'Dina',
+                'Eka', 'Farah', 'Fitri', 'Gita', 'Hana', 'Indah', 'Intan', 'Kartika', 'Keyla', 'Laras',
+                'Lestari', 'Maya', 'Melati', 'Nabila', 'Nadia', 'Nisa', 'Putri', 'Rahma', 'Rani', 'Riska',
+                'Salsa', 'Sari', 'Siti', 'Syifa', 'Tiara', 'Vina', 'Wulan', 'Yulia', 'Zahra', 'Nayla',
+            ];
+
+            $lastNames = [
+                'Pratama', 'Saputra', 'Wijaya', 'Santoso', 'Hidayat', 'Nugroho', 'Ramadhan', 'Kurniawan',
+                'Setiawan', 'Permana', 'Maulana', 'Wibowo', 'Firmansyah', 'Gunawan', 'Hartono', 'Kusuma',
+                'Lestari', 'Maharani', 'Oktaviani', 'Puspita', 'Rahmawati', 'Safitri', 'Utami', 'Wulandari',
+                'Anggraini', 'Cahyani', 'Handayani', 'Mulyani', 'Novita', 'Suryani',
+            ];
+
+            $parentFirstNames = [
+                'Slamet', 'Bambang', 'Agus', 'Hendra', 'Suyanto', 'Mulyono', 'Supriyadi', 'Sutrisno',
+                'Ahmad', 'Yohanes', 'Antonius', 'Wayan', 'Budi', 'Siti', 'Sri', 'Endang', 'Rina', 'Wati',
+            ];
+
+            $streets = [
+                'Jl. Koptu Berlian', 'Jl. Kalimantan', 'Jl. Jawa', 'Jl. Mastrip', 'Jl. Karimata',
+                'Jl. Sumatra', 'Jl. PB Sudirman', 'Jl. Gajah Mada', 'Jl. Sultan Agung', 'Jl. Hayam Wuruk',
+                'Jl. Basuki Rahmat', 'Jl. Letjen Panjaitan', 'Jl. Riau', 'Jl. Trunojoyo', 'Jl. Ahmad Yani',
+            ];
+
+            $districts = ['Sumbersari', 'Patrang', 'Kaliwates', 'Pakusari', 'Arjasa'];
+
+            // Distribusi agama realistis (mayoritas Islam + variasi Kristen, Katolik, Hindu, Buddha, Konghucu)
+            $agamaPool = [
+                'Islam', 'Islam', 'Islam', 'Islam', 'Islam', 'Islam', 'Islam', 'Islam',
+                'Islam', 'Islam', 'Islam', 'Islam', 'Islam', 'Islam', 'Islam',
+                'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu',
+            ];
+
+            $totalStudents = 200;
+            $kelasCount = $kelases->count();
+
+            for ($i = 0; $i < $totalStudents; $i++) {
+                $targetKelas = $kelases[$i % $kelasCount];
+                $tingkatan = (int) ($targetKelas->tingkatan ?? 7);
+
+                // Tahun angkatan & rentang tahun lahir realistis sesuai tingkatan kelas
+                $angkatan = match ($tingkatan) {
+                    9       => 2024,
+                    8       => 2025,
+                    default => 2026,
+                };
+                $birthYear = $angkatan - 13;
+                $birthMonth = ($i % 12) + 1;
+                $birthDay = (($i * 7) % 28) + 1;
+                $tanggalLahir = sprintf('%04d-%02d-%02d', $birthYear, $birthMonth, $birthDay);
+
+                if ($i === 0) {
+                    // Akun demo utama tetap dipertahankan
+                    $nis = '12345';
+                    $namaSiswa = 'Budi Siswa';
+                    $jenisKelamin = 'L';
+                    $agama = 'Islam';
+                    $username = 'siswa';
+                    $email = 'siswa@gmail.com';
+                    $waliMurid = 'Orang Tua Budi';
+                    $nohpWali = '081234567890';
+                    $alamat = 'Jl. Pendidikan No. 123, Sumbersari, Jember';
+                } else {
+                    $nis = (string) (260001 + $i); // 260002 .. 260200 (6 digit)
+                    $isMale = ($i % 2 === 1);
+                    $jenisKelamin = $isMale ? 'L' : 'P';
+
+                    $firstPool = $isMale ? $maleFirstNames : $femaleFirstNames;
+                    $firstName = $firstPool[intdiv($i, 2) % count($firstPool)];
+                    $lastName = $lastNames[($i + intdiv($i, count($firstPool)) * 3) % count($lastNames)];
+                    $namaSiswa = "{$firstName} {$lastName}";
+
+                    $agama = $agamaPool[$i % count($agamaPool)];
+                    $username = $nis;
+                    $email = "{$nis}@siswa.learnpoint.sch.id";
+
+                    $parentFirst = $parentFirstNames[$i % count($parentFirstNames)];
+                    $waliMurid = "{$parentFirst} {$lastName}";
+                    $nohpWali = '0812' . str_pad((string) (34560000 + $i), 8, '0', STR_PAD_LEFT);
+
+                    $street = $streets[$i % count($streets)];
+                    $district = $districts[$i % count($districts)];
+                    $houseNo = ($i % 150) + 1;
+                    $alamat = "{$street} No. {$houseNo}, {$district}, Jember";
+                }
+
                 $siswa = Siswa::updateOrCreate(
-                    ['nis' => $item['nis']],
+                    ['nis' => $nis],
                     [
-                        'nama_siswa'    => $item['nama_siswa'],
-                        'alamat'        => $item['alamat'],
-                        'tanggal_lahir' => $item['tanggal_lahir'],
-                        'jenis_kelamin' => $item['jenis_kelamin'],
-                        'agama'         => $item['agama'],
-                        'wali_murid'    => $item['wali_murid'],
-                        'nohp_wali'     => $item['nohp_wali'],
-                        'angkatan'      => $item['angkatan'],
+                        'nama_siswa'    => $namaSiswa,
+                        'alamat'        => $alamat,
+                        'tanggal_lahir' => $tanggalLahir,
+                        'jenis_kelamin' => $jenisKelamin,
+                        'agama'         => $agama,
+                        'wali_murid'    => $waliMurid,
+                        'nohp_wali'     => $nohpWali,
+                        'angkatan'      => $angkatan,
                         'status'        => 'aktif',
                     ]
                 );
 
                 User::updateOrCreate(
-                    ['email' => $item['email']],
+                    ['email' => $email],
                     [
-                        'name'     => $item['nama_siswa'],
-                        'username' => $item['username'],
-                        'password' => Hash::make('1234'),
+                        'name'     => $namaSiswa,
+                        'username' => $username,
+                        'password' => $defaultPasswordHash,
                         'role'     => 'siswa',
                         'status'   => 'aktif',
                         'siswa_id' => $siswa->id,
                     ]
                 );
 
-                $targetKelas = Kelas::where('nama_kelas', $item['kelas'])->first() ?? $fallbackKelas;
-                if ($targetKelas) {
-                    AnggotaKelas::updateOrCreate(
-                        [
-                            'siswa_id'           => $siswa->id,
-                            'academic_period_id' => $activePeriodId,
-                        ],
-                        [
-                            'kelas_id' => $targetKelas->id,
-                        ]
-                    );
-                }
+                AnggotaKelas::updateOrCreate(
+                    [
+                        'siswa_id'           => $siswa->id,
+                        'academic_period_id' => $activePeriodId,
+                    ],
+                    [
+                        'kelas_id' => $targetKelas->id,
+                    ]
+                );
 
                 Inventory::initializeDefaultInventory($siswa);
             }

@@ -45,13 +45,13 @@ class Smpn14JemberSeeder extends Seeder
                 $period->update(['is_active' => true]);
             }
 
-            // 2. Akun Kepala Sekolah (No. 1 — Jabatan: KS, Gol: IV/c)
+            // 2. Akun Kepala Sekolah (No. 1 — Jabatan: KS, Gol: IV/c, password: kepala_sekolah1234)
             User::updateOrCreate(
                 ['username' => '197606011999122002'],
                 [
                     'name'     => 'Tutuk Pancaningtyas S, S.Pd',
                     'email'    => '197606011999122002@learnpoint.sch.id',
-                    'password' => Hash::make('197606011999122002'),
+                    'password' => Hash::make('kepala_sekolah1234'),
                     'role'     => 'kepala_sekolah',
                     'status'   => 'aktif',
                     'guru_id'  => null,
@@ -91,6 +91,7 @@ class Smpn14JemberSeeder extends Seeder
 
             /** @var array<int, Guru> $gurusByKode */
             $gurusByKode = [];
+            $defaultGuruPasswordHash = Hash::make('guru1234');
 
             foreach ($guruDefinitions as $kode => $item) {
                 if ($item['nip'] !== null) {
@@ -117,13 +118,14 @@ class Smpn14JemberSeeder extends Seeder
 
                 $gurusByKode[$kode] = $guru;
 
-                // Buat / sinkronkan akun login guru
+                // Buat / sinkronkan akun login guru (password default: guru1234)
                 $existingUser = User::where('guru_id', $guru->id)->first();
                 if ($existingUser) {
                     $existingUser->update([
-                        'name'   => $guru->nama,
-                        'role'   => 'guru',
-                        'status' => 'aktif',
+                        'name'     => $guru->nama,
+                        'password' => $defaultGuruPasswordHash,
+                        'role'     => 'guru',
+                        'status'   => 'aktif',
                     ]);
                 } else {
                     $username = $item['status_kepegawaian'] === Guru::STATUS_PEGAWAI_TETAP
@@ -135,7 +137,7 @@ class Smpn14JemberSeeder extends Seeder
                         [
                             'name'     => $guru->nama,
                             'email'    => $username . '@guru.learnpoint.sch.id',
-                            'password' => Hash::make($username),
+                            'password' => $defaultGuruPasswordHash,
                             'role'     => 'guru',
                             'status'   => 'aktif',
                             'guru_id'  => $guru->id,
