@@ -334,4 +334,37 @@ class GuruNipAndProfileTest extends TestCase
         $response->assertSessionHasNoErrors();
         $this->assertEquals('0812345678901', $guru->fresh()->nomor_telepon);
     }
+
+    public function test_smpn14_jember_seeder_populates_complete_and_idempotent_school_data(): void
+    {
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        // Jalankan kedua kalinya untuk memastikan seluruh seeder idempotent (tidak error / duplikat)
+        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+
+        $this->assertEquals(1, User::where('role', 'operator')->where('username', 'admin')->count());
+        $this->assertEquals(1, User::where('role', 'kepala_sekolah')->where('username', '197606011999122002')->count());
+        $this->assertEquals(23, Guru::count());
+        $this->assertEquals(19, Guru::where('status_kepegawaian', Guru::STATUS_PEGAWAI_TETAP)->whereNotNull('nip')->count());
+        $this->assertEquals(4, Guru::where('status_kepegawaian', Guru::STATUS_HONORER)->whereNull('nip')->count());
+        $this->assertEquals(23, User::where('role', 'guru')->count());
+        $this->assertEquals(13, \App\Models\Mapel::count());
+        $this->assertEquals(15, \App\Models\Kelas::whereNotNull('guru_id')->count());
+        $this->assertEquals(195, \App\Models\PengampuKelas::count());
+        $this->assertEquals(8, \App\Models\Siswa::count());
+        $this->assertEquals(8, User::where('role', 'siswa')->count());
+        $this->assertGreaterThanOrEqual(10, \App\Models\Materi::count());
+        $this->assertGreaterThanOrEqual(20, \App\Models\Tugas::count());
+        $this->assertGreaterThanOrEqual(10, \App\Models\Ujian::count());
+        $this->assertGreaterThanOrEqual(30, \App\Models\Soal::count());
+
+        // Pastikan guru dummy lama tidak lagi ada
+        $this->assertDatabaseMissing('gurus', ['nama' => 'Amba']);
+        $this->assertDatabaseMissing('kelases', ['nama_kelas' => 'VII IPA 1']);
+
+        // Cek username otomatis guru honorer
+        $this->assertDatabaseHas('users', ['username' => 'achmad.effendi', 'role' => 'guru']);
+        $this->assertDatabaseHas('users', ['username' => 'naufal.teguh.wijaya', 'role' => 'guru']);
+        $this->assertDatabaseHas('users', ['username' => 'puja.septi.pradani', 'role' => 'guru']);
+        $this->assertDatabaseHas('users', ['username' => 'dwi.putri.hastutiningsih', 'role' => 'guru']);
+    }
 }
