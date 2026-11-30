@@ -22,9 +22,13 @@ class KelasController extends Controller
         $query = Kelas::query()
             ->with([
                 'guru',
-                'siswas' => fn ($q) => $q
-                    ->when($currentPeriodId, fn ($pq) => $pq->wherePivot('academic_period_id', $currentPeriodId))
-                    ->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status')),
+                'siswas' => function ($q) use ($currentPeriodId) {
+                    if ($currentPeriodId) {
+                        $q->wherePivot('academic_period_id', $currentPeriodId);
+                    }
+
+                    $q->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status'));
+                },
                 'anggotaKelases' => fn ($q) => $q
                     ->when($currentPeriodId, fn ($aq) => $aq->where('academic_period_id', $currentPeriodId))
                     ->whereHas('siswa', fn ($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
@@ -91,9 +95,13 @@ class KelasController extends Controller
 
         $kelas->load([
             'guru',
-            'siswas' => fn ($q) => $q
-                ->when($currentPeriodId, fn ($pq) => $pq->wherePivot('academic_period_id', $currentPeriodId))
-                ->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status')),
+            'siswas' => function ($q) use ($currentPeriodId) {
+                if ($currentPeriodId) {
+                    $q->wherePivot('academic_period_id', $currentPeriodId);
+                }
+
+                $q->where(fn ($sq) => $sq->where('siswas.status', 'aktif')->orWhereNull('siswas.status'));
+            },
             'anggotaKelases' => fn ($q) => $q
                 ->when($currentPeriodId, fn ($aq) => $aq->where('academic_period_id', $currentPeriodId))
                 ->whereHas('siswa', fn ($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
