@@ -464,7 +464,9 @@ class MonitoringGuruService
             return [
                 'guru_id' => $guru->id,
                 'nama_guru' => $guru->nama ?? $guru->user?->name ?? ('Guru #' . $guru->id),
-                'nuptk' => $guru->nuptk ?? '-',
+                'nip' => $guru->nip ?? '-',
+                'status_kepegawaian' => $guru->status_kepegawaian ?? Guru::STATUS_PEGAWAI_TETAP,
+                'status_kepegawaian_label' => $guru->status_kepegawaian_label,
                 'email' => $guru->user?->email ?? '-',
                 'status_akun' => $guru->status ?? 'aktif',
                 'wali_kelas' => ($waliKelasByGuru[$guru->id] ?? null)?->nama_kelas,
@@ -519,7 +521,7 @@ class MonitoringGuruService
             $needle = mb_strtolower($search);
             $filteredRows = $filteredRows->filter(function (array $r) use ($needle) {
                 return str_contains(mb_strtolower((string) $r['nama_guru']), $needle)
-                    || str_contains(mb_strtolower((string) $r['nuptk']), $needle);
+                    || str_contains(mb_strtolower((string) $r['nip']), $needle);
             })->values();
         }
 

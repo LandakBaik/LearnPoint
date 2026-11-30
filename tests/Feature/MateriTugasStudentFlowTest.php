@@ -28,12 +28,12 @@ class MateriTugasStudentFlowTest extends TestCase
         $kelasDelapan = Kelas::create(['nama_kelas' => '8-A', 'tingkatan' => 8]);
         $guru = Guru::create([
             'nama' => 'Guru Index',
-            'nuptk' => '1234567890123452',
+            'nip' => '198501012010011002',
             'status' => 'aktif',
         ]);
         $guruLain = Guru::create([
             'nama' => 'Guru Lain',
-            'nuptk' => '1234567890123453',
+            'nip' => '198501012010011003',
             'status' => 'aktif',
         ]);
         $guruUser = User::factory()->create([
@@ -134,7 +134,7 @@ class MateriTugasStudentFlowTest extends TestCase
         ]);
         $guru = Guru::create([
             'nama' => 'Guru Uji',
-            'nuptk' => '1234567890123451',
+            'nip' => '198501012010011001',
             'status' => 'aktif',
         ]);
         $mapel = Mapel::create([

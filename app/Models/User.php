@@ -160,17 +160,12 @@ class User extends Authenticatable
         return ($this->status ?? 'aktif') === 'aktif';
     }
 
-    public function getNuptkAttribute(): ?string
-    {
-        if ($this->isGuru()) {
-            return $this->guru?->nuptk ?? $this->username;
-        }
-        return null;
-    }
-
     public function getNipAttribute(): ?string
     {
-        return $this->nuptk;
+        if ($this->isGuru()) {
+            return $this->guru?->nip;
+        }
+        return null;
     }
 
     public function getTanggalLahirAttribute(): ?string

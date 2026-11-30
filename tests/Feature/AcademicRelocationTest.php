@@ -28,8 +28,8 @@ class AcademicRelocationTest extends TestCase
 
     public function test_studi_kasus_1_swap_guru_serah_terima_preserves_tugas_and_grades(): void
     {
-        $guruSaya = Guru::create(['nuptk' => '1111222233334441', 'nama' => 'Guru Saya']);
-        $guruAbim = Guru::create(['nuptk' => '1111222233334442', 'nama' => 'Guru Abim']);
+        $guruSaya = Guru::create(['nip' => '198111222233334441', 'nama' => 'Guru Saya']);
+        $guruAbim = Guru::create(['nip' => '198111222233334442', 'nama' => 'Guru Abim']);
 
         $mapel = Mapel::create(['nama_mapel' => 'Matematika', 'kkm' => 75]);
         $kelas7A = Kelas::create(['nama_kelas' => '7A', 'tingkatan' => 7]);
@@ -86,7 +86,7 @@ class AcademicRelocationTest extends TestCase
 
     public function test_studi_kasus_2a_relocate_same_class_different_mapel_keeps_grades(): void
     {
-        $guru = Guru::create(['nuptk' => '2222333344445555', 'nama' => 'Guru Multi Mapel']);
+        $guru = Guru::create(['nip' => '198222333344445555', 'nama' => 'Guru Multi Mapel']);
         $mapelIpa = Mapel::create(['nama_mapel' => 'IPA', 'kkm' => 75]);
         $mapelBing = Mapel::create(['nama_mapel' => 'Bahasa Inggris', 'kkm' => 75]);
         $kelas7A = Kelas::create(['nama_kelas' => '7A', 'tingkatan' => 7]);
@@ -139,7 +139,7 @@ class AcademicRelocationTest extends TestCase
         Power::ensureDefaultCatalog();
         $power = Power::first();
 
-        $guru = Guru::create(['nuptk' => '3333444455556666', 'nama' => 'Guru Kuis']);
+        $guru = Guru::create(['nip' => '198333444455556666', 'nama' => 'Guru Kuis']);
         $mapel = Mapel::create(['nama_mapel' => 'IPA', 'kkm' => 75]);
         $kelas7A = Kelas::create(['nama_kelas' => '7A', 'tingkatan' => 7]);
         $kelas7B = Kelas::create(['nama_kelas' => '7B', 'tingkatan' => 7]);

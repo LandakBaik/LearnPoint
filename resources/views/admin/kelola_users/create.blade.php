@@ -129,7 +129,7 @@
                     <option value="">-- Pilih Data Guru yang Belum Memiliki Akun --</option>
                     @foreach($unlinkedGurus as $g)
                         <option value="{{ $g->id }}" {{ old('guru_id') == $g->id ? 'selected' : '' }}>
-                            {{ $g->nama }} (NUPTK: {{ $g->nuptk }})
+                            {{ $g->nama }} ({{ $g->nip ? 'NIP: ' . $g->nip : 'Honorer' }})
                         </option>
                     @endforeach
                 </select>

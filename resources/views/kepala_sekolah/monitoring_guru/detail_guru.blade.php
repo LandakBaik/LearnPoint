@@ -72,7 +72,7 @@
                         </span>
                     </div>
                     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1.5">
-                        <span>NUPTK: <strong class="text-slate-700">{{ $guru->nuptk ?? '-' }}</strong></span>
+                        <span>NIP: <strong class="text-slate-700">{{ $guru->nip ?? '-' }}</strong> ({{ $guru->status_kepegawaian_label }})</span>
                         <span>Email: <strong class="text-slate-700">{{ $guru->user?->email ?? '-' }}</strong></span>
                         @php
                             $waliKelasAktif = array_key_exists('waliKelas', get_defined_vars()) ? $waliKelas : $guru->kelas;

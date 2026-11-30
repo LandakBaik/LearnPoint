@@ -39,8 +39,8 @@ class GuruRekapNilaiTest extends TestCase
         $kelas7B = Kelas::create(['nama_kelas' => '7-B', 'tingkatan' => 7]);
         $kelas7C = Kelas::create(['nama_kelas' => '7-C', 'tingkatan' => 7]);
 
-        $guruA = Guru::create(['nama' => 'Guru Alpha', 'nuptk' => '1111222233334444', 'status' => 'aktif']);
-        $guruB = Guru::create(['nama' => 'Guru Beta', 'nuptk' => '5555666677778888', 'status' => 'aktif']);
+        $guruA = Guru::create(['nama' => 'Guru Alpha', 'nip' => '198111222233334444', 'status' => 'aktif']);
+        $guruB = Guru::create(['nama' => 'Guru Beta', 'nip' => '198555666677778888', 'status' => 'aktif']);
 
         $userGuruA = User::factory()->create([
             'name'    => 'Guru Alpha',

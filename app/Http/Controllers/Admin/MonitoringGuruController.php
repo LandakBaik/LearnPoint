@@ -102,7 +102,8 @@ class MonitoringGuruController extends Controller
 
             fputcsv($handle, [
                 'No',
-                'NUPTK',
+                'NIP',
+                'Status Kepegawaian',
                 'Nama Guru',
                 'Wali Kelas',
                 'Mata Pelajaran',
@@ -129,7 +130,8 @@ class MonitoringGuruController extends Controller
 
                 fputcsv($handle, [
                     $i + 1,
-                    $row['nuptk'],
+                    $row['nip'],
+                    $row['status_kepegawaian_label'] ?? 'Pegawai Tetap',
                     $row['nama_guru'],
                     $row['wali_kelas'] ?? '-',
                     implode(', ', $row['mapel_list']) ?: '-',

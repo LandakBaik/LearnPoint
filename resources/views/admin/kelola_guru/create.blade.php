@@ -5,6 +5,7 @@
 @section('content')
 <div class="max-w-3xl mx-auto space-y-6" 
     x-data="{ 
+        statusKepegawaian: '{{ old('status_kepegawaian', 'pegawai_tetap') }}',
         assignments: [],
         existingPengampus: {{ $existingPengampus->toJson() }},
         allClassIds: {{ $kelases->pluck('id')->toJson() }},
@@ -111,28 +112,54 @@
                 @enderror
             </div>
 
-            <!-- NUPTK Guru (Wajib 16 Digit Angka) -->
-            <div>
-                <label for="nuptk" class="block text-sm font-bold text-gray-700 mb-1">Nomor Unik Pendidik dan Tenaga Kependidikan (NUPTK) <span class="text-rose-500">*</span></label>
-                <input 
-                    type="text" 
-                    id="nuptk" 
-                    name="nuptk" 
-                    inputmode="numeric"
-                    pattern="[0-9]{16}"
-                    minlength="16"
-                    maxlength="16"
-                    oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 16);"
-                    value="{{ old('nuptk') }}" 
-                    required 
-                    placeholder="Contoh: 1234567890123456 (Tepat 16 digit angka)"
-                    class="w-full px-4 py-2.5 rounded-xl border @error('nuptk') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                <p class="text-xs text-gray-500 mt-1">NUPTK harus tepat 16 digit angka.</p>
+            <!-- Grid: Status Kepegawaian & NIP -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Status Kepegawaian -->
+                <div>
+                    <label for="status_kepegawaian" class="block text-sm font-bold text-gray-700 mb-1">Status Kepegawaian <span class="text-rose-500">*</span></label>
+                    <select 
+                        id="status_kepegawaian" 
+                        name="status_kepegawaian" 
+                        x-model="statusKepegawaian"
+                        required
+                        class="w-full px-4 py-2.5 rounded-xl border @error('status_kepegawaian') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                        <option value="pegawai_tetap">Pegawai Tetap</option>
+                        <option value="honorer">Honorer</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1" x-text="statusKepegawaian === 'pegawai_tetap' ? 'Pegawai Tetap wajib mengisi NIP (18 digit).' : 'Guru Honorer boleh mengosongkan NIP.'"></p>
+                    @error('status_kepegawaian')
+                        <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
 
-                @error('nuptk')
-                    <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
-                @enderror
+                <!-- NIP Guru -->
+                <div>
+                    <label for="nip" class="block text-sm font-bold text-gray-700 mb-1">
+                        Nomor Induk Pegawai (NIP)
+                        <span x-show="statusKepegawaian === 'pegawai_tetap'" class="text-rose-500">*</span>
+                        <span x-show="statusKepegawaian === 'honorer'" class="text-xs font-normal text-gray-400">(Opsional)</span>
+                    </label>
+                    <input 
+                        type="text" 
+                        id="nip" 
+                        name="nip" 
+                        inputmode="numeric"
+                        pattern="[0-9]{18}"
+                        minlength="18"
+                        maxlength="18"
+                        oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 18);"
+                        value="{{ old('nip') }}" 
+                        :required="statusKepegawaian === 'pegawai_tetap'"
+                        :placeholder="statusKepegawaian === 'pegawai_tetap' ? 'Contoh: 198501012010011005 (18 digit)' : 'Kosongkan jika belum memiliki NIP'"
+                        class="w-full px-4 py-2.5 rounded-xl border @error('nip') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                    <p class="text-xs text-gray-500 mt-1" x-text="statusKepegawaian === 'pegawai_tetap' ? 'NIP harus tepat 18 digit angka.' : 'Boleh dikosongkan. Jika diisi, harus tepat 18 digit angka.'"></p>
+
+                    @error('nip')
+                        <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
             </div>
 
             <!-- Grid: Jenis Kelamin & Nomor Telepon -->
@@ -184,11 +211,17 @@
                 </div>
                 <div>
                     <h4 class="text-xs font-extrabold uppercase tracking-wider text-indigo-900">Akun Pengguna Dibuat Otomatis</h4>
-                    <p class="text-xs text-indigo-700 mt-0.5 leading-relaxed">
-                        Akun login untuk guru ini akan otomatis dibuatkan oleh sistem dengan rincian:<br>
-                        <span class="font-bold text-indigo-900">Username: NUPTK</span> &bull; 
-                        <span class="font-bold text-indigo-900">Password: NUPTK</span> &bull; 
-                        <span class="font-bold text-indigo-900">Email: NUPTK@guru.learnpoint.sch.id</span> &bull; 
+                    <p class="text-xs text-indigo-700 mt-0.5 leading-relaxed" x-show="statusKepegawaian === 'pegawai_tetap'">
+                        Akun login untuk guru Pegawai Tetap akan otomatis dibuatkan oleh sistem dengan rincian:<br>
+                        <span class="font-bold text-indigo-900">Username: NIP</span> &bull; 
+                        <span class="font-bold text-indigo-900">Password: NIP</span> &bull; 
+                        <span class="font-bold text-indigo-900">Email: NIP@guru.learnpoint.sch.id</span> &bull; 
+                        <span class="font-bold text-emerald-700">Status: Aktif</span>
+                    </p>
+                    <p class="text-xs text-indigo-700 mt-0.5 leading-relaxed" x-show="statusKepegawaian === 'honorer'" style="display: none;">
+                        Akun login untuk guru Honorer akan otomatis dibuatkan dari nama guru (contoh: <span class="font-bold text-indigo-900">ahmad.fauzi</span>, atau <span class="font-bold text-indigo-900">ahmad.fauzi1</span> jika nama sama):<br>
+                        <span class="font-bold text-indigo-900">Username: generate dari nama</span> &bull; 
+                        <span class="font-bold text-indigo-900">Password: sama dengan username</span> &bull; 
                         <span class="font-bold text-emerald-700">Status: Aktif</span>
                     </p>
                 </div>

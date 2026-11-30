@@ -29,8 +29,8 @@ class DatabaseSeeder extends Seeder
 
         // 2. Akun Guru (Amba)
         $guru = Guru::firstOrCreate(
-            ['nuptk' => '1234567890123456'],
-            ['nama' => 'Amba']
+            ['nip' => '198501012010011001'],
+            ['nama' => 'Amba', 'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP]
         );
 
         User::updateOrCreate(

@@ -345,7 +345,7 @@
                     </div>
                     <div class="min-w-0">
                         <p class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 transition-colors truncate">Data Guru</p>
-                        <p class="text-[11px] text-slate-400 truncate">Kelola pengajar &amp; NUPTK</p>
+                        <p class="text-[11px] text-slate-400 truncate">Kelola pengajar &amp; NIP</p>
                     </div>
                 </div>
                 <span class="text-slate-300 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all text-xs font-bold shrink-0">&rarr;</span>

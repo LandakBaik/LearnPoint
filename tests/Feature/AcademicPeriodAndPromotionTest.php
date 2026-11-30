@@ -194,7 +194,7 @@ class AcademicPeriodAndPromotionTest extends TestCase
         $operator = $this->operator();
         $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7]);
         $guru = Guru::create([
-            'nuptk'  => '198001012005011001',
+            'nip'    => '198001012005011001',
             'nama'   => 'Pak Budi',
             'status' => 'aktif',
         ]);
@@ -296,8 +296,8 @@ class AcademicPeriodAndPromotionTest extends TestCase
     public function test_wali_kelas_and_jadwal_are_isolated_per_academic_period(): void
     {
         $operator = $this->operator();
-        $guruA = Guru::create(['nuptk' => '1111111111111111', 'nama' => 'Wali Kelas A', 'status' => 'aktif']);
-        $guruB = Guru::create(['nuptk' => '2222222222222222', 'nama' => 'Wali Kelas B', 'status' => 'aktif']);
+        $guruA = Guru::create(['nip' => '198101012005011001', 'nama' => 'Wali Kelas A', 'status' => 'aktif']);
+        $guruB = Guru::create(['nip' => '198201012005011002', 'nama' => 'Wali Kelas B', 'status' => 'aktif']);
 
         $period1 = AcademicPeriod::current(); // 2026/2027 ganjil
         $kelas7A = Kelas::create([
@@ -430,8 +430,8 @@ class AcademicPeriodAndPromotionTest extends TestCase
     public function test_copy_wali_kelas_avoids_duplicate_guru_id_collision_and_preserves_inactive_source_snapshot(): void
     {
         $operator = $this->operator();
-        $guruSame = Guru::create(['nuptk' => '3333333333333333', 'nama' => 'Pak Rangkap', 'status' => 'aktif']);
-        $guruOther = Guru::create(['nuptk' => '4444444444444444', 'nama' => 'Bu Baru', 'status' => 'aktif']);
+        $guruSame = Guru::create(['nip' => '198301012005011003', 'nama' => 'Pak Rangkap', 'status' => 'aktif']);
+        $guruOther = Guru::create(['nip' => '198401012005011004', 'nama' => 'Bu Baru', 'status' => 'aktif']);
 
         $period1 = AcademicPeriod::current(); // 2026/2027 ganjil
         $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7, 'guru_id' => $guruSame->id]);

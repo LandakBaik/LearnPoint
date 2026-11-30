@@ -43,7 +43,7 @@ class QuizPowerTest extends TestCase
 
         // Buat data Guru, Mapel, Kelas, dan PengampuKelas untuk pengujian terisolasi
         $guru = Guru::create([
-            'nuptk' => '9988776655443322',
+            'nip' => '198998877665544332',
             'nama' => 'Guru Tester Power',
         ]);
 
@@ -759,7 +759,7 @@ class QuizPowerTest extends TestCase
 
         // Siswa di kelas berbeda tetapi tingkatan sama (Tingkatan 7) dengan banner space_hero
         $guru7B = Guru::create([
-            'nuptk' => '9988776655443323',
+            'nip' => '198998877665544333',
             'nama'  => 'Guru Wali 7B',
         ]);
 
@@ -808,7 +808,7 @@ class QuizPowerTest extends TestCase
 
         // Siswa tingkatan berbeda (Tingkatan 8) tidak boleh masuk leaderboard Tingkatan 7
         $guru8A = Guru::create([
-            'nuptk' => '9988776655443324',
+            'nip' => '198998877665544334',
             'nama'  => 'Guru Wali 8A',
         ]);
 

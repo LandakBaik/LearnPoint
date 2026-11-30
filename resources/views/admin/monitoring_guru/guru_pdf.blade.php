@@ -63,8 +63,8 @@
             <td style="width: 30%;">: {{ $guru->kelas?->nama_kelas ?? '-' }}</td>
         </tr>
         <tr>
-            <td class="font-bold">NUPTK</td>
-            <td>: {{ $guru->nuptk ?? '-' }}</td>
+            <td class="font-bold">NIP</td>
+            <td>: {{ $guru->nip ?? '-' }} ({{ $guru->status_kepegawaian_label }})</td>
             <td class="font-bold">Periode</td>
             <td>: {{ $selectedPeriod?->label ?? '-' }}</td>
         </tr>

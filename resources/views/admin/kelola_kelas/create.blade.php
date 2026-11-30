@@ -58,7 +58,7 @@
                     <option value="">-- Belum Ditentukan --</option>
                     @foreach($gurus as $g)
                         <option value="{{ $g->id }}" {{ old('guru_id') == $g->id ? 'selected' : '' }}>
-                            {{ $g->nama }} (NUPTK: {{ $g->nuptk }})
+                            {{ $g->nama }} ({{ $g->nip ? 'NIP: ' . $g->nip : 'Honorer' }})
                         </option>
                     @endforeach
                 </select>

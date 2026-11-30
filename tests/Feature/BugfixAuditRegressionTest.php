@@ -56,18 +56,18 @@ class BugfixAuditRegressionTest extends TestCase
         ]);
     }
 
-    private function createGuruWithUser(string $nuptk = '1234567890123456', string $nama = 'Guru Uji'): array
+    private function createGuruWithUser(string $nip = '198501012010011001', string $nama = 'Guru Uji'): array
     {
         $guru = Guru::create([
-            'nuptk'  => $nuptk,
+            'nip'    => $nip,
             'nama'   => $nama,
             'status' => 'aktif',
         ]);
 
         $user = User::create([
             'name'     => $nama,
-            'username' => $nuptk,
-            'email'    => $nuptk . '@guru.learnpoint.sch.id',
+            'username' => $nip,
+            'email'    => $nip . '@guru.learnpoint.sch.id',
             'password' => Hash::make('password123'),
             'role'     => 'guru',
             'status'   => 'aktif',

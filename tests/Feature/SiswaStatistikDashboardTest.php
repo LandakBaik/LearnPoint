@@ -45,7 +45,7 @@ class SiswaStatistikDashboardTest extends TestCase
 
         $guru = Guru::create([
             'nama'   => 'Budi Santoso',
-            'nuptk'  => '1234567890123456',
+            'nip'    => '198501012010011001',
             'status' => 'aktif',
         ]);
 

@@ -79,7 +79,7 @@ class JadwalController extends Controller
                     'mapel' => $pk->guruMapel?->mapel?->nama_mapel,
                     'tipe_mapel' => $pk->guruMapel?->mapel?->tipe_mapel,
                     'guru' => $pk->guruMapel?->guru?->nama,
-                    'nuptk' => $pk->guruMapel?->guru?->nuptk,
+                    'nip' => $pk->guruMapel?->guru?->nip,
                 ];
             });
 

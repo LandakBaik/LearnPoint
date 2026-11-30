@@ -30,8 +30,14 @@ class GuruController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('nama', 'like', "%{$search}%")
-                  ->orWhere('nuptk', 'like', "%{$search}%");
+                  ->orWhere('nip', 'like', "%{$search}%")
+                  ->orWhereHas('user', fn ($u) => $u->where('username', 'like', "%{$search}%"));
             });
+        }
+
+        // Filter status kepegawaian (pegawai_tetap / honorer)
+        if ($request->filled('status_kepegawaian') && in_array($request->status_kepegawaian, [Guru::STATUS_PEGAWAI_TETAP, Guru::STATUS_HONORER], true)) {
+            $query->where('status_kepegawaian', $request->status_kepegawaian);
         }
 
         // Filter berdasarkan tingkatan (7, 8, 9) pada periode aktif
@@ -96,9 +102,17 @@ class GuruController extends Controller
      */
     public function store(Request $request)
     {
+        $statusKepegawaian = $request->input('status_kepegawaian', Guru::STATUS_PEGAWAI_TETAP);
+        $isPegawaiTetap = $statusKepegawaian === Guru::STATUS_PEGAWAI_TETAP;
+
+        $nipRules = $isPegawaiTetap
+            ? ['required', 'numeric', 'digits:18', 'unique:gurus,nip']
+            : ['nullable', 'numeric', 'digits:18', 'unique:gurus,nip'];
+
         $validated = $request->validate([
             'nama'                      => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
-            'nuptk'                     => 'required|numeric|digits:16|unique:gurus,nuptk',
+            'status_kepegawaian'        => ['required', Rule::in([Guru::STATUS_PEGAWAI_TETAP, Guru::STATUS_HONORER])],
+            'nip'                       => $nipRules,
             'jenis_kelamin'             => 'nullable|in:Laki-laki,Perempuan,L,P',
             'nomor_telepon'             => 'nullable|string|regex:/^[0-9]{10,13}$/',
             'assignments'               => 'nullable|array',
@@ -107,19 +121,30 @@ class GuruController extends Controller
             'assignments.*.kelas_ids'   => 'nullable|array',
             'assignments.*.kelas_ids.*' => 'exists:kelases,id',
         ], [
-            'nama.max'            => 'Nama lengkap guru maksimal 100 karakter.',
-            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
-            'nuptk.numeric'       => 'NUPTK guru harus berupa angka.',
-            'nuptk.digits'        => 'NUPTK guru harus tepat 16 digit angka.',
-            'nuptk.unique'        => 'NUPTK ini sudah terdaftar untuk guru lain.',
-            'nomor_telepon.regex' => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
+            'nama.max'                    => 'Nama lengkap guru maksimal 100 karakter.',
+            'nama.regex'                  => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
+            'status_kepegawaian.required' => 'Status kepegawaian wajib dipilih.',
+            'status_kepegawaian.in'       => 'Status kepegawaian harus Pegawai Tetap atau Honorer.',
+            'nip.required'                => 'NIP wajib diisi untuk guru berstatus Pegawai Tetap.',
+            'nip.numeric'                 => 'NIP guru harus berupa angka.',
+            'nip.digits'                  => 'NIP guru harus tepat 18 digit angka.',
+            'nip.unique'                  => 'NIP ini sudah terdaftar untuk guru lain.',
+            'nomor_telepon.regex'         => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
         ]);
 
-        $autoEmail = $validated['nuptk'] . '@guru.learnpoint.sch.id';
-        if (User::where('username', $validated['nuptk'])->orWhere('email', $autoEmail)->exists()) {
-            return back()->withInput()->withErrors([
-                'nuptk' => 'NUPTK ini sudah digunakan sebagai username atau email pada akun pengguna lain.',
-            ]);
+        $nip = filled($validated['nip'] ?? null) ? trim((string) $validated['nip']) : null;
+
+        if ($validated['status_kepegawaian'] === Guru::STATUS_PEGAWAI_TETAP) {
+            $autoUsername = $nip;
+            $autoEmail = $autoUsername . '@guru.learnpoint.sch.id';
+            if (User::where('username', $autoUsername)->orWhere('email', $autoEmail)->exists()) {
+                return back()->withInput()->withErrors([
+                    'nip' => 'NIP ini sudah digunakan sebagai username atau email pada akun pengguna lain.',
+                ]);
+            }
+        } else {
+            $autoUsername = Guru::generateUsernameFromNama($validated['nama']);
+            $autoEmail = $autoUsername . '@guru.learnpoint.sch.id';
         }
 
         // Validasi kelengkapan dan konflik penugasan: 1 kelas hanya boleh diampu oleh 1 guru per mata pelajaran
@@ -186,21 +211,22 @@ class GuruController extends Controller
             );
         }
 
-        DB::transaction(function () use ($validated, $autoEmail) {
+        DB::transaction(function () use ($validated, $nip, $autoUsername, $autoEmail) {
             $guru = Guru::create([
-                'nama'          => $validated['nama'],
-                'nuptk'         => $validated['nuptk'],
-                'jenis_kelamin' => $validated['jenis_kelamin'] ?? null,
-                'nomor_telepon' => $validated['nomor_telepon'] ?? null,
-                'status'        => 'aktif',
+                'nama'               => $validated['nama'],
+                'nip'                => $nip,
+                'status_kepegawaian' => $validated['status_kepegawaian'],
+                'jenis_kelamin'      => $validated['jenis_kelamin'] ?? null,
+                'nomor_telepon'      => $validated['nomor_telepon'] ?? null,
+                'status'             => 'aktif',
             ]);
 
             // Auto Create Akun User Guru
             User::create([
                 'name'     => $validated['nama'],
-                'username' => $validated['nuptk'],
+                'username' => $autoUsername,
                 'email'    => $autoEmail,
-                'password' => Hash::make($validated['nuptk']),
+                'password' => Hash::make($autoUsername),
                 'role'     => 'guru',
                 'status'   => 'aktif',
                 'guru_id'  => $guru->id,
@@ -233,7 +259,7 @@ class GuruController extends Controller
             }
         });
 
-        return redirect()->route('guru.index')->with('success', 'Data guru dan akun pengguna berhasil ditambahkan secara otomatis!');
+        return redirect()->route('guru.index')->with('success', "Data guru dan akun pengguna berhasil ditambahkan! (Username & Password default: {$autoUsername})");
     }
 
     /**
@@ -295,23 +321,36 @@ class GuruController extends Controller
      */
     public function update(Request $request, Guru $guru)
     {
+        $statusKepegawaian = $request->input('status_kepegawaian', $guru->status_kepegawaian ?? Guru::STATUS_PEGAWAI_TETAP);
+        $isPegawaiTetap = $statusKepegawaian === Guru::STATUS_PEGAWAI_TETAP;
+
+        $nipRules = $isPegawaiTetap
+            ? ['required', 'numeric', 'digits:18', Rule::unique('gurus', 'nip')->ignore($guru->id)]
+            : ['nullable', 'numeric', 'digits:18', Rule::unique('gurus', 'nip')->ignore($guru->id)];
+
         $validated = $request->validate([
-            'nama'            => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
-            'nuptk'           => ['required', 'numeric', 'digits:16', Rule::unique('gurus')->ignore($guru->id)],
-            'jenis_kelamin'   => 'nullable|in:Laki-laki,Perempuan,L,P',
-            'nomor_telepon'   => 'nullable|string|regex:/^[0-9]{10,13}$/',
-            'new_mapel_id'    => 'nullable|exists:mapels,id',
-            'new_kelas_ids'   => 'nullable|array',
-            'new_kelas_ids.*' => 'exists:kelases,id',
-            'new_kelas_id'    => 'nullable|exists:kelases,id',
+            'nama'               => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
+            'status_kepegawaian' => ['required', Rule::in([Guru::STATUS_PEGAWAI_TETAP, Guru::STATUS_HONORER])],
+            'nip'                => $nipRules,
+            'jenis_kelamin'      => 'nullable|in:Laki-laki,Perempuan,L,P',
+            'nomor_telepon'      => 'nullable|string|regex:/^[0-9]{10,13}$/',
+            'new_mapel_id'       => 'nullable|exists:mapels,id',
+            'new_kelas_ids'      => 'nullable|array',
+            'new_kelas_ids.*'    => 'exists:kelases,id',
+            'new_kelas_id'       => 'nullable|exists:kelases,id',
         ], [
-            'nama.max'            => 'Nama lengkap guru maksimal 100 karakter.',
-            'nama.regex'          => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
-            'nuptk.numeric'       => 'NUPTK guru harus berupa angka.',
-            'nuptk.digits'        => 'NUPTK guru harus tepat 16 digit angka.',
-            'nuptk.unique'        => 'NUPTK ini sudah terdaftar untuk guru lain.',
-            'nomor_telepon.regex' => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
+            'nama.max'                    => 'Nama lengkap guru maksimal 100 karakter.',
+            'nama.regex'                  => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
+            'status_kepegawaian.required' => 'Status kepegawaian wajib dipilih.',
+            'status_kepegawaian.in'       => 'Status kepegawaian harus Pegawai Tetap atau Honorer.',
+            'nip.required'                => 'NIP wajib diisi untuk guru berstatus Pegawai Tetap.',
+            'nip.numeric'                 => 'NIP guru harus berupa angka.',
+            'nip.digits'                  => 'NIP guru harus tepat 18 digit angka.',
+            'nip.unique'                  => 'NIP ini sudah terdaftar untuk guru lain.',
+            'nomor_telepon.regex'         => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
         ]);
+
+        $newNip = filled($validated['nip'] ?? null) ? trim((string) $validated['nip']) : null;
 
         // Tambah penugasan baru jika dipilih
         $newKelasIds = $request->input('new_kelas_ids', []);
@@ -358,12 +397,13 @@ class GuruController extends Controller
             }
         }
 
-        $oldNuptk = $guru->nuptk;
+        $oldNip = $guru->nip;
 
-        DB::transaction(function () use ($validated, $guru, $request, $newKelasIds, $oldNuptk) {
+        DB::transaction(function () use ($validated, $guru, $request, $newKelasIds, $oldNip, $newNip) {
             $updateGuru = [
-                'nama'  => $validated['nama'],
-                'nuptk' => $validated['nuptk'],
+                'nama'               => $validated['nama'],
+                'status_kepegawaian' => $validated['status_kepegawaian'],
+                'nip'                => $newNip,
             ];
             if ($request->has('jenis_kelamin')) {
                 $updateGuru['jenis_kelamin'] = $validated['jenis_kelamin'] ?? null;
@@ -376,12 +416,17 @@ class GuruController extends Controller
             // Sinkronkan nama & username akun user jika terhubung
             if ($guru->user) {
                 $userUpdate = ['name' => $validated['nama']];
-                if ($oldNuptk !== $validated['nuptk'] && $guru->user->username === $oldNuptk) {
-                    $usernameTaken = User::where('username', $validated['nuptk'])
+                if (
+                    $validated['status_kepegawaian'] === Guru::STATUS_PEGAWAI_TETAP
+                    && $newNip !== null
+                    && $oldNip !== $newNip
+                    && ($oldNip === null || $guru->user->username === $oldNip)
+                ) {
+                    $usernameTaken = User::where('username', $newNip)
                         ->where('id', '!=', $guru->user->id)
                         ->exists();
                     if (!$usernameTaken) {
-                        $userUpdate['username'] = $validated['nuptk'];
+                        $userUpdate['username'] = $newNip;
                     }
                 }
                 $guru->user->update($userUpdate);
@@ -460,29 +505,40 @@ class GuruController extends Controller
         }, $header);
 
         $nameIdx = array_search('nama', $header) !== false ? array_search('nama', $header) : array_search('name', $header);
-        $nuptkIdx = array_search('nuptk', $header) !== false ? array_search('nuptk', $header) : array_search('nip', $header);
+        $nipIdx = array_search('nip', $header);
 
-        if ($nameIdx === false || $nuptkIdx === false) {
+        $statusIdx = false;
+        foreach (['status_kepegawaian', 'status_pegawai', 'kepegawaian', 'status'] as $statusCol) {
+            $idx = array_search($statusCol, $header);
+            if ($idx !== false) {
+                $statusIdx = $idx;
+                break;
+            }
+        }
+
+        if ($nameIdx === false || $nipIdx === false) {
             fclose($handle);
-            return back()->with('error', 'Format header CSV harus memuat: nama, nuptk');
+            return back()->with('error', 'Format header CSV harus memuat: nama, status_kepegawaian, nip (atau minimal: nama, nip).');
         }
 
         $validationErrors = [];
         $rowsToImport = [];
-        $seenNuptk = [];
+        $seenNip = [];
+        $reservedUsernames = [];
         $rowNumber = 1;
 
         while (($row = fgetcsv($handle, 1000, ',')) !== false) {
             $rowNumber++;
 
             // Skip baris kosong
-            if (empty(array_filter($row))) {
+            if (empty(array_filter($row, fn ($v) => trim((string) $v) !== ''))) {
                 continue;
             }
 
             $nama = trim($row[$nameIdx] ?? '');
-            $rawNuptk = trim($row[$nuptkIdx] ?? '');
-            $nuptk = null;
+            $rawNip = trim($row[$nipIdx] ?? '');
+            $rawStatus = $statusIdx !== false ? strtolower(trim($row[$statusIdx] ?? '')) : '';
+            $nip = null;
             $rowErrors = [];
 
             if (empty($nama)) {
@@ -493,32 +549,76 @@ class GuruController extends Controller
                 $rowErrors[] = "Nama guru '{$nama}' hanya boleh berisi huruf, spasi, titik, koma, apostrof, atau tanda hubung.";
             }
 
-            if (empty($rawNuptk)) {
-                $rowErrors[] = 'NUPTK wajib diisi.';
-            } else {
-                $nuptk = preg_replace('/[^0-9]/', '', $rawNuptk);
-                $autoEmail = $nuptk . '@guru.learnpoint.sch.id';
-                if (empty($nuptk)) {
-                    $rowErrors[] = "NUPTK '{$rawNuptk}' tidak valid (harus berupa angka).";
-                } elseif (strlen($nuptk) !== 16) {
-                    $rowErrors[] = "NUPTK '{$nuptk}' harus tepat 16 digit angka.";
-                } elseif (in_array($nuptk, $seenNuptk, true)) {
-                    $rowErrors[] = "NUPTK '{$nuptk}' duplikat dalam file CSV ini.";
-                } elseif (Guru::where('nuptk', $nuptk)->exists()) {
-                    $rowErrors[] = "NUPTK '{$nuptk}' sudah terdaftar dalam sistem.";
-                } elseif (User::where('username', $nuptk)->orWhere('email', $autoEmail)->exists()) {
-                    $rowErrors[] = "Akun pengguna dengan username/email untuk NUPTK '{$nuptk}' sudah digunakan.";
+            // Tentukan status kepegawaian:
+            // Default: gunakan kolom status_kepegawaian jika tersedia & terisi;
+            // Fallback jika header status_kepegawaian tidak ada / kosong: NIP terisi => pegawai_tetap, NIP kosong => honorer.
+            if ($statusIdx !== false && $rawStatus !== '') {
+                $normalizedStatus = str_replace([' ', '-'], '_', $rawStatus);
+                if (in_array($normalizedStatus, ['pegawai_tetap', 'pegawai', 'tetap', 'pns', 'pppk'], true)) {
+                    $statusKepegawaian = Guru::STATUS_PEGAWAI_TETAP;
+                } elseif (in_array($normalizedStatus, ['honorer', 'guru_honorer', 'tidak_tetap', 'gtt'], true)) {
+                    $statusKepegawaian = Guru::STATUS_HONORER;
                 } else {
-                    $seenNuptk[] = $nuptk;
+                    $statusKepegawaian = null;
+                    $rowErrors[] = "Status kepegawaian '{$rawStatus}' tidak valid (gunakan pegawai_tetap atau honorer).";
+                }
+            } else {
+                $statusKepegawaian = $rawNip !== '' ? Guru::STATUS_PEGAWAI_TETAP : Guru::STATUS_HONORER;
+            }
+
+            if ($statusKepegawaian === Guru::STATUS_PEGAWAI_TETAP) {
+                if ($rawNip === '') {
+                    $rowErrors[] = 'NIP wajib diisi untuk guru Pegawai Tetap.';
+                } else {
+                    $nip = preg_replace('/[^0-9]/', '', $rawNip);
+                    $autoEmail = $nip . '@guru.learnpoint.sch.id';
+                    if (empty($nip)) {
+                        $rowErrors[] = "NIP '{$rawNip}' tidak valid (harus berupa angka).";
+                    } elseif (strlen($nip) !== 18) {
+                        $rowErrors[] = "NIP '{$nip}' harus tepat 18 digit angka.";
+                    } elseif (in_array($nip, $seenNip, true)) {
+                        $rowErrors[] = "NIP '{$nip}' duplikat dalam file CSV ini.";
+                    } elseif (Guru::where('nip', $nip)->exists()) {
+                        $rowErrors[] = "NIP '{$nip}' sudah terdaftar dalam sistem.";
+                    } elseif (User::where('username', $nip)->orWhere('email', $autoEmail)->exists()) {
+                        $rowErrors[] = "Akun pengguna dengan username/email untuk NIP '{$nip}' sudah digunakan.";
+                    } else {
+                        $seenNip[] = $nip;
+                    }
+                }
+            } elseif ($statusKepegawaian === Guru::STATUS_HONORER) {
+                if ($rawNip !== '') {
+                    $nip = preg_replace('/[^0-9]/', '', $rawNip);
+                    if (empty($nip)) {
+                        $rowErrors[] = "NIP '{$rawNip}' tidak valid (harus berupa angka).";
+                    } elseif (strlen($nip) !== 18) {
+                        $rowErrors[] = "NIP '{$nip}' harus tepat 18 digit angka.";
+                    } elseif (in_array($nip, $seenNip, true)) {
+                        $rowErrors[] = "NIP '{$nip}' duplikat dalam file CSV ini.";
+                    } elseif (Guru::where('nip', $nip)->exists()) {
+                        $rowErrors[] = "NIP '{$nip}' sudah terdaftar dalam sistem.";
+                    } else {
+                        $seenNip[] = $nip;
+                    }
                 }
             }
 
             if (!empty($rowErrors)) {
                 $validationErrors[] = "Baris {$rowNumber}: " . implode(' ', $rowErrors);
             } else {
+                if ($statusKepegawaian === Guru::STATUS_PEGAWAI_TETAP) {
+                    $username = $nip;
+                    $reservedUsernames[] = $username;
+                } else {
+                    $username = Guru::generateUsernameFromNama($nama, null, $reservedUsernames);
+                    $reservedUsernames[] = $username;
+                }
+
                 $rowsToImport[] = [
-                    'nama'  => $nama,
-                    'nuptk' => $nuptk,
+                    'nama'               => $nama,
+                    'status_kepegawaian' => $statusKepegawaian,
+                    'nip'                => $nip,
+                    'username'           => $username,
                 ];
             }
         }
@@ -539,16 +639,17 @@ class GuruController extends Controller
         DB::transaction(function () use ($rowsToImport) {
             foreach ($rowsToImport as $data) {
                 $guru = Guru::create([
-                    'nama'   => $data['nama'],
-                    'nuptk'  => $data['nuptk'],
-                    'status' => 'aktif',
+                    'nama'               => $data['nama'],
+                    'status_kepegawaian' => $data['status_kepegawaian'],
+                    'nip'                => $data['nip'],
+                    'status'             => 'aktif',
                 ]);
 
                 User::create([
                     'name'     => $data['nama'],
-                    'username' => $data['nuptk'],
-                    'email'    => $data['nuptk'] . '@guru.learnpoint.sch.id',
-                    'password' => Hash::make($data['nuptk']),
+                    'username' => $data['username'],
+                    'email'    => $data['username'] . '@guru.learnpoint.sch.id',
+                    'password' => Hash::make($data['username']),
                     'role'     => 'guru',
                     'status'   => 'aktif',
                     'guru_id'  => $guru->id,
@@ -570,11 +671,11 @@ class GuruController extends Controller
             'Content-Disposition' => 'attachment; filename="template_import_guru_learnpoint.csv"',
         ];
 
-        $columns = ['nama', 'nuptk'];
+        $columns = ['nama', 'status_kepegawaian', 'nip'];
         $sampleData = [
-            ['Dra. Siti Nurhaliza, M.Pd.', '1234567890123456'],
-            ['Ahmad Fauzi, S.Pd.', '2345678901234567'],
-            ['Bambang Pamungkas, M.Kom.', '3456789012345678'],
+            ['Dra. Siti Nurhaliza, M.Pd.', 'pegawai_tetap', '198501012010012001'],
+            ['Ahmad Fauzi, S.Pd.', 'pegawai_tetap', '198703152012011002'],
+            ['Bambang Pamungkas, M.Kom.', 'honorer', ''],
         ];
 
         $callback = function () use ($columns, $sampleData) {

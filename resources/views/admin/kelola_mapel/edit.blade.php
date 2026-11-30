@@ -161,7 +161,7 @@
                     >
                         <option value="">-- Pilih Guru --</option>
                         @foreach($gurus as $g)
-                            <option value="{{ $g->id }}">{{ $g->nama }} (NUPTK: {{ $g->nuptk }})</option>
+                            <option value="{{ $g->id }}">{{ $g->nama }} ({{ $g->nip ? 'NIP: ' . $g->nip : 'Honorer' }})</option>
                         @endforeach
                     </select>
                 </div>
@@ -278,7 +278,7 @@
                 <thead>
                     <tr class="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         <th class="py-3 px-6">Nama Guru Pengampu</th>
-                        <th class="py-3 px-4">NUPTK</th>
+                        <th class="py-3 px-4">NIP</th>
                         <th class="py-3 px-4">Kelas yang Diajar</th>
                         <th class="py-3 px-4 text-center">Total Kelas</th>
                     </tr>
@@ -291,7 +291,7 @@
                                 {{ $first->guru->nama ?? '-' }}
                             </td>
                             <td class="py-3.5 px-4 text-xs text-slate-500">
-                                {{ $first->guru->nuptk ?? '-' }}
+                                {{ $first->guru->nip ?? '-' }}
                             </td>
                             <td class="py-3.5 px-4">
                                 <div class="flex flex-wrap items-center gap-1.5">

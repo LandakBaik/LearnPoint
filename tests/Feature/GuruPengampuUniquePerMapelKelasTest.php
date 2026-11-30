@@ -41,9 +41,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
 
         // Pak Amba mengampu Matematika di 7-A dan 7-B
         $this->guruAmba = Guru::create([
-            'nama'   => 'Pak Amba',
-            'nuptk'  => '1234567890123456',
-            'status' => 'aktif',
+            'nama'               => 'Pak Amba',
+            'nip'                => '198501012010011001',
+            'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP,
+            'status'             => 'aktif',
         ]);
         $gmAmbaMtk = GuruMapel::create([
             'guru_id'  => $this->guruAmba->id,
@@ -57,9 +58,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     {
         // Mas Rusdi mencoba ditambahkan mengampu Matematika di 7-A (yang sudah diampu Pak Amba)
         $response = $this->actingAs($this->admin)->post(route('guru.store'), [
-            'nama'        => 'Mas Rusdi',
-            'nuptk'       => '9876543210987654',
-            'assignments' => [
+            'nama'               => 'Mas Rusdi',
+            'status_kepegawaian' => 'pegawai_tetap',
+            'nip'                => '198602022011011002',
+            'assignments'        => [
                 [
                     'mapel_id'  => $this->mtk->id,
                     'kelas_ids' => [$this->kelas7A->id],
@@ -75,9 +77,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     {
         // Mas Rusdi mengampu IPA di 7-A dan 7-B (karena belum ada guru IPA di 7-A dan 7-B)
         $response = $this->actingAs($this->admin)->post(route('guru.store'), [
-            'nama'        => 'Mas Rusdi',
-            'nuptk'       => '9876543210987654',
-            'assignments' => [
+            'nama'               => 'Mas Rusdi',
+            'status_kepegawaian' => 'pegawai_tetap',
+            'nip'                => '198602022011011002',
+            'assignments'        => [
                 [
                     'mapel_id'  => $this->ipa->id,
                     'kelas_ids' => [$this->kelas7A->id, $this->kelas7B->id],
@@ -106,9 +109,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     {
         // Mas Rusdi mengampu Matematika di 7-C (karena 7-C belum diampu Pak Amba)
         $response = $this->actingAs($this->admin)->post(route('guru.store'), [
-            'nama'        => 'Mas Rusdi',
-            'nuptk'       => '9876543210987654',
-            'assignments' => [
+            'nama'               => 'Mas Rusdi',
+            'status_kepegawaian' => 'pegawai_tetap',
+            'nip'                => '198602022011011002',
+            'assignments'        => [
                 [
                     'mapel_id'  => $this->mtk->id,
                     'kelas_ids' => [$this->kelas7C->id],
@@ -131,9 +135,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     public function test_guru_mapel_controller_store_menolak_jika_mapel_di_kelas_sudah_diampu_guru_lain(): void
     {
         $rusdi = Guru::create([
-            'nama'   => 'Mas Rusdi',
-            'nuptk'  => '9876543210987654',
-            'status' => 'aktif',
+            'nama'               => 'Mas Rusdi',
+            'nip'                => '198602022011011002',
+            'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP,
+            'status'             => 'aktif',
         ]);
 
         $response = $this->actingAs($this->admin)->post(route('guru-mapel.store'), [
@@ -157,9 +162,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     public function test_eloquent_pengampu_kelas_model_saving_mencegah_duplikasi_mapel_per_kelas(): void
     {
         $rusdi = Guru::create([
-            'nama'   => 'Mas Rusdi',
-            'nuptk'  => '9876543210987654',
-            'status' => 'aktif',
+            'nama'               => 'Mas Rusdi',
+            'nip'                => '198602022011011002',
+            'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP,
+            'status'             => 'aktif',
         ]);
         $gmRusdiMtk = GuruMapel::create([
             'guru_id'  => $rusdi->id,
@@ -178,16 +184,18 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     public function test_guru_update_menolak_jika_mapel_di_kelas_sudah_diampu_guru_lain(): void
     {
         $rusdi = Guru::create([
-            'nama'   => 'Mas Rusdi',
-            'nuptk'  => '9876543210987654',
-            'status' => 'aktif',
+            'nama'               => 'Mas Rusdi',
+            'nip'                => '198602022011011002',
+            'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP,
+            'status'             => 'aktif',
         ]);
 
         $response = $this->actingAs($this->admin)->put(route('guru.update', $rusdi->id), [
-            'nama'          => 'Mas Rusdi',
-            'nuptk'         => '9876543210987654',
-            'new_mapel_id'  => $this->mtk->id,
-            'new_kelas_ids' => [$this->kelas7A->id],
+            'nama'               => 'Mas Rusdi',
+            'status_kepegawaian' => 'pegawai_tetap',
+            'nip'                => '198602022011011002',
+            'new_mapel_id'       => $this->mtk->id,
+            'new_kelas_ids'      => [$this->kelas7A->id],
         ]);
 
         $response->assertSessionHasErrors('new_kelas_ids');
@@ -196,9 +204,10 @@ class GuruPengampuUniquePerMapelKelasTest extends TestCase
     public function test_mapel_update_menolak_jika_kelas_sudah_diampu_guru_lain(): void
     {
         $rusdi = Guru::create([
-            'nama'   => 'Mas Rusdi',
-            'nuptk'  => '9876543210987654',
-            'status' => 'aktif',
+            'nama'               => 'Mas Rusdi',
+            'nip'                => '198602022011011002',
+            'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP,
+            'status'             => 'aktif',
         ]);
 
         $response = $this->actingAs($this->admin)->put(route('mapel.update', $this->mtk->id), [

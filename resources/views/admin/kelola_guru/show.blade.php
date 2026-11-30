@@ -119,9 +119,15 @@
                     <!-- Meta details row -->
                     <div class="flex flex-wrap items-center gap-3 text-xs text-slate-500 font-medium">
                         <div class="flex items-center gap-1.5 bg-white/80 border border-slate-200/80 px-2.5 py-1 rounded-lg text-slate-700 shadow-2xs">
-                            <span class="text-slate-400 font-semibold">NUPTK:</span>
-                            <span class="font-bold text-slate-800">{{ $guru->nuptk }}</span>
+                            <span class="text-slate-400 font-semibold">NIP:</span>
+                            <span class="font-bold text-slate-800">{{ $guru->nip ?? '-' }}</span>
                         </div>
+
+                        @if($guru->isHonorer())
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/80">Honorer</span>
+                        @else
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80">Pegawai Tetap</span>
+                        @endif
 
                         <span class="text-slate-300">|</span>
 
@@ -154,7 +160,7 @@
 
     <!-- Metric / Highlight Cards Grid -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- Card 1: NUPTK -->
+        <!-- Card 1: NIP -->
         <div class="bg-white border border-blue-100 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-blue-200 transition-all duration-200 flex items-center gap-4 relative overflow-hidden group">
             <div class="absolute top-0 left-0 right-0 h-1 bg-blue-600 rounded-t-2xl"></div>
             <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100/60 group-hover:scale-105 transition-transform">
@@ -163,9 +169,9 @@
                 </svg>
             </div>
             <div class="flex-1 min-w-0">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-blue-700/90 block">NUPTK GURU</span>
-                <div class="text-xl font-extrabold text-slate-900 leading-tight mt-0.5 tracking-tight truncate">{{ $guru->nuptk }}</div>
-                <span class="text-[11px] text-slate-400 mt-1 block">Nomor Pendidik Resmi</span>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-blue-700/90 block">NIP GURU</span>
+                <div class="text-xl font-extrabold text-slate-900 leading-tight mt-0.5 tracking-tight truncate">{{ $guru->nip ?? '-' }}</div>
+                <span class="text-[11px] text-slate-400 mt-1 block">{{ $guru->status_kepegawaian_label }}</span>
             </div>
         </div>
 
@@ -259,10 +265,16 @@
                         <p class="text-sm font-bold text-slate-800 leading-snug">{{ $guru->nama }}</p>
                     </div>
 
-                    <!-- NUPTK -->
+                    <!-- Status Kepegawaian -->
                     <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">NUPTK</span>
-                        <p class="text-sm font-bold text-slate-800 leading-snug">{{ $guru->nuptk }}</p>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Status Kepegawaian</span>
+                        <p class="text-sm font-bold text-slate-800 leading-snug">{{ $guru->status_kepegawaian_label }}</p>
+                    </div>
+
+                    <!-- NIP -->
+                    <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">NIP</span>
+                        <p class="text-sm font-bold text-slate-800 leading-snug">{{ $guru->nip ?? '-' }}</p>
                     </div>
 
                     <!-- Jenis Kelamin -->
@@ -318,6 +330,10 @@
 
                 @if($guru->user)
                     <div class="space-y-3 text-xs">
+                        <div class="p-3 rounded-xl bg-slate-50/70 border border-slate-200/70">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Username Login</span>
+                            <p class="text-xs font-bold text-slate-800 truncate">{{ $guru->user->username }}</p>
+                        </div>
                         <div class="p-3 rounded-xl bg-slate-50/70 border border-slate-200/70">
                             <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Email Pengguna</span>
                             <p class="text-xs font-bold text-slate-800 truncate">{{ $guru->user->email }}</p>

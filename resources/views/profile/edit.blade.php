@@ -212,12 +212,12 @@
                     </div>
 
                     @if($user->isGuru())
-                        <!-- NUPTK (Read-only) -->
+                        <!-- NIP (Read-only) -->
                         <div class="space-y-1.5">
-                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider">NUPTK</label>
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider">NIP</label>
                             <div class="w-full px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-100 text-sm text-gray-700 font-medium flex items-center justify-between cursor-not-allowed select-none">
-                                <span>{{ $user->nuptk ?? $user->guru?->nuptk ?? $user->username }}</span>
-                                <span class="text-[11px] text-gray-400 bg-white px-2 py-0.5 rounded-md border border-gray-200">Permanen</span>
+                                <span>{{ $user->nip ?? $user->guru?->nip ?? '-' }}</span>
+                                <span class="text-[11px] text-gray-400 bg-white px-2 py-0.5 rounded-md border border-gray-200">{{ $user->guru?->status_kepegawaian_label ?? 'Permanen' }}</span>
                             </div>
                         </div>
 

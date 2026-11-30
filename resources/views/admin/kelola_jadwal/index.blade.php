@@ -157,7 +157,7 @@
                             <td class="py-3.5 px-4">
                                 @if($k->guru)
                                 <p class="font-semibold text-slate-800">{{ $k->guru->nama }}</p>
-                                <p class="text-[11px] text-slate-400">NUPTK: {{ $k->guru->nuptk }}</p>
+                                <p class="text-[11px] text-slate-400">NIP: {{ $k->guru->nip ?? '-' }}</p>
                                 @else
                                 <span class="text-slate-400 italic text-[11px]">Belum ada wali kelas</span>
                                 @endif
@@ -261,7 +261,7 @@
                                     {{ $g->guruMapels->count() }} Mata Pelajaran
                                 </span>
                             </div>
-                            <p class="text-[11px] text-slate-400 mt-0.5">NUPTK: {{ $g->nuptk }}</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">NIP: {{ $g->nip ?? '-' }}</p>
                         </div>
                     </div>
                     <div>

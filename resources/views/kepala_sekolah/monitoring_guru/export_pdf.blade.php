@@ -74,7 +74,7 @@
         <thead>
             <tr>
                 <th style="width: 26px;">No</th>
-                <th style="width: 82px;">NUPTK</th>
+                <th style="width: 82px;">NIP</th>
                 <th class="text-left">Nama Guru</th>
                 <th class="text-left" style="width: 135px;">Mapel Diampu</th>
                 <th style="width: 38px;">Kls</th>
@@ -91,7 +91,7 @@
             @forelse($rows as $i => $row)
                 <tr>
                     <td class="text-center">{{ $i + 1 }}</td>
-                    <td class="text-center">{{ $row['nuptk'] }}</td>
+                    <td class="text-center">{{ $row['nip'] }}</td>
                     <td class="text-left font-bold">{{ $row['nama_guru'] }}</td>
                     <td class="text-left">{{ implode(', ', $row['mapel_list']) ?: '-' }}</td>
                     <td class="text-center">{{ $row['jumlah_kelas'] }}</td>
