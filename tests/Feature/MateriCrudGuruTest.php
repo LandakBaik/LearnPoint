@@ -23,7 +23,7 @@ class MateriCrudGuruTest extends TestCase
     {
         $guru = Guru::create([
             'nama' => 'Guru Test',
-            'nuptk' => '1234567890123456',
+            'nip' => '198501012010011001',
             'status' => 'aktif',
         ]);
 

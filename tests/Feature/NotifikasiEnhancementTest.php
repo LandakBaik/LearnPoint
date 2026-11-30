@@ -36,7 +36,7 @@ class NotifikasiEnhancementTest extends TestCase
 
         $guru = Guru::create([
             'nama'   => 'Guru Notif',
-            'nuptk'  => '9988776655443322',
+            'nip'    => '198998877665544332',
             'status' => 'aktif',
         ]);
 

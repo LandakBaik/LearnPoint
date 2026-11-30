@@ -34,7 +34,7 @@ class GuruQuizManagementTest extends TestCase
         parent::setUp();
 
         $this->guru = Guru::create([
-            'nuptk' => '1234567890123456',
+            'nip' => '198501012010011001',
             'nama'  => 'Guru Kuis Tester',
         ]);
 

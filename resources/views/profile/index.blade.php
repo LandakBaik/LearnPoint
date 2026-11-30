@@ -226,7 +226,7 @@
         </div>
 
         @php
-            $nuptkGuru = $user->nuptk ?? $user->guru?->nuptk ?? ($user->isGuru() ? $user->username : null);
+            $nipGuru = $user->nip ?? $user->guru?->nip;
             $roleLabel = ucfirst($user->role);
             if ($user->isGuru()) {
                 $mapelList = $user->guru ? $user->guru->guruMapels->map(fn($gm) => $gm->mapel?->nama_mapel)->filter()->unique()->values() : collect();
@@ -254,9 +254,12 @@
                 </div>
                 <div class="flex items-center justify-center sm:justify-start gap-2 text-xs text-gray-500 flex-wrap">
                     <span>{{ $user->email }}</span>
-                    @if($user->isGuru() && $nuptkGuru)
+                    @if($user->isGuru() && $nipGuru)
                         <span>&bull;</span>
-                        <span class="bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded">NUPTK {{ $nuptkGuru }}</span>
+                        <span class="bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded">NIP {{ $nipGuru }}</span>
+                    @elseif($user->isGuru() && $user->guru?->isHonorer())
+                        <span>&bull;</span>
+                        <span class="bg-amber-50 text-amber-700 font-semibold px-2 py-0.5 rounded">Honorer</span>
                     @endif
                     @if($user->isGuru() && $user->guru?->jenis_kelamin)
                         <span>&bull;</span>
@@ -297,9 +300,16 @@
 
                 @if($user->isGuru())
                     <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider">NUPTK</label>
+                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider">NIP</label>
                         <div class="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-800 font-medium bg-gray-50">
-                            {{ $nuptkGuru ?? '-' }}
+                            {{ $nipGuru ?? '-' }}
+                        </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider">Status Kepegawaian</label>
+                        <div class="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-800 font-medium bg-gray-50">
+                            {{ $user->guru?->status_kepegawaian_label ?? 'Pegawai Tetap' }}
                         </div>
                     </div>
 

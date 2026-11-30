@@ -193,13 +193,14 @@ class DashboardController extends Controller
                 'role'     => $user->role,
             ],
             'guru' => [
-                'id'            => $guru->id,
-                'nama'          => $guru->nama,
-                'nuptk'         => $guru->nuptk,
-                'jenis_kelamin' => $guru->jenis_kelamin,
-                'nomor_telepon' => $guru->nomor_telepon,
-                'alamat'        => $guru->alamat,
-                'jadwal_url'    => $guru->jadwal_url,
+                'id'                 => $guru->id,
+                'nama'               => $guru->nama,
+                'nip'                => $guru->nip,
+                'status_kepegawaian' => $guru->status_kepegawaian ?? \App\Models\Guru::STATUS_PEGAWAI_TETAP,
+                'jenis_kelamin'      => $guru->jenis_kelamin,
+                'nomor_telepon'      => $guru->nomor_telepon,
+                'alamat'             => $guru->alamat,
+                'jadwal_url'         => $guru->jadwal_url,
             ],
             'statistics' => [
                 'total_siswa'        => $totalSiswa,
@@ -401,7 +402,7 @@ class DashboardController extends Controller
                         'mapel'             => $pk->guruMapel?->mapel?->nama_mapel,
                         'kode_mapel'        => $pk->guruMapel?->mapel?->kode_mapel,
                         'guru'              => $pk->guruMapel?->guru?->nama,
-                        'nuptk'             => $pk->guruMapel?->guru?->nuptk,
+                        'nip'               => $pk->guruMapel?->guru?->nip,
                     ];
                 });
         }

@@ -76,12 +76,12 @@ class MapelAgamaTest extends TestCase
 
         $guruIslam = Guru::create([
             'nama'  => 'Umi Kulsum',
-            'nuptk' => '1234567890123451',
+            'nip' => '198501012010011001',
         ]);
 
         $guruKristen = Guru::create([
             'nama'  => 'Guru Kristen',
-            'nuptk' => '1234567890123452',
+            'nip' => '198501012010011002',
         ]);
 
         // Dua guru agama berbeda boleh mengampu di kelas yang sama karena mapel agamanya terpisah

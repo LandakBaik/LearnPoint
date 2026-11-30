@@ -9,7 +9,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Data Guru</h1>
-            <p class="text-sm text-slate-500 mt-1">Daftar tenaga pendidik, NUPTK, penugasan wali kelas, dan akun sistem.</p>
+            <p class="text-sm text-slate-500 mt-1">Daftar tenaga pendidik, NIP, status kepegawaian, penugasan wali kelas, dan akun sistem.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{{ route('guru.template-csv') }}" 
@@ -117,7 +117,7 @@
     <!-- Filter & Search Card -->
     <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <form method="GET" action="{{ route('guru.index') }}" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div class="sm:col-span-6 relative">
+            <div class="sm:col-span-5 relative">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -126,14 +126,23 @@
                 <input type="text" 
                        name="search" 
                        value="{{ request('search') }}" 
-                       placeholder="Cari berdasarkan nama atau NUPTK guru..."
+                       placeholder="Cari berdasarkan nama, NIP, atau username guru..."
                        class="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-slate-50/50 text-slate-800 placeholder-slate-400">
             </div>
 
+            <!-- Filter Status Kepegawaian -->
+            <div class="sm:col-span-3">
+                <select name="status_kepegawaian" class="w-full py-2.5 px-3 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-slate-50/50 text-slate-700">
+                    <option value="">Semua Kepegawaian</option>
+                    <option value="pegawai_tetap" {{ request('status_kepegawaian') == 'pegawai_tetap' ? 'selected' : '' }}>Pegawai Tetap</option>
+                    <option value="honorer" {{ request('status_kepegawaian') == 'honorer' ? 'selected' : '' }}>Honorer</option>
+                </select>
+            </div>
+
             <!-- Filter Tingkatan (7,8,9) -->
-            <div class="sm:col-span-4">
+            <div class="sm:col-span-2">
                 <select name="tingkatan" class="w-full py-2.5 px-3 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-slate-50/50 text-slate-700">
-                    <option value="">Semua Tingkatan (7, 8, 9)</option>
+                    <option value="">Semua Tingkatan</option>
                     <option value="7" {{ request('tingkatan') == '7' ? 'selected' : '' }}>Tingkatan 7</option>
                     <option value="8" {{ request('tingkatan') == '8' ? 'selected' : '' }}>Tingkatan 8</option>
                     <option value="9" {{ request('tingkatan') == '9' ? 'selected' : '' }}>Tingkatan 9</option>
@@ -144,7 +153,7 @@
                 <button type="submit" class="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md shadow-blue-500/20 transition-all">
                     Filter
                 </button>
-                @if(request()->hasAny(['search', 'tingkatan']))
+                @if(request()->hasAny(['search', 'tingkatan', 'status_kepegawaian']))
                     <a href="{{ route('guru.index') }}" class="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center">
                         Reset
                     </a>
@@ -158,7 +167,7 @@
                 <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs border border-blue-100/60">
                     Total: {{ $gurus->total() }} / {{ $totalGuru }}
                 </span>
-                <span>Menampilkan <strong>{{ $gurus->total() }}</strong> dari total <strong>{{ $totalGuru }}</strong> data guru{{ request()->hasAny(['search', 'tingkatan']) ? ' (setelah difilter)' : '' }}.</span>
+                <span>Menampilkan <strong>{{ $gurus->total() }}</strong> dari total <strong>{{ $totalGuru }}</strong> data guru{{ request()->hasAny(['search', 'tingkatan', 'status_kepegawaian']) ? ' (setelah difilter)' : '' }}.</span>
             </div>
         </div>
     </div>
@@ -170,7 +179,8 @@
                 <thead>
                     <tr class="bg-slate-50/70 border-b border-slate-200/60 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                         <th class="py-3.5 px-4 sm:px-6 w-12">No</th>
-                        <th class="py-3.5 px-4">Nama &amp; NUPTK</th>
+                        <th class="py-3.5 px-4">Nama &amp; NIP</th>
+                        <th class="py-3.5 px-4">Status Kepegawaian</th>
                         <th class="py-3.5 px-4">Status Data</th>
                         <th class="py-3.5 px-4">Akun Pengguna</th>
                         <th class="py-3.5 px-4">Wali Kelas</th>
@@ -191,9 +201,22 @@
                                     </div>
                                     <div>
                                         <p class="font-bold text-slate-800">{{ $guru->nama }}</p>
-                                        <p class="text-xs text-slate-500 mt-0.5">NUPTK: {{ $guru->nuptk }}</p>
+                                        <p class="text-xs text-slate-500 mt-0.5">NIP: {{ $guru->nip ?? '-' }}</p>
                                     </div>
                                 </div>
+                            </td>
+                            <td class="py-4 px-4 whitespace-nowrap">
+                                @if($guru->isHonorer())
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200/70 shadow-2xs">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                        Honorer
+                                    </span>
+                                @else
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/70 shadow-2xs">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                                        Pegawai Tetap
+                                    </span>
+                                @endif
                             </td>
                             <td class="py-4 px-4">
                                 @if(($guru->status ?? 'aktif') === 'aktif')
@@ -295,7 +318,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="py-12 text-center text-slate-400">
+                            <td colspan="8" class="py-12 text-center text-slate-400">
                                 <div class="max-w-xs mx-auto text-center space-y-2">
                                     <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -359,10 +382,11 @@
                         Format Kolom Wajib CSV Guru:
                     </p>
                     <div class="bg-white p-2.5 rounded-xl border border-blue-200 text-blue-800 text-[11px] overflow-x-auto font-semibold">
-                        nama,nuptk
+                        nama,status_kepegawaian,nip
                     </div>
-                    <p class="text-blue-700 text-[11px]">
-                        * Setiap baris guru akan otomatis dibuatkan akun pengguna (Username: NUPTK, Password: NUPTK, Role: Guru, Status: Aktif).
+                    <p class="text-blue-700 text-[11px] leading-relaxed">
+                        * Nilai <code class="font-bold">status_kepegawaian</code>: <code class="font-bold">pegawai_tetap</code> (NIP wajib 18 digit) atau <code class="font-bold">honorer</code> (NIP boleh kosong). Jika kolom <code class="font-bold">status_kepegawaian</code> tidak disertakan, baris dengan NIP terisi otomatis menjadi Pegawai Tetap dan NIP kosong menjadi Honorer.<br>
+                        * Akun otomatis dibuat: Pegawai Tetap menggunakan NIP sebagai username &amp; password; Honorer di-generate dari nama (contoh: <code class="font-bold">ahmad.fauzi</code>).
                     </p>
                     <div class="pt-1">
                         <a href="{{ route('guru.template-csv') }}" class="text-blue-800 font-bold underline hover:text-blue-900 flex items-center gap-1">

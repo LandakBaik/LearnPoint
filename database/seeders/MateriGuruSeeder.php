@@ -22,8 +22,8 @@ class MateriGuruSeeder extends Seeder
     {
         // 1. Dapatkan atau buat Guru Amba & akun User
         $guru = Guru::firstOrCreate(
-            ['nuptk' => '1234567890123456'],
-            ['nama' => 'Amba', 'status' => 'aktif']
+            ['nip' => '198501012010011001'],
+            ['nama' => 'Amba', 'status_kepegawaian' => Guru::STATUS_PEGAWAI_TETAP, 'status' => 'aktif']
         );
 
         User::updateOrCreate(

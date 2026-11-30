@@ -87,7 +87,7 @@
             </div>
             @if($kelas->guru)
                 <h4 class="text-base font-bold text-slate-900 leading-snug">{{ $kelas->guru->nama }}</h4>
-                <p class="text-xs text-slate-500 mt-0.5">NUPTK: {{ $kelas->guru->nuptk }}</p>
+                <p class="text-xs text-slate-500 mt-0.5">NIP: {{ $kelas->guru->nip ?? '-' }}</p>
                 <a href="{{ route('guru.show', $kelas->guru->id) }}" class="text-xs text-blue-600 font-semibold hover:underline mt-2 inline-flex items-center gap-1">
                     <span>Lihat Profil Wali</span>
                     <span>&rarr;</span>
@@ -185,7 +185,7 @@
                                         </div>
                                         <div>
                                             <p class="text-xs font-bold text-slate-800">{{ $gm->guru->nama ?? 'Guru Tidak Ditemukan' }}</p>
-                                            <p class="text-[10px] text-slate-400 font-normal">NUPTK: {{ $gm->guru->nuptk ?? '-' }}</p>
+                                            <p class="text-[10px] text-slate-400 font-normal">NIP: {{ $gm->guru->nip ?? '-' }}</p>
                                         </div>
                                     </div>
                                 </td>
@@ -443,7 +443,7 @@
                         >
                             <option value="">-- Pilih Guru --</option>
                             @foreach($allGurus as $guru)
-                                <option value="{{ $guru->id }}">{{ $guru->nama }} (NUPTK: {{ $guru->nuptk }})</option>
+                                <option value="{{ $guru->id }}">{{ $guru->nama }} ({{ $guru->nip ? 'NIP: ' . $guru->nip : 'Honorer' }})</option>
                             @endforeach
                         </select>
                     </div>
@@ -531,7 +531,7 @@
                             <option value="">-- Pilih Guru --</option>
                             @foreach($allGurus as $guru)
                                 <option value="{{ $guru->id }}" x-bind:disabled="String(reassignData.old_guru_id) === '{{ $guru->id }}'">
-                                    {{ $guru->nama }} (NUPTK: {{ $guru->nuptk }})
+                                    {{ $guru->nama }} ({{ $guru->nip ? 'NIP: ' . $guru->nip : 'Honorer' }})
                                 </option>
                             @endforeach
                         </select>

@@ -36,7 +36,7 @@ class UnassignedSiswaAccessTest extends TestCase
 
         $guru = Guru::create([
             'nama'   => 'Guru Pengampu',
-            'nuptk'  => '1234567890123499',
+            'nip'    => '198501012010011099',
             'status' => 'aktif',
         ]);
 

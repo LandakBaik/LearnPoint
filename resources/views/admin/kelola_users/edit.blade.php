@@ -142,7 +142,7 @@
                     <option value="">-- Pilih Data Guru --</option>
                     @foreach($unlinkedGurus as $g)
                         <option value="{{ $g->id }}" {{ old('guru_id', $user->guru_id) == $g->id ? 'selected' : '' }}>
-                            {{ $g->nama }} (NUPTK: {{ $g->nuptk }})
+                            {{ $g->nama }} ({{ $g->nip ? 'NIP: ' . $g->nip : 'Honorer' }})
                         </option>
                     @endforeach
                 </select>

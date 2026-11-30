@@ -134,7 +134,7 @@
                         </svg>
                     </div>
                     <input type="text" id="search" name="search" value="{{ $search }}"
-                           placeholder="Cari nama guru atau NUPTK..."
+                           placeholder="Cari nama guru atau NIP..."
                            class="w-full pl-10 pr-8 py-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-slate-800">
                     @if($search !== '')
                         <a href="{{ route('kepala_sekolah.monitoring-guru.index', array_merge($queryParams, ['search' => null])) }}"
@@ -296,7 +296,7 @@
                                         @endif
                                     </div>
                                     <div class="text-[11px] text-slate-400 mt-0.5">
-                                        NUPTK: {{ $row['nuptk'] }} • {{ $row['jumlah_kelas'] }} Kelas
+                                        NIP: {{ $row['nip'] }} • {{ $row['status_kepegawaian_label'] ?? 'Pegawai Tetap' }} • {{ $row['jumlah_kelas'] }} Kelas
                                     </div>
                                     @if(!empty($row['mapel_list']))
                                         <div class="flex flex-wrap gap-1 mt-1.5">

@@ -30,9 +30,9 @@
             @csrf
             @method('PUT')
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" x-data="{ statusKepegawaian: '{{ old('status_kepegawaian', $guru->status_kepegawaian ?? 'pegawai_tetap') }}' }">
                 <!-- Nama Guru -->
-                <div>
+                <div class="sm:col-span-2">
                     <label for="nama" class="block text-sm font-bold text-gray-700 mb-1">Nama Lengkap & Gelar <span class="text-rose-500">*</span></label>
                     <input 
                         type="text" 
@@ -49,25 +49,49 @@
                     @enderror
                 </div>
 
-                <!-- NUPTK Guru (Wajib 16 Digit Angka) -->
+                <!-- Status Kepegawaian -->
                 <div>
-                    <label for="nuptk" class="block text-sm font-bold text-gray-700 mb-1">Nomor Unik Pendidik dan Tenaga Kependidikan (NUPTK) <span class="text-rose-500">*</span></label>
+                    <label for="status_kepegawaian" class="block text-sm font-bold text-gray-700 mb-1">Status Kepegawaian <span class="text-rose-500">*</span></label>
+                    <select 
+                        id="status_kepegawaian" 
+                        name="status_kepegawaian" 
+                        x-model="statusKepegawaian"
+                        required
+                        class="w-full px-4 py-2.5 rounded-xl border @error('status_kepegawaian') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                        <option value="pegawai_tetap">Pegawai Tetap</option>
+                        <option value="honorer">Honorer</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1" x-text="statusKepegawaian === 'pegawai_tetap' ? 'Pegawai Tetap wajib mengisi NIP (18 digit).' : 'Guru Honorer boleh mengosongkan NIP.'"></p>
+                    @error('status_kepegawaian')
+                        <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <!-- NIP Guru -->
+                <div>
+                    <label for="nip" class="block text-sm font-bold text-gray-700 mb-1">
+                        Nomor Induk Pegawai (NIP)
+                        <span x-show="statusKepegawaian === 'pegawai_tetap'" class="text-rose-500">*</span>
+                        <span x-show="statusKepegawaian === 'honorer'" class="text-xs font-normal text-gray-400">(Opsional)</span>
+                    </label>
                     <input 
                         type="text" 
-                        id="nuptk" 
-                        name="nuptk" 
+                        id="nip" 
+                        name="nip" 
                         inputmode="numeric"
-                        pattern="[0-9]{16}"
-                        minlength="16"
-                        maxlength="16"
-                        oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 16);"
-                        value="{{ old('nuptk', $guru->nuptk) }}" 
-                        required 
-                        class="w-full px-4 py-2.5 rounded-xl border @error('nuptk') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        pattern="[0-9]{18}"
+                        minlength="18"
+                        maxlength="18"
+                        oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 18);"
+                        value="{{ old('nip', $guru->nip) }}" 
+                        :required="statusKepegawaian === 'pegawai_tetap'"
+                        :placeholder="statusKepegawaian === 'pegawai_tetap' ? 'Contoh: 198501012010011005 (18 digit)' : 'Kosongkan jika belum memiliki NIP'"
+                        class="w-full px-4 py-2.5 rounded-xl border @error('nip') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
-                    <p class="text-xs text-gray-500 mt-1">NUPTK harus tepat 16 digit angka.</p>
+                    <p class="text-xs text-gray-500 mt-1" x-text="statusKepegawaian === 'pegawai_tetap' ? 'NIP harus tepat 18 digit angka.' : 'Boleh dikosongkan. Jika diisi, harus tepat 18 digit angka.'"></p>
 
-                    @error('nuptk')
+                    @error('nip')
                         <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
                     @enderror
                 </div>
