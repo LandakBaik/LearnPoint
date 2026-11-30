@@ -405,7 +405,7 @@
                         nama_siswa,nis,angkatan,alamat,tanggal_lahir,jenis_kelamin,agama,wali_murid,nohp_wali,kelas
                     </div>
                     <p class="text-blue-700 text-[11px]">
-                        * Setiap siswa akan otomatis dibuatkan akun pengguna (Username: NIS, Password: NIS, Role: Siswa, Status: Aktif).
+                        * Setiap siswa akan otomatis dibuatkan akun pengguna (Username: NIS, Password: siswa1234, Role: Siswa, Status: Aktif).
                     </p>
                     <div class="pt-1">
                         <a href="{{ route('siswa.template-csv') }}" class="text-blue-800 font-bold underline hover:text-blue-900 flex items-center gap-1">

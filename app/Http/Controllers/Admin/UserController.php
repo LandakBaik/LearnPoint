@@ -82,7 +82,7 @@ class UserController extends Controller
             'name'      => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'username'  => 'required|string|max:25|unique:users,username|alpha_dash',
             'email'     => ['required', 'string', 'email:rfc', 'regex:/^[^@\s]+@[^@\s]+\.[^@\s]+$/', 'max:255', 'unique:users,email'],
-            'password'  => 'required|string|min:8|max:100',
+            'password'  => 'nullable|string|min:8|max:100',
             'role'      => 'required|in:operator,guru,siswa,kepala_sekolah',
             'status'    => 'nullable|in:aktif,nonaktif',
             'guru_id'   => ['nullable', 'required_if:role,guru', 'exists:gurus,id', 'unique:users,guru_id'],
@@ -113,7 +113,10 @@ class UserController extends Controller
             'siswa_id.unique'      => 'Data siswa ini sudah terhubung dengan akun lain.',
         ]);
 
-        $validated['password'] = Hash::make($validated['password']);
+        $rawPassword = filled($validated['password'] ?? null)
+            ? $validated['password']
+            : User::defaultPasswordForRole($validated['role']);
+        $validated['password'] = Hash::make($rawPassword);
         $validated['status'] = $validated['status'] ?? 'aktif';
 
         // Sesuaikan relasi jika role bukan guru atau siswa

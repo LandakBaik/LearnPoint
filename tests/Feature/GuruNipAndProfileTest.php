@@ -100,7 +100,7 @@ class GuruNipAndProfileTest extends TestCase
         $user1 = User::where('username', 'ahmad.fauzi')->first();
         $this->assertNotNull($user1);
         $this->assertEquals('ahmad.fauzi@guru.learnpoint.sch.id', $user1->email);
-        $this->assertTrue(Hash::check('ahmad.fauzi', $user1->password));
+        $this->assertTrue(Hash::check('guru1234', $user1->password));
 
         // Guru honorer kedua dengan nama persis sama -> username ahmad.fauzi1 dan NIP tetap boleh NULL
         $response2 = $this->actingAs($admin)->post(route('guru.store'), [
@@ -114,7 +114,7 @@ class GuruNipAndProfileTest extends TestCase
         $user2 = User::where('username', 'ahmad.fauzi1')->first();
         $this->assertNotNull($user2);
         $this->assertEquals('ahmad.fauzi1@guru.learnpoint.sch.id', $user2->email);
-        $this->assertTrue(Hash::check('ahmad.fauzi1', $user2->password));
+        $this->assertTrue(Hash::check('guru1234', $user2->password));
         $this->assertEquals(2, Guru::whereNull('nip')->count());
     }
 
@@ -350,8 +350,16 @@ class GuruNipAndProfileTest extends TestCase
         $this->assertEquals(13, \App\Models\Mapel::count());
         $this->assertEquals(15, \App\Models\Kelas::whereNotNull('guru_id')->count());
         $this->assertEquals(195, \App\Models\PengampuKelas::count());
-        $this->assertEquals(8, \App\Models\Siswa::count());
-        $this->assertEquals(8, User::where('role', 'siswa')->count());
+        $this->assertEquals(200, \App\Models\Siswa::count());
+        $this->assertEquals(200, User::where('role', 'siswa')->count());
+
+        // Pastikan 200 siswa terbagi merata ke 15 kelas (13 atau 14 siswa per kelas)
+        $perKelasCounts = \App\Models\AnggotaKelas::selectRaw('kelas_id, COUNT(*) as total')
+            ->groupBy('kelas_id')
+            ->pluck('total');
+        $this->assertCount(15, $perKelasCounts);
+        $this->assertEquals(13, $perKelasCounts->min());
+        $this->assertEquals(14, $perKelasCounts->max());
         $this->assertGreaterThanOrEqual(10, \App\Models\Materi::count());
         $this->assertGreaterThanOrEqual(20, \App\Models\Tugas::count());
         $this->assertGreaterThanOrEqual(10, \App\Models\Ujian::count());
@@ -361,10 +369,15 @@ class GuruNipAndProfileTest extends TestCase
         $this->assertDatabaseMissing('gurus', ['nama' => 'Amba']);
         $this->assertDatabaseMissing('kelases', ['nama_kelas' => 'VII IPA 1']);
 
-        // Cek username otomatis guru honorer
+        // Cek username otomatis guru honorer & password format <role>1234
         $this->assertDatabaseHas('users', ['username' => 'achmad.effendi', 'role' => 'guru']);
         $this->assertDatabaseHas('users', ['username' => 'naufal.teguh.wijaya', 'role' => 'guru']);
         $this->assertDatabaseHas('users', ['username' => 'puja.septi.pradani', 'role' => 'guru']);
         $this->assertDatabaseHas('users', ['username' => 'dwi.putri.hastutiningsih', 'role' => 'guru']);
+
+        $this->assertTrue(Hash::check('operator1234', User::where('username', 'admin')->first()->password));
+        $this->assertTrue(Hash::check('kepala_sekolah1234', User::where('username', '197606011999122002')->first()->password));
+        $this->assertTrue(Hash::check('guru1234', User::where('username', 'achmad.effendi')->first()->password));
+        $this->assertTrue(Hash::check('siswa1234', User::where('username', 'siswa')->first()->password));
     }
 }

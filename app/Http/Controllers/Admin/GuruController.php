@@ -226,7 +226,7 @@ class GuruController extends Controller
                 'name'     => $validated['nama'],
                 'username' => $autoUsername,
                 'email'    => $autoEmail,
-                'password' => Hash::make($autoUsername),
+                'password' => Hash::make(User::defaultPasswordForRole('guru')),
                 'role'     => 'guru',
                 'status'   => 'aktif',
                 'guru_id'  => $guru->id,
@@ -259,7 +259,8 @@ class GuruController extends Controller
             }
         });
 
-        return redirect()->route('guru.index')->with('success', "Data guru dan akun pengguna berhasil ditambahkan! (Username & Password default: {$autoUsername})");
+        $defaultPassword = User::defaultPasswordForRole('guru');
+        return redirect()->route('guru.index')->with('success', "Data guru dan akun pengguna berhasil ditambahkan! (Username: {$autoUsername}, Password default: {$defaultPassword})");
     }
 
     /**
@@ -636,7 +637,8 @@ class GuruController extends Controller
         }
 
         // Eksekusi penyimpan data dalam transaksi
-        DB::transaction(function () use ($rowsToImport) {
+        $defaultPasswordHash = Hash::make(User::defaultPasswordForRole('guru'));
+        DB::transaction(function () use ($rowsToImport, $defaultPasswordHash) {
             foreach ($rowsToImport as $data) {
                 $guru = Guru::create([
                     'nama'               => $data['nama'],
@@ -649,7 +651,7 @@ class GuruController extends Controller
                     'name'     => $data['nama'],
                     'username' => $data['username'],
                     'email'    => $data['username'] . '@guru.learnpoint.sch.id',
-                    'password' => Hash::make($data['username']),
+                    'password' => $defaultPasswordHash,
                     'role'     => 'guru',
                     'status'   => 'aktif',
                     'guru_id'  => $guru->id,
