@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\AcademicPeriod;
 use App\Models\Guru;
 use App\Models\GuruMapel;
+use App\Models\GuruMapelPeriod;
 use App\Models\Kelas;
 use App\Models\KelasPeriod;
 use App\Models\Mapel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 class JadwalController extends Controller
@@ -112,9 +114,7 @@ class JadwalController extends Controller
         // 1. Jika dipilih guru_mapel_id spesifik (ID numerik valid)
         if ($request->filled('guru_mapel_id') && is_numeric($request->guru_mapel_id) && (int)$request->guru_mapel_id > 0) {
             $guruMapel = GuruMapel::where('guru_id', $guru->id)->findOrFail($request->guru_mapel_id);
-            if ($guruMapel->jadwal && Storage::disk('public')->exists($guruMapel->jadwal)) {
-                Storage::disk('public')->delete($guruMapel->jadwal);
-            }
+            $this->deleteOldGuruJadwalIfUnused($guruMapel->jadwal);
             $guruMapel->update(['jadwal' => $path]);
             $mapelName = $guruMapel->mapel->nama_mapel ?? 'Mata Pelajaran';
             $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
@@ -124,9 +124,7 @@ class JadwalController extends Controller
             $guruMapel = GuruMapel::firstOrCreate(
                 ['guru_id' => $guru->id, 'mapel_id' => $request->mapel_id]
             );
-            if ($guruMapel->jadwal && Storage::disk('public')->exists($guruMapel->jadwal)) {
-                Storage::disk('public')->delete($guruMapel->jadwal);
-            }
+            $this->deleteOldGuruJadwalIfUnused($guruMapel->jadwal);
             $guruMapel->update(['jadwal' => $path]);
             $mapelName = $guruMapel->mapel->nama_mapel ?? 'Mata Pelajaran';
             $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
@@ -148,9 +146,7 @@ class JadwalController extends Controller
             }
 
             $firstGm = $activeGuruMapels->first();
-            if ($firstGm->jadwal && Storage::disk('public')->exists($firstGm->jadwal)) {
-                Storage::disk('public')->delete($firstGm->jadwal);
-            }
+            $this->deleteOldGuruJadwalIfUnused($firstGm->jadwal);
             $firstGm->update(['jadwal' => $path]);
             $mapelName = $firstGm->mapel->nama_mapel ?? 'Mata Pelajaran';
             $message = "Foto jadwal mata pelajaran {$mapelName} untuk Guru {$guru->nama} berhasil diunggah!";
@@ -188,15 +184,34 @@ class JadwalController extends Controller
      */
     public function destroyJadwalGuru(GuruMapel $guruMapel)
     {
-        if ($guruMapel->jadwal && Storage::disk('public')->exists($guruMapel->jadwal)) {
-            Storage::disk('public')->delete($guruMapel->jadwal);
-        }
+        $this->deleteOldGuruJadwalIfUnused($guruMapel->jadwal);
 
         $guruMapel->update(['jadwal' => null]);
         $mapelName = $guruMapel->mapel->nama_mapel ?? 'Mata Pelajaran';
 
         return redirect()->route('admin.jadwal.index', ['tab' => 'guru'])
             ->with('success', "Foto jadwal mapel {$mapelName} berhasil dihapus!");
+    }
+
+    /**
+     * Hapus file fisik foto jadwal guru hanya bila tidak dirujuk oleh arsip periode akademik lain.
+     */
+    protected function deleteOldGuruJadwalIfUnused(?string $oldPath): void
+    {
+        if (!$oldPath) {
+            return;
+        }
+
+        $activePeriodId = AcademicPeriod::currentId();
+        $usedByOtherPeriod = Schema::hasTable('guru_mapel_periods')
+            ? GuruMapelPeriod::where('jadwal', $oldPath)
+                ->where('academic_period_id', '!=', $activePeriodId)
+                ->exists()
+            : false;
+
+        if (!$usedByOtherPeriod && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
     }
 }
 

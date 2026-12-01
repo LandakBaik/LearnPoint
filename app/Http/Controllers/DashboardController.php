@@ -46,8 +46,8 @@ class DashboardController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $totalSiswa = Siswa::count();
-        $totalGuru = Guru::count();
+        $totalSiswa = Siswa::where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
+        $totalGuru = Guru::where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
         $totalKelas = Kelas::count();
         $totalMapel = Mapel::count();
 
@@ -72,9 +72,10 @@ class DashboardController extends Controller
         foreach ($tingkatans as $tingkat) {
             $tingkatanLabels[] = 'Tingkat ' . $tingkat;
             $kelasPerTingkat[] = Kelas::where('tingkatan', $tingkat)->count();
-            $siswaPerTingkat[] = Siswa::whereHas('kelas', function ($q) use ($tingkat) {
-                $q->where('tingkatan', $tingkat);
-            })->count();
+            $siswaPerTingkat[] = Siswa::where(fn ($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
+                ->whereHas('kelas', function ($q) use ($tingkat) {
+                    $q->where('tingkatan', $tingkat);
+                })->count();
         }
 
         if (empty($tingkatanLabels)) {
@@ -456,8 +457,8 @@ class DashboardController extends Controller
         // ==========================================
         // 1. STATISTIK UMUM SEKOLAH
         // ==========================================
-        $totalSiswa = Siswa::count();
-        $totalGuru = Guru::count();
+        $totalSiswa = Siswa::where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
+        $totalGuru = Guru::where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
         $totalKelas = Kelas::count();
         $totalMapel = Mapel::count();
 

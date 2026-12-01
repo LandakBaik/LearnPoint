@@ -4,6 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
 
 class GuruMapel extends Model
 {
@@ -11,11 +14,62 @@ class GuruMapel extends Model
 
     protected $table = 'guru_mapels';
 
+    /**
+     * Flag internal untuk mencegah loop sinkronisasi saat pergantian periode aktif.
+     */
+    public static bool $skipPeriodSync = false;
+
     protected $fillable = [
         'guru_id',
         'mapel_id',
         'jadwal',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(function (GuruMapel $gm) {
+            if (static::$skipPeriodSync) {
+                return;
+            }
+
+            if (!Schema::hasTable('guru_mapel_periods') || !Schema::hasTable('academic_periods')) {
+                return;
+            }
+
+            $periodId = AcademicPeriod::currentId();
+            if (!$periodId) {
+                return;
+            }
+
+            if (empty($gm->jadwal)) {
+                GuruMapelPeriod::where('guru_mapel_id', $gm->id)
+                    ->where('academic_period_id', $periodId)
+                    ->update(['jadwal' => null]);
+                return;
+            }
+
+            GuruMapelPeriod::updateOrCreate(
+                [
+                    'guru_mapel_id'      => $gm->id,
+                    'academic_period_id' => $periodId,
+                ],
+                [
+                    'jadwal' => $gm->jadwal,
+                ]
+            );
+        });
+    }
+
+    public function guruMapelPeriods(): HasMany
+    {
+        return $this->hasMany(GuruMapelPeriod::class, 'guru_mapel_id');
+    }
+
+    public function currentGuruMapelPeriod(): HasOne
+    {
+        return $this->hasOne(GuruMapelPeriod::class, 'guru_mapel_id')
+            ->where('academic_period_id', AcademicPeriod::currentId());
+    }
 
     public function getJadwalUrlAttribute(): ?string
     {
