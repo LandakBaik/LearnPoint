@@ -118,12 +118,15 @@ class SiswaController extends Controller
             'nis'           => 'required|numeric|digits_between:4,10|unique:siswas,nis',
             'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
-            'alamat'        => 'required|string',
+            'alamat'        => 'nullable|string',
             'tanggal_lahir' => [
-                'required',
+                'nullable',
                 'date',
                 'before_or_equal:today',
                 function (string $attribute, mixed $value, \Closure $fail) use ($effectiveAngkatan, $minBirthYear, $maxBirthYear) {
+                    if (empty($value)) {
+                        return;
+                    }
                     $birthYear = \Carbon\Carbon::parse($value)->year;
                     $entryAge = $effectiveAngkatan - $birthYear;
                     if ($entryAge < Siswa::MIN_ENTRY_AGE || $entryAge > Siswa::MAX_ENTRY_AGE) {
@@ -133,8 +136,8 @@ class SiswaController extends Controller
             ],
             'jenis_kelamin' => 'required|in:L,P',
             'agama'         => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
-            'wali_murid'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
-            'nohp_wali'     => 'required|numeric|digits_between:10,13',
+            'wali_murid'    => ['nullable', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
+            'nohp_wali'     => 'nullable|numeric|digits_between:10,13',
             'kelas_id'      => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required'           => 'Nama lengkap siswa wajib diisi.',
@@ -182,12 +185,12 @@ class SiswaController extends Controller
                 'nama_siswa'    => $validated['nama_siswa'],
                 'nis'           => $validated['nis'],
                 'angkatan'      => $validated['angkatan'] ?? AcademicPeriod::defaultAngkatan(),
-                'alamat'        => $validated['alamat'],
-                'tanggal_lahir' => $validated['tanggal_lahir'],
+                'alamat'        => $validated['alamat'] ?? null,
+                'tanggal_lahir' => $validated['tanggal_lahir'] ?? null,
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'agama'         => $validated['agama'] ?? null,
-                'wali_murid'    => $validated['wali_murid'],
-                'nohp_wali'     => $validated['nohp_wali'],
+                'wali_murid'    => $validated['wali_murid'] ?? null,
+                'nohp_wali'     => $validated['nohp_wali'] ?? null,
                 'status'        => $statusSiswa,
             ]);
 
@@ -253,12 +256,15 @@ class SiswaController extends Controller
             'nis'           => ['required', 'numeric', 'digits_between:4,10', Rule::unique('siswas')->ignore($siswa->id)],
             'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
-            'alamat'        => 'required|string',
+            'alamat'        => 'nullable|string',
             'tanggal_lahir' => [
-                'required',
+                'nullable',
                 'date',
                 'before_or_equal:today',
                 function (string $attribute, mixed $value, \Closure $fail) use ($effectiveAngkatan, $minBirthYear, $maxBirthYear) {
+                    if (empty($value)) {
+                        return;
+                    }
                     $birthYear = \Carbon\Carbon::parse($value)->year;
                     $entryAge = $effectiveAngkatan - $birthYear;
                     if ($entryAge < Siswa::MIN_ENTRY_AGE || $entryAge > Siswa::MAX_ENTRY_AGE) {
@@ -268,8 +274,8 @@ class SiswaController extends Controller
             ],
             'jenis_kelamin' => 'required|in:L,P',
             'agama'         => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
-            'wali_murid'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
-            'nohp_wali'     => 'required|numeric|digits_between:10,13',
+            'wali_murid'    => ['nullable', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
+            'nohp_wali'     => 'nullable|numeric|digits_between:10,13',
             'kelas_id'      => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required'           => 'Nama lengkap siswa wajib diisi.',
@@ -528,12 +534,10 @@ class SiswaController extends Controller
                 }
             }
 
-            // Normalisasi & validasi Tanggal Lahir relatif terhadap Angkatan (Usia masuk 10-18 tahun)
+            // Normalisasi & validasi Tanggal Lahir (opsional; jika diisi, validasi relatif terhadap Angkatan: usia masuk 10-18 tahun)
             $rawTgl = $tglIdx !== false ? trim($row[$tglIdx] ?? '') : '';
             $normalizedTgl = null;
-            if (empty($rawTgl)) {
-                $rowErrors[] = 'Tanggal lahir wajib diisi.';
-            } else {
+            if (!empty($rawTgl)) {
                 $parsedTgl = DateHelper::normalize($rawTgl);
                 if (!$parsedTgl) {
                     $rowErrors[] = "Format tanggal lahir '{$rawTgl}' tidak valid.";
@@ -552,19 +556,17 @@ class SiswaController extends Controller
                 }
             }
 
-            // Alamat
-            $alamat = $alamatIdx !== false && !empty(trim($row[$alamatIdx] ?? '')) ? trim($row[$alamatIdx]) : 'Alamat belum diatur';
+            // Alamat (opsional)
+            $alamat = $alamatIdx !== false && !empty(trim($row[$alamatIdx] ?? '')) ? trim($row[$alamatIdx]) : null;
 
             // Jenis Kelamin
             $rawJk = $jkIdx !== false ? strtoupper(trim($row[$jkIdx] ?? 'L')) : 'L';
             $jk = in_array($rawJk, ['L', 'LAKI-LAKI', 'PRIA']) ? 'L' : 'P';
 
-            // Wali & Nohp
+            // Wali & Nohp (opsional)
             $hasCustomWali = $waliIdx !== false && trim($row[$waliIdx] ?? '') !== '';
-            $wali = $hasCustomWali
-                ? trim($row[$waliIdx])
-                : ($nama ? mb_substr('Wali Murid ' . $nama, 0, 100) : 'Wali Murid');
-            if (mb_strlen($wali) > 100) {
+            $wali = $hasCustomWali ? trim($row[$waliIdx]) : null;
+            if ($wali !== null && mb_strlen($wali) > 100) {
                 $rowErrors[] = 'Nama wali murid maksimal 100 karakter.';
             } elseif ($hasCustomWali && !preg_match("/^[a-zA-Z\s\.,'\-]+$/u", $wali)) {
                 $rowErrors[] = "Nama wali murid '{$wali}' hanya boleh berisi huruf, spasi, titik, koma, apostrof, atau tanda hubung.";
@@ -572,7 +574,7 @@ class SiswaController extends Controller
 
             $rawNohp = $nohpIdx !== false ? trim($row[$nohpIdx] ?? '') : '';
             if ($rawNohp === '') {
-                $nohp = '081234567890';
+                $nohp = null;
             } else {
                 $nohp = preg_replace('/[^0-9]/', '', $rawNohp);
                 if (strlen($nohp) < 10 || strlen($nohp) > 15) {

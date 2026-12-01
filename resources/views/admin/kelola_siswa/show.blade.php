@@ -281,9 +281,13 @@
                     <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Tanggal Lahir &amp; Usia</span>
                         <p class="text-sm font-bold text-slate-800 leading-snug">
-                            {{ \Carbon\Carbon::parse($siswa->tanggal_lahir)->translatedFormat('d F Y') }}
-                            @if($age)
-                                <span class="text-xs font-semibold text-blue-600">({{ $age }} Tahun)</span>
+                            @if($siswa->tanggal_lahir)
+                                {{ \Carbon\Carbon::parse($siswa->tanggal_lahir)->translatedFormat('d F Y') }}
+                                @if($age)
+                                    <span class="text-xs font-semibold text-blue-600">({{ $age }} Tahun)</span>
+                                @endif
+                            @else
+                                Belum diatur
                             @endif
                         </p>
                     </div>
@@ -315,7 +319,7 @@
                     <!-- Alamat Lengkap -->
                     <div class="sm:col-span-2 p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Alamat Tempat Tinggal</span>
-                        <p class="text-xs font-medium text-slate-700 leading-relaxed">{{ $siswa->alamat }}</p>
+                        <p class="text-xs font-medium text-slate-700 leading-relaxed">{{ $siswa->alamat ?: 'Belum diatur' }}</p>
                     </div>
                 </div>
             </div>
@@ -340,14 +344,14 @@
                     <!-- Nama Wali -->
                     <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Nama Orang Tua / Wali</span>
-                        <p class="text-sm font-bold text-slate-800 leading-snug">{{ $siswa->wali_murid }}</p>
+                        <p class="text-sm font-bold text-slate-800 leading-snug">{{ $siswa->wali_murid ?: 'Belum diatur' }}</p>
                     </div>
 
                     <!-- Nomor HP / WhatsApp -->
                     <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70 flex flex-col justify-between">
                         <div>
                             <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Nomor Telepon / WhatsApp</span>
-                            <p class="text-sm font-bold text-slate-800 leading-snug">{{ $siswa->nohp_wali }}</p>
+                            <p class="text-sm font-bold text-slate-800 leading-snug">{{ $siswa->nohp_wali ?: 'Belum diatur' }}</p>
                         </div>
                         @if($waNumber)
                             <div class="mt-2 pt-2 border-t border-slate-200/60">
