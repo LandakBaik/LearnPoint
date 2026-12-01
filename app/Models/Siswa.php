@@ -52,6 +52,7 @@ class Siswa extends Model
         'wali_murid',
         'nohp_wali',
         'status',
+        'graduated_at_period_id',
         'koin',
         'pity_gacha',
         'equipped_banner',
@@ -303,6 +304,11 @@ class Siswa extends Model
     public function user()
     {
         return $this->hasOne(User::class, 'siswa_id');
+    }
+
+    public function graduatedAtPeriod()
+    {
+        return $this->belongsTo(AcademicPeriod::class, 'graduated_at_period_id');
     }
 
     public function absensis()

@@ -63,9 +63,12 @@ class SiswaController extends Controller
             }
         }
 
-        // Filter siswa yang sudah punya kelas (dari clickable stat card)
+        // Filter siswa yang sudah punya kelas pada periode aktif (dari clickable stat card)
         if ($request->filled('has_class') && $request->has_class == '1') {
             $query->has('kelas');
+            if (!$request->filled('status')) {
+                $query->where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'));
+            }
         }
 
         // Search
@@ -78,10 +81,11 @@ class SiswaController extends Controller
             });
         }
 
-        $totalSiswa = Siswa::count();
-        $countLakiLaki = Siswa::whereIn('jenis_kelamin', ['L', 'Laki-laki'])->count();
-        $countPerempuan = Siswa::whereIn('jenis_kelamin', ['P', 'Perempuan'])->count();
-        $countHasClass = Siswa::has('kelas')->count();
+        $activeSiswaScope = fn ($q) => $q->where('status', 'aktif')->orWhereNull('status');
+        $totalSiswa = Siswa::where($activeSiswaScope)->count();
+        $countLakiLaki = Siswa::where($activeSiswaScope)->whereIn('jenis_kelamin', ['L', 'Laki-laki'])->count();
+        $countPerempuan = Siswa::where($activeSiswaScope)->whereIn('jenis_kelamin', ['P', 'Perempuan'])->count();
+        $countHasClass = Siswa::where($activeSiswaScope)->has('kelas')->count();
 
         $siswa = $query->latest()->paginate(10)->withQueryString();
         $kelases = Kelas::all();
