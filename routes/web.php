@@ -1,36 +1,32 @@
 <?php
 
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Route;
-
-// Shared & Auth Controllers
-use App\Http\Controllers\Auth\LoginController;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\FileController;
-use App\Http\Controllers\NotifikasiController;
-use App\Http\Controllers\ProfileController;
-
-// Admin / Operator Controllers
 use App\Http\Controllers\Admin\AcademicPeriodController as AdminAcademicPeriodController;
 use App\Http\Controllers\Admin\GuruController as AdminGuruController;
+// Shared & Auth Controllers
 use App\Http\Controllers\Admin\GuruMapelController as AdminGuruMapelController;
 use App\Http\Controllers\Admin\JadwalController as AdminJadwalController;
 use App\Http\Controllers\Admin\KelasController as AdminKelasController;
 use App\Http\Controllers\Admin\MapelController as AdminMapelController;
 use App\Http\Controllers\Admin\MonitoringGuruController as AdminMonitoringGuruController;
+// Admin / Operator Controllers
 use App\Http\Controllers\Admin\RekapNilaiController as AdminRekapNilaiController;
 use App\Http\Controllers\Admin\SiswaController as AdminSiswaController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
-
-// Guru Controllers
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\FileController;
 use App\Http\Controllers\Guru\JadwalController as GuruJadwalController;
 use App\Http\Controllers\Guru\MateriController as GuruMateriController;
 use App\Http\Controllers\Guru\QuizController as GuruQuizController;
 use App\Http\Controllers\Guru\RekapNilaiController as GuruRekapNilaiController;
+// Guru Controllers
 use App\Http\Controllers\Guru\RelokasiAktivitasController as GuruRelokasiAktivitasController;
 use App\Http\Controllers\Guru\TugasController as GuruTugasController;
 use App\Http\Controllers\Guru\UjianController as GuruUjianController;
-
+use App\Http\Controllers\KepalaSekolah\MonitoringGuruController;
+use App\Http\Controllers\KepalaSekolah\RekapNilaiController;
+use App\Http\Controllers\NotifikasiController;
+use App\Http\Controllers\ProfileController;
 // Siswa Controllers
 use App\Http\Controllers\Siswa\GachaBannerController as SiswaGachaBannerController;
 use App\Http\Controllers\Siswa\MapelController as SiswaMapelController;
@@ -38,9 +34,9 @@ use App\Http\Controllers\Siswa\PowerController as SiswaPowerController;
 use App\Http\Controllers\Siswa\QuizController as SiswaQuizController;
 use App\Http\Controllers\Siswa\TugasController as SiswaTugasController;
 use App\Http\Controllers\Siswa\UjianController as SiswaUjianController;
-
 // Kepala Sekolah Controllers
-use App\Http\Controllers\KepalaSekolah\MonitoringGuruController;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     if (Auth::check()) {
@@ -64,6 +60,10 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
     Route::get('/profile/edit', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/profile/google-email', [ProfileController::class, 'editGoogleEmail'])->name('profile.google-email.edit');
+    Route::post('/profile/google-email', [ProfileController::class, 'requestGoogleEmail'])->name('profile.google-email.request');
+    Route::post('/profile/google-email/verify', [ProfileController::class, 'verifyGoogleEmail'])->name('profile.google-email.verify');
+    Route::post('/profile/google-email/cancel', [ProfileController::class, 'cancelGoogleEmail'])->name('profile.google-email.cancel');
 
     // Notifikasi Routes
     Route::get('/notifikasi', [NotifikasiController::class, 'index'])->name('notifikasi.index');
@@ -95,7 +95,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/guru/materi/{id_grub_materi}/publish', [GuruMateriController::class, 'publish'])->name('guru.materi.publish');
         Route::delete('/guru/materi/{id_grub_materi}', [GuruMateriController::class, 'destroy'])->name('guru.materi.destroy');
 
-        //KELOLA TUGAS GURU
+        // KELOLA TUGAS GURU
         Route::get('/guru/tugas', [GuruTugasController::class, 'index'])->name('guru.tugas');
         Route::get('/guru/tugas/create', [GuruTugasController::class, 'create'])
             ->name('guru.tugas.create');
@@ -128,7 +128,6 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         Route::get('/guru/jadwal', [GuruJadwalController::class, 'index'])
             ->name('guru.jadwal');
-
 
         // Kelola Ujian Guru
         Route::get('/guru/ujian', [GuruUjianController::class, 'index'])->name('guru.ujian.index');
@@ -356,7 +355,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // Monitoring Aktivitas Guru
         Route::prefix('kepala-sekolah/monitoring-guru')
-            ->controller(\App\Http\Controllers\KepalaSekolah\MonitoringGuruController::class)
+            ->controller(MonitoringGuruController::class)
             ->group(function () {
 
                 Route::get('/', 'index')
@@ -377,7 +376,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // Perekapan Nilai Keseluruhan Kepala Sekolah
         Route::prefix('kepala-sekolah/rekap-nilai')
-            ->controller(\App\Http\Controllers\KepalaSekolah\RekapNilaiController::class)
+            ->controller(RekapNilaiController::class)
             ->group(function () {
                 Route::get('/', 'index')
                     ->name('kepala_sekolah.rekap-nilai.index');

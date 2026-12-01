@@ -170,46 +170,12 @@
                 </div>
             </div>
 
-            <!-- Wali Murid & No HP Wali -->
+            <!-- Wali wajib dipilih atau dibuat baru -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label for="wali_murid" class="block text-sm font-bold text-gray-700 mb-1">Nama Orang Tua / Wali <span class="text-rose-500">*</span></label>
-                    <input 
-                        type="text" 
-                        id="wali_murid" 
-                        name="wali_murid" 
-                        value="{{ old('wali_murid') }}" 
-                        required 
-                        maxlength="100"
-                        placeholder="Contoh: Hendra Kusuma"
-                        class="w-full px-4 py-2.5 rounded-xl border @error('wali_murid') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    >
-                    <p class="text-xs text-gray-400 mt-1">Maksimal 100 karakter.</p>
-                    @error('wali_murid')
-                        <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                <div>
-                    <label for="nohp_wali" class="block text-sm font-bold text-gray-700 mb-1">No. HP / WhatsApp Wali <span class="text-rose-500">*</span></label>
-                    <input 
-                        type="text" 
-                        id="nohp_wali" 
-                        name="nohp_wali" 
-                        inputmode="numeric"
-                        pattern="[0-9]*"
-                        minlength="10"
-                        maxlength="13"
-                        value="{{ old('nohp_wali') }}" 
-                        required 
-                        placeholder="Contoh: 081234567890 (Hanya angka)"
-                        class="w-full px-4 py-2.5 rounded-xl border @error('nohp_wali') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    >
-                    @error('nohp_wali')
-                        <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
-                    @enderror
-                    <p class="text-xs text-gray-400 mt-1">Nomor telepon harus berupa karakter angka (10-13 digit).</p>
-                </div>
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Pilih Wali Murid</label><select name="wali_murid_id" class="w-full px-4 py-2.5 rounded-xl border-gray-200"><option value="">+ Tambah wali baru di samping</option>@foreach($waliMurids as $wali)<option value="{{ $wali->id }}" @selected(old('wali_murid_id') == $wali->id)>{{ $wali->nama }} — {{ $wali->nomor_hp }}</option>@endforeach</select>@error('wali_murid_id')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
+                <div class="text-xs text-slate-500 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3">Email Google bersifat opsional dan hanya dapat ditautkan sendiri oleh siswa setelah masuk ke aplikasi.</div>
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Nama Wali Baru</label><input type="text" name="wali_baru_nama" maxlength="100" value="{{ old('wali_baru_nama') }}" class="w-full px-4 py-2.5 rounded-xl border-gray-200">@error('wali_baru_nama')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Nomor HP Wali Baru</label><input type="text" name="wali_baru_nomor_hp" inputmode="numeric" maxlength="13" value="{{ old('wali_baru_nomor_hp') }}" class="w-full px-4 py-2.5 rounded-xl border-gray-200">@error('wali_baru_nomor_hp')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
             </div>
 
             <!-- Alamat Lengkap -->

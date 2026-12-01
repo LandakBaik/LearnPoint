@@ -2,10 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\OtpDeliveryException;
 use App\Http\Controllers\Controller;
+use App\Models\PasswordOtp;
+use App\Models\Siswa;
 use App\Models\User;
+use App\Services\PasswordOtpService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 
 class ProfileController extends Controller
@@ -28,12 +33,12 @@ class ProfileController extends Controller
 
         return $this->successResponse([
             'user' => [
-                'id'       => $user->id,
-                'name'     => $user->name,
+                'id' => $user->id,
+                'name' => $user->name,
                 'username' => $user->username,
-                'email'    => $user->email,
-                'role'     => $user->role,
-                'status'   => $user->status,
+                'email' => $user->email,
+                'role' => $user->role,
+                'status' => $user->status,
             ],
             'detail' => $user->isGuru() ? $user->guru : ($user->isSiswa() ? $user->siswa : null),
         ]);
@@ -47,23 +52,27 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        if (!$user->isGuru()) {
+        if ($user->isSiswa()) {
+            return $this->errorResponse('Siswa hanya dapat menautkan email Google melalui menu Tautkan Email.', 403);
+        }
+
+        if (! $user->isGuru()) {
             return $this->errorResponse('Nama dan email tidak diperbolehkan untuk diubah. Peran Anda hanya dapat memperbarui kata sandi akun.', 403);
         }
 
         $rules = [
-            'nomor_telepon'    => ['nullable', 'string', 'regex:/^[0-9]{10,13}$/'],
-            'jenis_kelamin'    => ['nullable', 'in:Laki-laki,Perempuan,L,P'],
+            'nomor_telepon' => ['nullable', 'string', 'regex:/^[0-9]{10,13}$/'],
+            'jenis_kelamin' => ['nullable', 'in:Laki-laki,Perempuan,L,P'],
             'current_password' => ['required_with:password', 'nullable', 'string'],
-            'password'         => ['nullable', 'string', 'min:8', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ];
 
         $validator = Validator::make($request->all(), $rules, [
-            'nomor_telepon.regex'           => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
-            'jenis_kelamin.in'              => 'Pilihan jenis kelamin tidak valid.',
+            'nomor_telepon.regex' => 'Nomor telepon harus berupa angka dan berisikan 10 hingga 13 digit.',
+            'jenis_kelamin.in' => 'Pilihan jenis kelamin tidak valid.',
             'current_password.required_with' => 'Kata sandi saat ini wajib diisi untuk mengganti kata sandi.',
-            'password.min'                  => 'Kata sandi baru minimal harus 8 karakter.',
-            'password.confirmed'            => 'Konfirmasi kata sandi baru tidak cocok.',
+            'password.min' => 'Kata sandi baru minimal harus 8 karakter.',
+            'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
         ]);
 
         if ($validator->fails()) {
@@ -72,8 +81,8 @@ class ProfileController extends Controller
 
         $validated = $validator->validated();
 
-        if (!empty($validated['password'])) {
-            if (!Hash::check($validated['current_password'] ?? '', $user->password)) {
+        if (! empty($validated['password'])) {
+            if (! Hash::check($validated['current_password'] ?? '', $user->password)) {
                 return $this->validationErrorResponse([
                     'current_password' => ['Kata sandi saat ini salah.'],
                 ], 'Kata sandi saat ini yang Anda masukkan salah.');
@@ -92,19 +101,19 @@ class ProfileController extends Controller
             if ($request->has('jenis_kelamin')) {
                 $guruData['jenis_kelamin'] = $validated['jenis_kelamin'] ?? null;
             }
-            if (!empty($guruData)) {
+            if (! empty($guruData)) {
                 $user->guru->update($guruData);
             }
         }
 
         return $this->successResponse([
             'user' => [
-                'id'       => $user->id,
-                'name'     => $user->name,
+                'id' => $user->id,
+                'name' => $user->name,
                 'username' => $user->username,
-                'email'    => $user->email,
-                'role'     => $user->role,
-                'status'   => $user->status,
+                'email' => $user->email,
+                'role' => $user->role,
+                'status' => $user->status,
             ],
             'detail' => $user->guru,
         ], 'Profil guru berhasil diperbarui.');
@@ -120,17 +129,17 @@ class ProfileController extends Controller
 
         $validator = Validator::make($request->all(), [
             'current_password' => ['required', 'string'],
-            'password'         => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
         ], [
             'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
-            'password.min'       => 'Kata sandi baru minimal harus terdiri dari 8 karakter.',
+            'password.min' => 'Kata sandi baru minimal harus terdiri dari 8 karakter.',
         ]);
 
         if ($validator->fails()) {
             return $this->validationErrorResponse($validator->errors());
         }
 
-        if (!Hash::check($request->current_password, $user->password)) {
+        if (! Hash::check($request->current_password, $user->password)) {
             return $this->validationErrorResponse([
                 'current_password' => ['Kata sandi saat ini salah.'],
             ], 'Kata sandi saat ini yang Anda masukkan salah.');
@@ -142,5 +151,114 @@ class ProfileController extends Controller
 
         return $this->successResponse(null, 'Kata sandi berhasil diperbarui.');
     }
-}
 
+    public function requestGoogleEmailVerification(Request $request, PasswordOtpService $otpService)
+    {
+        $user = $request->user();
+        if (! $user->isSiswa() || ! $user->siswa) {
+            return $this->forbiddenResponse();
+        }
+
+        if ($user->siswa->email_google_verified_at) {
+            return $this->errorResponse('Email Google akun Anda sudah tertaut dan terverifikasi.', 422);
+        }
+
+        $emailInput = mb_strtolower(trim((string) $request->input('email_google', '')));
+
+        $validator = Validator::make(['email_google' => $emailInput], [
+            'email_google' => [
+                'required',
+                'string',
+                'email:rfc',
+                'regex:/^[^@\s]+@[^@\s]+\.[^@\s]+$/',
+                'max:255',
+                'unique:siswas,email_google,'.$user->siswa->id,
+            ],
+        ], [
+            'email_google.required' => 'Alamat email Google wajib diisi.',
+            'email_google.email' => 'Format alamat email tidak valid.',
+            'email_google.regex' => 'Format email harus valid dan menyertakan nama domain (contoh: nama@gmail.com).',
+            'email_google.max' => 'Alamat email maksimal 255 karakter.',
+            'email_google.unique' => 'Alamat email ini sudah ditautkan ke akun siswa lain.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->validationErrorResponse($validator->errors());
+        }
+
+        $cooldownKey = 'email-link-cooldown:'.$user->siswa->id;
+        if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
+            $seconds = RateLimiter::availableIn($cooldownKey);
+
+            return $this->errorResponse("Mohon tunggu {$seconds} detik sebelum mengirim ulang kode OTP.", 429);
+        }
+
+        $email = $validator->validated()['email_google'];
+
+        try {
+            $otp = $otpService->issue($user->siswa, 'email_link', $email);
+        } catch (OtpDeliveryException $e) {
+            return $this->errorResponse($e->getMessage(), 502);
+        }
+
+        RateLimiter::hit($cooldownKey, PasswordOtpService::RESEND_COOLDOWN_SECONDS);
+
+        return $this->successResponse([
+            'destination' => $otpService->mask($otp->destination),
+            'destination_email' => $otp->destination,
+            'expires_in_seconds' => PasswordOtpService::EXPIRES_MINUTES * 60,
+            'resend_after_seconds' => PasswordOtpService::RESEND_COOLDOWN_SECONDS,
+        ], "Kode verifikasi 6 digit telah dikirim ke {$otp->destination}. Cek kotak masuk atau folder Spam Anda.");
+    }
+
+    public function verifyGoogleEmail(Request $request)
+    {
+        $user = $request->user();
+        if (! $user->isSiswa() || ! $user->siswa) {
+            return $this->forbiddenResponse();
+        }
+
+        $otpInput = trim((string) $request->input('otp', ''));
+
+        $validator = Validator::make(['otp' => $otpInput], [
+            'otp' => ['required', 'digits:6'],
+        ], [
+            'otp.required' => 'Kode OTP wajib diisi.',
+            'otp.digits' => 'Kode OTP harus terdiri dari 6 digit angka.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->validationErrorResponse($validator->errors());
+        }
+
+        $otp = PasswordOtp::where('siswa_id', $user->siswa->id)
+            ->where('purpose', 'email_link')
+            ->whereNull('consumed_at')
+            ->latest('id')
+            ->first();
+
+        if (! $otp || $otp->expires_at->isPast() || $otp->attempts >= PasswordOtpService::MAX_ATTEMPTS || ! Hash::check($otpInput, $otp->code_hash)) {
+            if ($otp) {
+                $otp->increment('attempts');
+            }
+
+            return $this->validationErrorResponse(['otp' => ['Kode OTP tidak valid atau sudah kedaluwarsa.']]);
+        }
+
+        $alreadyUsed = Siswa::where('email_google', $otp->destination)
+            ->where('id', '!=', $user->siswa->id)
+            ->exists();
+
+        if ($alreadyUsed) {
+            $otp->delete();
+
+            return $this->validationErrorResponse(['email_google' => ['Alamat email ini sudah ditautkan ke akun siswa lain.']]);
+        }
+
+        $otp->update(['consumed_at' => now()]);
+        $user->siswa->update(['email_google' => $otp->destination, 'email_google_verified_at' => now()]);
+        RateLimiter::clear('email-link-cooldown:'.$user->siswa->id);
+
+        return $this->successResponse(['detail' => $user->siswa->fresh()], 'Email Google berhasil ditautkan dan diverifikasi.');
+    }
+}
