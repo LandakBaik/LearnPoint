@@ -341,7 +341,6 @@ class UjianController extends Controller
                 'integer',
             ],
 
-
             // Sekarang guru dapat memilih beberapa kelas.
             'pengampu_kelas_id' => ['required', 'array', 'min:1'],
             'pengampu_kelas_id.*' => [
@@ -462,7 +461,7 @@ class UjianController extends Controller
             $waktuMulai = Carbon::parse($validated['waktu_mulai']);
             $deadlineUjian = Carbon::parse($validated['deadline']);
 
-            // Jadwal harus berada antara pukul 07.00â€“17.00.
+            // Jadwal harus berada antara pukul 07.00–17.00.
             foreach ([$waktuMulai, $deadlineUjian] as $waktu) {
                 if (
                     $waktu->format('H:i') < '07:00' ||
@@ -555,6 +554,11 @@ class UjianController extends Controller
             }
         }
 
+        // Validasi jadwal sesi agar tidak keluar dari periode publikasi
+        if ($errorSesi = $this->validasiJadwalSesi($request, $waktuMulai, $deadlineUjian, (int) $validated['durasi_menit'])) {
+            return back()->withInput()->withErrors(['waktu_mulai' => $errorSesi]);
+        }
+
         // Satu ID grup untuk seluruh kelas yang dipilih.
         $grupUjianId = (string) Str::uuid();
 
@@ -625,8 +629,12 @@ class UjianController extends Controller
                 $waktuMulaiSesi = null;
                 if ($waktuMulai) {
                     $jamManual = trim((string) ($jamSesiInput[$nomorSesi] ?? ''));
-                    if ($jamManual !== '' && preg_match('/^\d{2}:\d{2}$/', $jamManual)) {
-                        $waktuMulaiSesi = Carbon::parse($waktuMulai->format('Y-m-d') . ' ' . $jamManual);
+                    if ($jamManual !== '') {
+                        if (preg_match('/^\d{2}:\d{2}$/', $jamManual)) {
+                            $waktuMulaiSesi = Carbon::parse($waktuMulai->format('Y-m-d') . ' ' . $jamManual);
+                        } else {
+                            $waktuMulaiSesi = Carbon::parse($jamManual);
+                        }
                     } else {
                         $waktuMulaiSesi = $waktuMulai->copy()->addMinutes(($nomorSesi - 1) * (int) $validated['durasi_menit']);
                     }
@@ -842,7 +850,7 @@ class UjianController extends Controller
             ->groupBy(fn($item) => (int) ($item->sesi ?: 1))
             ->map(function ($items) {
                 $mulai = $items->first()?->waktu_mulai_sesi;
-                return $mulai ? Carbon::parse($mulai)->format('H:i') : null;
+                return $mulai ? Carbon::parse($mulai)->format('Y-m-d\TH:i') : null;
             })
             ->filter()
             ->all();
@@ -919,7 +927,6 @@ class UjianController extends Controller
 
             DB::transaction(function () use ($validatedBobot, $grup) {
                 foreach ($grup as $anggota) {
-                    // Tambahkan ->get() sebelum ->values() agar menjadi Collection
                     $soalsKelas = $anggota->soals()
                         ->orderBy('urutan')
                         ->orderBy('id')
@@ -1072,6 +1079,11 @@ class UjianController extends Controller
             ]);
         }
 
+        // Validasi jadwal sesi agar tidak keluar dari periode publikasi
+        if ($errorSesi = $this->validasiJadwalSesi($request, $mulai ?? null, $deadline ?? null, (int) $validated['durasi_menit'])) {
+            return back()->withInput()->withErrors(['waktu_mulai' => $errorSesi]);
+        }
+
         DB::transaction(function () use ($request, $validated, $grup, $kelasIds, $status, $ujian) {
             $grupUjianId = $ujian->id_grup_ujian ?: (string) Str::uuid();
             $soalSumber = $ujian->soals()->get()->keyBy('urutan');
@@ -1157,8 +1169,12 @@ class UjianController extends Controller
                 $waktuMulaiSesi = null;
                 if ($waktuMulaiCarbon) {
                     $jamManual = trim((string) ($jamSesiInput[$nomorSesi] ?? ''));
-                    if ($jamManual !== '' && preg_match('/^\d{2}:\d{2}$/', $jamManual)) {
-                        $waktuMulaiSesi = Carbon::parse($waktuMulaiCarbon->format('Y-m-d') . ' ' . $jamManual);
+                    if ($jamManual !== '') {
+                        if (preg_match('/^\d{2}:\d{2}$/', $jamManual)) {
+                            $waktuMulaiSesi = Carbon::parse($waktuMulaiCarbon->format('Y-m-d') . ' ' . $jamManual);
+                        } else {
+                            $waktuMulaiSesi = Carbon::parse($jamManual);
+                        }
                     } else {
                         $waktuMulaiSesi = $waktuMulaiCarbon->copy()->addMinutes(($nomorSesi - 1) * (int) $validated['durasi_menit']);
                     }
@@ -1654,6 +1670,7 @@ class UjianController extends Controller
                 'sesi' => (int) $nomorSesi,
                 'token' => $first->token,
                 'kelas_list' => $items->map(fn($u) => $u->pengampuKelas?->kelas?->nama_kelas ?? '-')->values()->all(),
+                'tanggal_sesi' => Carbon::parse($mulai)->locale('id')->translatedFormat('l, d M Y'),
                 'jam_mulai' => Carbon::parse($mulai)->format('H:i'),
                 'jam_selesai' => $selesai->format('H:i'),
             ];
@@ -2007,8 +2024,11 @@ class UjianController extends Controller
                 $tokenSesi = $existingToken ?: ('S' . $nomorSesi . '-' . strtoupper(Str::random(4)));
 
                 // Tentukan jam mulai sesi
-                if (!empty($jamSesiMap[$nomorSesi])) {
-                    $waktuMulaiSesi = Carbon::parse($tanggalDasar . ' ' . $jamSesiMap[$nomorSesi]);
+                $jamManual = trim((string) ($jamSesiMap[$nomorSesi] ?? ''));
+                if ($jamManual !== '') {
+                    $waktuMulaiSesi = preg_match('/^\d{2}:\d{2}$/', $jamManual)
+                        ? Carbon::parse($tanggalDasar . ' ' . $jamManual)
+                        : Carbon::parse($jamManual);
                 } else {
                     $baseStart = $ujian->waktu_mulai ?? now();
                     $waktuMulaiSesi = Carbon::parse($baseStart)->copy()->addMinutes(((int) $nomorSesi - 1) * (int) $ujian->durasi_menit);
@@ -3186,5 +3206,56 @@ class UjianController extends Controller
         }
 
         return $kunci;
+    }
+
+    /**
+     * Validasi & normalisasi jadwal sesi agar selalu berurutan dan berada dalam [waktu_mulai, deadline].
+     */
+    private function validasiJadwalSesi(Request $request, ?Carbon $waktuMulai, ?Carbon $deadline, int $durasiMenit = 60): ?string
+    {
+        if (!$waktuMulai) {
+            return null;
+        }
+
+        $durasiMenit = max(1, $durasiMenit);
+        $sesiInput = $request->input('sesi_kelas', []);
+        $jamSesiInput = $request->input('jam_sesi', []);
+
+        $sesiAktif = collect($sesiInput)
+            ->map(fn ($v) => max(1, (int) $v))
+            ->unique()
+            ->sort()
+            ->values();
+
+        $batasSelesaiSebelumnya = null;
+
+        foreach ($sesiAktif as $nomorSesi) {
+            $jamManual = trim((string) ($jamSesiInput[$nomorSesi] ?? ''));
+            if ($jamManual === '') {
+                continue;
+            }
+
+            $waktuSesi = preg_match('/^\d{2}:\d{2}$/', $jamManual)
+                ? Carbon::parse($waktuMulai->format('Y-m-d') . ' ' . $jamManual)
+                : Carbon::parse($jamManual);
+
+            $waktuSelesaiSesi = $waktuSesi->copy()->addMinutes($durasiMenit);
+
+            if ($waktuSesi->lt($waktuMulai)) {
+                return "Jadwal Sesi {$nomorSesi} tidak boleh lebih awal dari Waktu Mulai ujian.";
+            }
+
+            if ($deadline && $waktuSelesaiSesi->gt($deadline)) {
+                return "Jadwal Sesi {$nomorSesi} melebihi batas Deadline (maksimal mulai {$durasiMenit} menit sebelum Deadline).";
+            }
+
+            if ($batasSelesaiSebelumnya && $waktuSesi->lt($batasSelesaiSebelumnya)) {
+                return "Jadwal Sesi {$nomorSesi} bentrok dengan sesi sebelumnya. Jika ingin bersamaan, gabungkan kelas ke satu sesi.";
+            }
+
+            $batasSelesaiSebelumnya = $waktuSelesaiSesi;
+        }
+
+        return null;
     }
 }
