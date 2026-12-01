@@ -152,7 +152,7 @@
                 </div>
 
                 <div>
-                    <label for="tanggal_lahir" class="block text-sm font-bold text-gray-700 mb-1">Tanggal Lahir <span class="text-rose-500">*</span></label>
+                    <label for="tanggal_lahir" class="block text-sm font-bold text-gray-700 mb-1">Tanggal Lahir <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
                     <input 
                         type="date" 
                         id="tanggal_lahir" 
@@ -160,7 +160,6 @@
                         min="{{ $minBirthYear }}-01-01"
                         max="{{ $maxBirthYear }}-12-31"
                         value="{{ old('tanggal_lahir') }}" 
-                        required 
                         class="w-full px-4 py-2.5 rounded-xl border @error('tanggal_lahir') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
                     <p id="tanggal_lahir_hint" class="text-xs text-gray-500 mt-1">Usia masuk {{ \App\Models\Siswa::MIN_ENTRY_AGE }}–{{ \App\Models\Siswa::MAX_ENTRY_AGE }} tahun (lahir {{ $minBirthYear }}–{{ $maxBirthYear }} untuk angkatan {{ $selectedAngkatan }}).</p>
@@ -173,13 +172,12 @@
             <!-- Wali Murid & No HP Wali -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                    <label for="wali_murid" class="block text-sm font-bold text-gray-700 mb-1">Nama Orang Tua / Wali <span class="text-rose-500">*</span></label>
+                    <label for="wali_murid" class="block text-sm font-bold text-gray-700 mb-1">Nama Orang Tua / Wali <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
                     <input 
                         type="text" 
                         id="wali_murid" 
                         name="wali_murid" 
                         value="{{ old('wali_murid') }}" 
-                        required 
                         maxlength="100"
                         placeholder="Contoh: Hendra Kusuma"
                         class="w-full px-4 py-2.5 rounded-xl border @error('wali_murid') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -191,7 +189,7 @@
                 </div>
 
                 <div>
-                    <label for="nohp_wali" class="block text-sm font-bold text-gray-700 mb-1">No. HP / WhatsApp Wali <span class="text-rose-500">*</span></label>
+                    <label for="nohp_wali" class="block text-sm font-bold text-gray-700 mb-1">No. HP / WhatsApp Wali <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
                     <input 
                         type="text" 
                         id="nohp_wali" 
@@ -201,7 +199,6 @@
                         minlength="10"
                         maxlength="13"
                         value="{{ old('nohp_wali') }}" 
-                        required 
                         placeholder="Contoh: 081234567890 (Hanya angka)"
                         class="w-full px-4 py-2.5 rounded-xl border @error('nohp_wali') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
@@ -214,12 +211,11 @@
 
             <!-- Alamat Lengkap -->
             <div>
-                <label for="alamat" class="block text-sm font-bold text-gray-700 mb-1">Alamat Tempat Tinggal <span class="text-rose-500">*</span></label>
+                <label for="alamat" class="block text-sm font-bold text-gray-700 mb-1">Alamat Tempat Tinggal <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
                 <textarea 
                     id="alamat" 
                     name="alamat" 
                     rows="3" 
-                    required 
                     placeholder="Contoh: Jl. Merpati Putih No. 12, Kel. Sukamaju, Kec. Cilandak"
                     class="w-full px-4 py-2.5 rounded-xl border @error('alamat') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 >{{ old('alamat') }}</textarea>

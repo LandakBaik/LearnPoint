@@ -29,7 +29,7 @@ class DatabaseSeeder extends Seeder
         // 2. Katalog Master Items (Power & Banner)
         Item::ensureDefaultCatalog();
 
-        // 3. Data Resmi SMP Negeri 14 Jember & Data Dummy Siswa, Materi, Tugas, Ujian
+        // 3. Data Resmi SMP Negeri 14 Jember (Guru, Mapel, Kelas, Siswa) & Data Dummy Materi, Tugas, Ujian
         $this->call([
             Smpn14JemberSeeder::class,
             SiswaSeeder::class,
