@@ -24,15 +24,16 @@ class QuizService
      */
     public function isGuruOwner(Quiz $quiz, ?int $guruId): bool
     {
-        if (!$guruId || !$quiz->pengampu_kelas_id) {
+        if (!$guruId) {
             return false;
         }
 
-        if ($quiz->relationLoaded('pengampuKelas') && $quiz->pengampuKelas?->relationLoaded('guruMapel')) {
-            return (int) $quiz->pengampuKelas?->guruMapel?->guru_id === (int) $guruId;
-        }
+        $isTargeted = $quiz->pengampuKelases()
+            ->whereHas('guruMapel', fn (Builder $q) => $q->where('guru_id', $guruId))
+            ->exists();
 
-        return PengampuKelas::where('id', $quiz->pengampu_kelas_id)
+        // Data lama yang belum dimigrasikan ke pivot tetap dapat diakses.
+        return $isTargeted || PengampuKelas::where('id', $quiz->pengampu_kelas_id)
             ->whereHas('guruMapel', fn (Builder $q) => $q->where('guru_id', $guruId))
             ->exists();
     }
@@ -60,13 +61,13 @@ class QuizService
     public function buildGuruQuizzesQuery(int $guruId, Request $request, array $withRelations = []): Builder
     {
         $defaultRelations = [
-            'pengampuKelas.guruMapel.mapel',
-            'pengampuKelas.kelas',
+            'pengampuKelases.guruMapel.mapel',
+            'pengampuKelases.kelas',
         ];
 
         $query = Quiz::with(array_unique(array_merge($defaultRelations, $withRelations)))
             ->withCount('soals')
-            ->whereHas('pengampuKelas', function (Builder $q) use ($guruId) {
+            ->whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
                 $q->currentPeriod()
                     ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
             });
@@ -80,7 +81,7 @@ class QuizService
         }
 
         if ($request->filled('kelas_id')) {
-            $query->whereHas('pengampuKelas', fn (Builder $q) => $q->currentPeriod()->where('kelas_id', $request->kelas_id));
+            $query->whereHas('pengampuKelases', fn (Builder $q) => $q->currentPeriod()->where('kelas_id', $request->kelas_id));
         }
 
         if ($request->filled('kesulitan')) {
@@ -95,7 +96,7 @@ class QuizService
      */
     public function getGuruQuizStatistics(int $guruId): array
     {
-        $baseGuruQuery = Quiz::whereHas('pengampuKelas', function (Builder $q) use ($guruId) {
+        $baseGuruQuery = Quiz::whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
             $q->currentPeriod()
                 ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
         });
@@ -105,7 +106,7 @@ class QuizService
             $q->where('status', 'draft')->orWhereNull('status');
         })->count();
         $totalPublished = (clone $baseGuruQuery)->where('status', 'published')->count();
-        $totalSoal = Soal::whereHas('quiz.pengampuKelas', function (Builder $q) use ($guruId) {
+        $totalSoal = Soal::whereHas('quiz.pengampuKelases', function (Builder $q) use ($guruId) {
             $q->currentPeriod()
                 ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
         })->count();

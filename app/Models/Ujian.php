@@ -64,6 +64,21 @@ class Ujian extends Model
     }
 
     /**
+     * Kelas sasaran ujian. Relasi ini mendukung satu paket ujian dibagikan
+     * ke banyak kelas tanpa menduplikasi data ujian dan soal.
+     */
+    public function pengampuKelases()
+    {
+        return $this->belongsToMany(
+            PengampuKelas::class,
+            'ujian_pengampu_kelas',
+            'ujian_id',
+            'pengampu_kelas_id'
+        )->withPivot(['sesi', 'token', 'unlock_code', 'waktu_mulai_sesi'])
+            ->withTimestamps();
+    }
+
+    /**
      * Mengambil semua ujian dalam satu grup.
      */
     public function grupUjians()

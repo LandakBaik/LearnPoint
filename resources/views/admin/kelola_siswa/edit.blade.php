@@ -168,8 +168,8 @@
                 </div>
             </div>
 
-            <!-- Wali Murid & No HP Wali -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+<<<<<<< HEAD
                 <div>
                     <label for="wali_murid" class="block text-sm font-bold text-gray-700 mb-1">Nama Orang Tua / Wali <span class="text-xs font-normal text-gray-400">(Opsional)</span></label>
                     <input
@@ -202,7 +202,34 @@
                     @error('nohp_wali')
                         <p class="text-xs text-rose-500 mt-1">{{ $message }}</p>
                     @enderror
+=======
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Pilih Wali Murid</label><select name="wali_murid_id" class="w-full px-4 py-2.5 rounded-xl border-gray-200"><option value="">+ Tambah wali baru di samping</option>@foreach($waliMurids as $wali)<option value="{{ $wali->id }}" @selected(old('wali_murid_id', $siswa->wali_murid_id) == $wali->id)>{{ $wali->nama }} — {{ $wali->nomor_hp }}</option>@endforeach</select>@error('wali_murid_id')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
+                <div class="text-xs rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 flex flex-col justify-between gap-2">
+                    @if($siswa->email_google)
+                        <div>
+                            <span class="font-bold text-slate-700 block">Email Google Tertaut:</span>
+                            <span class="font-semibold text-emerald-700 break-all">{{ $siswa->email_google }}</span>
+                            <p class="text-[11px] text-slate-500 mt-0.5">
+                                Siswa dapat mengganti email sendiri 1x per 14 hari. Jika mendesak, admin dapat memutus tautan di bawah.
+                            </p>
+                        </div>
+                        <div>
+                            <button
+                                type="submit"
+                                form="unlink-google-email-form"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] transition-colors"
+                            >
+                                <i class="fa-solid fa-link-slash text-[11px]"></i>
+                                <span>Putus Tautan Email Google</span>
+                            </button>
+                        </div>
+                    @else
+                        <span class="text-slate-500">Email Google belum ditautkan. Bersifat opsional dan dapat ditautkan sendiri oleh siswa setelah masuk ke aplikasi.</span>
+                    @endif
+>>>>>>> quiz
                 </div>
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Nama Wali Baru</label><input type="text" name="wali_baru_nama" maxlength="100" value="{{ old('wali_baru_nama') }}" class="w-full px-4 py-2.5 rounded-xl border-gray-200">@error('wali_baru_nama')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
+                <div><label class="block text-sm font-bold text-gray-700 mb-1">Nomor HP Wali Baru</label><input type="text" name="wali_baru_nomor_hp" inputmode="numeric" maxlength="13" value="{{ old('wali_baru_nomor_hp') }}" class="w-full px-4 py-2.5 rounded-xl border-gray-200">@error('wali_baru_nomor_hp')<p class="text-xs text-rose-500 mt-1">{{ $message }}</p>@enderror</div>
             </div>
 
             <!-- Alamat Lengkap -->
@@ -229,6 +256,18 @@
                 </button>
             </div>
         </form>
+        @if($siswa->email_google)
+            <form
+                id="unlink-google-email-form"
+                action="{{ route('siswa.unlink-google-email', $siswa->id) }}"
+                method="POST"
+                class="hidden"
+                data-confirm="Reset/putus tautan Email Google ({{ $siswa->email_google }}) milik {{ $siswa->nama_siswa }} menjadi kosong? Siswa dapat menautkan email Google baru secara mandiri."
+            >
+                @csrf
+                @method('DELETE')
+            </form>
+        @endif
     </div>
 
 </div>

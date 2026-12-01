@@ -78,7 +78,11 @@
                 </div>
 
                 <!-- Right Action Button -->
-                <div class="flex items-center justify-center md:justify-end shrink-0 z-10">
+                <div class="flex flex-wrap items-center justify-center md:justify-end gap-3 shrink-0 z-10">
+                    <a href="{{ route('profile.google-email.edit') }}" class="px-5 py-3 rounded-2xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold text-sm transition inline-flex items-center gap-2">
+                        <i class="fa-regular fa-envelope text-xs"></i>
+                        <span>{{ $siswa?->email_google_verified_at ? 'Email Google Tertaut' : 'Tautkan Email Google' }}</span>
+                    </a>
                     <a href="{{ route('profile.edit') }}" class="px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition shadow-md shadow-blue-500/20 inline-flex items-center gap-2">
                         <i class="fa-solid fa-key text-xs"></i>
                         <span>Ubah Kata Sandi</span>
@@ -200,13 +204,22 @@
                     </div>
 
                     <div class="p-4 rounded-2xl bg-slate-50/70 border border-slate-100">
-                        <span class="text-xs font-semibold text-slate-400 block mb-1">Email Terdaftar</span>
+                        <span class="text-xs font-semibold text-slate-400 block mb-1">Email Akun Sekolah</span>
                         <span class="font-semibold text-slate-800 truncate block">{{ $user->email }}</span>
                     </div>
 
                     <div class="p-4 rounded-2xl bg-slate-50/70 border border-slate-100">
-                        <span class="text-xs font-semibold text-slate-400 block mb-1">Peran Pengguna</span>
-                        <span class="font-bold text-blue-600 capitalize">Siswa</span>
+                        <span class="text-xs font-semibold text-slate-400 block mb-1">Email Google Pemulihan</span>
+                        @if($siswa?->email_google_verified_at && $siswa?->email_google)
+                            <span class="font-semibold text-emerald-700 truncate block" title="{{ $siswa->email_google }}">
+                                <i class="fa-solid fa-circle-check text-emerald-500 mr-1"></i>{{ $siswa->email_google }}
+                            </span>
+                        @else
+                            <a href="{{ route('profile.google-email.edit') }}" class="font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1">
+                                <span>Belum ditautkan</span>
+                                <i class="fa-solid fa-arrow-right text-[11px]"></i>
+                            </a>
+                        @endif
                     </div>
 
                     <div class="p-4 rounded-2xl bg-slate-50/70 border border-slate-100">

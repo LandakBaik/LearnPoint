@@ -1,0 +1,4 @@
+Command (local only): php artisan migrate:fresh --force; php artisan db:seed --class=MateriPerformanceSeeder --force
+Environment: APP_ENV=testing; DB_CONNECTION=sqlite; DB_DATABASE=database/learnpoint_performance.sqlite
+Result: PASS — all migrations completed; direct PDO query returned 1000 rows in materis.
+Safety control: MateriPerformanceSeeder refuses to run unless the SQLite database name ends in learnpoint_performance.sqlite.

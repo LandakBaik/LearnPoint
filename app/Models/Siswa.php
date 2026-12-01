@@ -18,9 +18,9 @@ class Siswa extends Model
     public const MAX_ENTRY_AGE = 18;
 
     public const STATUS_OPTIONS = [
-        'aktif'    => 'Aktif',
-        'lulus'    => 'Lulus',
-        'pindah'   => 'Pindah',
+        'aktif' => 'Aktif',
+        'lulus' => 'Lulus',
+        'pindah' => 'Pindah',
         'nonaktif' => 'Nonaktif',
     ];
 
@@ -49,8 +49,9 @@ class Siswa extends Model
         'tanggal_lahir',
         'jenis_kelamin',
         'agama',
-        'wali_murid',
-        'nohp_wali',
+        'wali_murid_id',
+        'email_google',
+        'email_google_verified_at',
         'status',
         'koin',
         'pity_gacha',
@@ -61,10 +62,11 @@ class Siswa extends Model
     protected function casts(): array
     {
         return [
-            'angkatan'         => 'integer',
-            'koin'             => 'integer',
-            'pity_gacha'       => 'integer',
+            'angkatan' => 'integer',
+            'koin' => 'integer',
+            'pity_gacha' => 'integer',
             'unlocked_banners' => 'array',
+            'email_google_verified_at' => 'datetime',
         ];
     }
 
@@ -191,19 +193,20 @@ class Siswa extends Model
         $equippedInventory = $this->inventories()
             ->with('item')
             ->where('is_equipped', true)
-            ->whereHas('item', fn($q) => $q->where('kategori', 'banner'))
+            ->whereHas('item', fn ($q) => $q->where('kategori', 'banner'))
             ->first();
 
         if ($equippedInventory && $equippedInventory->item) {
             $item = $equippedInventory->item;
+
             return [
-                'kode'      => $item->kode,
-                'nama'      => $item->nama,
+                'kode' => $item->kode,
+                'nama' => $item->nama,
                 'deskripsi' => $item->deskripsi,
-                'gif_url'   => $item->gif_url,
-                'theme'     => $item->theme,
-                'rarity'    => $item->rarity,
-                'badge'     => $item->badge,
+                'gif_url' => $item->gif_url,
+                'theme' => $item->theme,
+                'rarity' => $item->rarity,
+                'badge' => $item->badge,
             ];
         }
 
@@ -212,13 +215,13 @@ class Siswa extends Model
         $item = Item::banners()->where('kode', $code)->first();
         if ($item) {
             return [
-                'kode'      => $item->kode,
-                'nama'      => $item->nama,
+                'kode' => $item->kode,
+                'nama' => $item->nama,
                 'deskripsi' => $item->deskripsi,
-                'gif_url'   => $item->gif_url,
-                'theme'     => $item->theme,
-                'rarity'    => $item->rarity,
-                'badge'     => $item->badge,
+                'gif_url' => $item->gif_url,
+                'theme' => $item->theme,
+                'rarity' => $item->rarity,
+                'badge' => $item->badge,
             ];
         }
 
@@ -236,7 +239,7 @@ class Siswa extends Model
         // Ambil daftar kode banner yang dimiliki dari inventories
         $ownedCodes = $this->inventories()
             ->with('item')
-            ->whereHas('item', fn($q) => $q->where('kategori', 'banner'))
+            ->whereHas('item', fn ($q) => $q->where('kategori', 'banner'))
             ->get()
             ->pluck('item.kode')
             ->filter()
@@ -255,14 +258,14 @@ class Siswa extends Model
                 $isEquipped = ($currentEquipped === $banner->kode);
 
                 $result[] = [
-                    'id'          => $banner->id,
-                    'kode'        => $banner->kode,
-                    'nama'        => $banner->nama,
-                    'deskripsi'   => $banner->deskripsi,
-                    'gif_url'     => $banner->gif_url,
-                    'theme'       => $banner->theme,
-                    'rarity'      => $banner->rarity,
-                    'badge'       => $banner->badge,
+                    'id' => $banner->id,
+                    'kode' => $banner->kode,
+                    'nama' => $banner->nama,
+                    'deskripsi' => $banner->deskripsi,
+                    'gif_url' => $banner->gif_url,
+                    'theme' => $banner->theme,
+                    'rarity' => $banner->rarity,
+                    'badge' => $banner->badge,
                     'is_unlocked' => $isUnlocked,
                     'is_equipped' => $isEquipped,
                 ];
@@ -303,6 +306,30 @@ class Siswa extends Model
     public function user()
     {
         return $this->hasOne(User::class, 'siswa_id');
+    }
+
+    public function waliMurid()
+    {
+        return $this->belongsTo(WaliMurid::class, 'wali_murid_id');
+    }
+
+    /** Kompatibilitas tampilan lama selama data wali dipindah ke relasi. */
+    public function getWaliMuridAttribute(): ?string
+    {
+        $wali = $this->relationLoaded('waliMurid')
+            ? $this->getRelation('waliMurid')
+            : $this->waliMurid()->first();
+
+        return $wali?->nama;
+    }
+
+    public function getNohpWaliAttribute(): ?string
+    {
+        $wali = $this->relationLoaded('waliMurid')
+            ? $this->getRelation('waliMurid')
+            : $this->waliMurid()->first();
+
+        return $wali?->nomor_hp;
     }
 
     public function absensis()

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\GachaBannerController;
 use App\Http\Controllers\Api\JadwalController;
 use App\Http\Controllers\Api\MateriController;
 use App\Http\Controllers\Api\NotifikasiController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PowerController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\QuizController;
@@ -26,6 +27,9 @@ use Illuminate\Support\Facades\Route;
 
 // Public Authentication Route
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/password/otp', [PasswordResetController::class, 'requestOtp']);
+Route::post('/password/verify-otp', [PasswordResetController::class, 'verifyOtp']);
+Route::post('/password/reset', [PasswordResetController::class, 'reset']);
 
 // Authenticated Routes (Sanctum)
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
@@ -49,6 +53,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/profile', [ProfileController::class, 'update']);
     Route::post('/profile', [ProfileController::class, 'update']);
     Route::put('/profile/password', [ProfileController::class, 'updatePassword']);
+    Route::post('/profile/google-email/link', [ProfileController::class, 'requestGoogleEmailVerification']);
+    Route::post('/profile/google-email/verify', [ProfileController::class, 'verifyGoogleEmail']);
+    Route::post('/profile/google-email/cancel', [ProfileController::class, 'cancelGoogleEmailVerification']);
 
     // Notifikasi Interaktif
     Route::get('/notifikasi', [NotifikasiController::class, 'index']);
