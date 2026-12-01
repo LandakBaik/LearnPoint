@@ -1,0 +1,9 @@
+Command: php artisan test tests/Feature/MateriNonFunctionalSecurityTest.php --testdox
+Environment: APP_ENV=testing; DB_CONNECTION=sqlite; DB_DATABASE=:memory:
+Result: PASS — 5 tests, 16 assertions, duration 4.78s.
+
+PASS  authentication required and role siswa denied from /api/guru/materi
+PASS  non-owner guru denied read and delete
+PASS  file access allowed only to assigned student; other student/non-owner denied
+PASS  .exe and a 10,241 KB PDF rejected with HTTP 422
+PASS  list API omits guru_id and guru_mapel_id

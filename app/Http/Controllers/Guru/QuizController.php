@@ -131,16 +131,12 @@ class QuizController extends Controller
         }
 
         $orderedDifficulties = $this->quizService->normalizeActiveDifficulties($validated['kesulitan_aktif']);
-        $grupId = count($validPengampu) > 1 ? (string) Str::uuid() : null;
-
-        $firstQuiz = null;
-        $createdCount = 0;
-        foreach ($validPengampu as $pkId) {
+        $quiz = DB::transaction(function () use ($validPengampu, $validated, $orderedDifficulties, $request) {
             $quiz = Quiz::create([
-                'id_grup_kuis'      => $grupId,
+                // FK lama dipertahankan sebagai target utama selama masa transisi.
+                'pengampu_kelas_id' => $validPengampu[0],
                 'judul'             => $validated['judul'],
                 'deskripsi'         => $validated['deskripsi'] ?? null,
-                'pengampu_kelas_id' => $pkId,
                 'kesulitan_aktif'   => $orderedDifficulties,
                 'waktu_mulai'       => $validated['waktu_mulai'] ?? null,
                 'waktu_selesai'     => $validated['waktu_selesai'] ?? null,
@@ -150,18 +146,16 @@ class QuizController extends Controller
                 'level'             => 'Level 1',
                 'kesulitan'         => $orderedDifficulties[0] ?? 'Mudah',
             ]);
+            $quiz->pengampuKelases()->sync($validPengampu);
+            return $quiz;
+        });
 
-            if (!$firstQuiz) {
-                $firstQuiz = $quiz;
-            }
-            $createdCount++;
-        }
+        $targetCount = count($validPengampu);
+        $msg = $targetCount > 1
+            ? "Draf kuis '{$quiz->judul}' berhasil dibuat untuk {$targetCount} kelas!"
+            : "Draf kuis '{$quiz->judul}' berhasil dibuat! Silakan kelola arc, level tantangan, dan butir soal di bawah.";
 
-        $msg = $createdCount > 1
-            ? "Draf kuis '{$firstQuiz->judul}' berhasil dibuat untuk {$createdCount} kelas! Soal yang Anda tambahkan akan otomatis tersinkron ke seluruh kelas dalam grup ini."
-            : "Draf kuis '{$firstQuiz->judul}' berhasil dibuat! Silakan kelola arc, level tantangan, dan butir soal di bawah.";
-
-        return redirect()->route('guru.kuis.show', $firstQuiz)->with('success', $msg);
+        return redirect()->route('guru.kuis.show', $quiz)->with('success', $msg);
     }
 
     // Menampilkan detail kuis petualangan: tingkat Kesulitan, Level 1-5, dan daftar soal.
