@@ -1,0 +1,519 @@
+                  LAPORAN PRAKTIKUM
+MATA KULIAH PENGUJIAN PERANGKAT LUNAK
+
+  Judul : Pengujian Non-Fungsional (Kinerja, Keamanan, dan
+Kemudahan Penggunaan) pada Aplikasi E-Learning LearnPoint
+
+                 Oleh :
+
+Rolanda Rafa Ibra Augusta - E41251697
+
+Abimanyu Putra Pratama - E41251649
+
+Abdul Aziz Nurullah      - E41251866
+
+Idea Brillianta          - E41251668
+
+Nurul Ma'rifah           - E41251709
+
+  Pengampu : Dr. Denny Trias Utomo, S.Si, M.T
+
+        POLITEKNIK NEGERI JEMBER
+    JURUSAN TEKNOLOGI INFORMASI
+PROGRAM STUDI TEKNIK INFORMATIKA
+
+                        2026/2027
+                                         BAB I
+                          REQUIREMENT ANALYSIS
+
+       Bab ini membahas kebutuhan kualitas aplikasi LearnPoint: apa saja yang diuji dan
+seberapa baik hasil yang diharapkan.
+
+1.1 Latar Belakang
+
+       Pengujian non-fungsional memeriksa seberapa baik aplikasi bekerja, bukan hanya
+apa yang dikerjakannya. Ada tiga hal yang diuji, yaitu kinerja (performance: seberapa
+cepat dan stabil), keamanan (security: apakah data terlindungi), dan kemudahan
+penggunaan (usability: apakah mudah dipakai).
+
+       LearnPoint adalah aplikasi e-learning untuk SMPN 14 Jember yang dibuat dengan
+Laravel 12 dan MySQL. Aplikasi ini dipakai siswa, guru, operator, dan kepala sekolah
+untuk materi, tugas, kuis, dan ujian online (CBT). Saat ujian, ratusan siswa dapat membuka
+aplikasi bersamaan, sehingga kecepatan, keamanan nilai, dan kemudahan pemakaian
+sangat penting.
+
+1.2 Tujuan dan Ruang Lingkup
+
+       Laporan ini bertujuan menguji LearnPoint dari sisi kinerja, keamanan, dan
+kemudahan penggunaan, lalu memberi saran perbaikan kepada pengembang. Pengujian
+dilakukan pada aplikasi yang berjalan di server lokal dan pada kode sumber (rute,
+controller, middleware, konfigurasi, dan tampilan) dengan empat tools: Playwright,
+Laravel Testing, Postman, dan pengujian manual.
+
+1.3 Tiga Jenis Pengujian
+
+                        Tabel 1. Tiga Jenis Pengujian Non-Fungsional
+
+           Jenis                          Artinya                           Yang Diperiksa
+Kinerja (Performance)
+                        Seberapa cepat dan kuat aplikasi saat   Waktu respons, permintaan yang
+Keamanan (Security)     dipakai banyak orang.                   gagal, beban server.
+
+Kemudahan               Apakah data dan akses terlindungi dari  Login, hak akses, input berbahaya,
+Penggunaan (Usability)  pihak yang tidak berhak.                berkas.
+
+                        Apakah pengguna mudah dan nyaman        Mudah dipelajari, cepat dipakai, jelas
+                        memakai aplikasi.                       saat salah, kepuasan.
+1.4 Kebutuhan dan Target
+
+        Tabel 2. Kebutuhan Kualitas dan Target Keberhasilan
+
+ID      Kebutuhan                                                        Target
+                                                 Respons <= 3 detik; permintaan gagal <= 1%.
+PERF-01 Halaman login dan daftar tugas cepat
+                dibuka.                          Simpan jawaban < 0,5 detik.
+
+PERF-02 Ujian online stabil saat menyimpan       Selesai < 3 detik.
+                jawaban.
+                                                 Percobaan login dibatasi; password >= 8
+PERF-03 Kirim notifikasi ke kelas tidak membuat  karakter; token punya masa berlaku.
+                aplikasi macet.                  Tidak ada akses ke data peran atau kelas lain.
+                                                 Tidak ada penyisipan skrip atau SQL; berkas
+SEC-01 Login terlindungi.                        pribadi hanya bisa dibuka yang berhak.
+                                                 >= 90% tugas selesai; skor kepuasan >= 70 (dari
+SEC-02  Akses sesuai peran dan kelas.            100).
+SEC-03  Input dan berkas aman.                   Tidak ada pelanggaran palsu pada fitur anti-
+                                                 curang.
+USA-01  Mudah dipakai siswa SMP, guru, dan
+USA-02  operator.
+
+        Nyaman dipakai di HP dan ujian tidak
+        terganggu.
+                                 BAB II
+                          TEST PLANNING
+
+Bab ini berisi rencana pengujian: lingkungan, tools, skenario, dan syarat lulus.
+
+2.1 Lingkungan Pengujian
+
+       Pengujian dijalankan langsung pada server lokal (staging) LearnPoint dengan
+Laravel 12, PHP 8.2, MySQL, dan Laravel Sanctum untuk login API. Peran yang diuji
+adalah siswa, guru, dan operator. Pengujian otomatis dengan Playwright memakai dua
+profil browser, yaitu Chromium (Desktop) dan Mobile Chrome (Pixel 5, viewport
+390x844). Saat pengujian dijalankan, data ujian CBT belum terisi di database.
+
+2.2 Tools yang Digunakan
+
+                          Tabel 3. Tools Pengujian
+
+         Tools                    Fungsi                            Dipakai Untuk
+Laravel Testing
+(php artisan test)  Tes otomatis yang ditulis di dalam kode.   Menghitung jumlah query, mengecek
+Postman             Tes memanggil halaman sebagai pengguna     hak akses, validasi input, dan waktu
+                    tertentu lalu memeriksa hasilnya.          proses.
+Manual
+                    Mengirim permintaan ke web atau API dan    Mengukur waktu respons, mencoba
+Playwright          menampilkan waktu serta kode respons.      login salah berulang, mengetes token
+(@playwright/test)  Dapat diulang otomatis dengan Collection   dan akses antar-peran.
+                    Runner.
+
+                    Mencoba aplikasi langsung lewat browser Mengecek tampilan, alur ujian, isian
+                    atau HP, disertai pengamatan dan kuesioner. berbahaya lewat form, dan
+
+                                                                             kemudahan penggunaan.
+
+                    Kerangka tes otomatis yang menjalankan     Waktu muat halaman, 50 permintaan
+                    browser sungguhan (Chromium Desktop        API berulang, brute-force login, akses
+                    dan Mobile Chrome Pixel 5) dan dapat       antar-peran, XSS, SQL injection,
+                    memanggil API langsung. Mencatat waktu     berkas tanpa login, dan responsivitas
+                    muat, kode respons, dan error JavaScript.  HP.
+
+2.3 Skenario Pengujian
+
+                        Tabel 4. Skenario dan Syarat Lulus
+
+Kode                    Skenario                             Tools         Syarat Lulus
+
+PERF- Login lalu buka daftar tugas 50 kali berurutan.  Playwright,  Respons <= 3 detik; gagal
+  01                                                   Postman      <= 1%.
+Kode  Skenario                                            Tools                              Syarat Lulus
+                                                                                      Query tidak bertambah
+PERF- Buka daftar tugas siswa berisi 20 tugas, lalu       Playwright,                 per tugas.
+  02 hitung jumlah query.                                 Laravel                     Respons < 0,5 detik.
+
+PERF- Kirim simpan-jawaban dan status-sesi ujian          Playwright,                 Selesai < 3 detik.
+  03 berulang kali.                                       Postman
+                                                                                      Diblokir (kode 429).
+PERF- Guru menyimpan materi untuk kelas berisi 40         Playwright,
+  04 siswa.                                               Laravel                     Ditolak (403).
+
+SEC-01 Login salah 20 kali berturut-turut (web dan API). Playwright,                  Ditolak (403).
+                                                                             Postman
+                                                                                      Skrip tidak berjalan.
+SEC-02 Siswa membuka ujian milik kelas lain lewat         Playwright,
+             URL.                                         Laravel                     Ditolak.
+
+SEC-03 Siswa membuka halaman guru atau operator.          Playwright,                 Tidak ada data bocor.
+                                                          Laravel,
+                                                          Postman                     >= 90% selesai tanpa
+                                                                                      bantuan.
+SEC-04 Mengisi soal dengan skrip, lalu membukanya         Playwright,
+             sebagai siswa.                               Manual                      Skor >= 70.
+
+SEC-05 Membuka alamat berkas tugas tanpa login.           Playwright,                 Tidak ada pelanggaran
+                                                          Postman                     palsu.
+
+SEC-06 Mengisi kolom pencarian dengan ' OR 1=1 --         Playwright,
+                                                          Laravel
+
+USA-01 Empat tugas: siswa unduh materi, siswa ikut        Playwright,
+             ujian, guru buka monitoring, operator impor  Manual
+             CSV.
+
+USA-02 Kuesioner kepuasan 10 pertanyaan (SUS), skala Manual
+             1 sampai 5.
+
+USA-03 Ikut ujian lewat HP dan perhatikan dialog          Playwright,
+             bawaan browser.                              Manual
+
+2.4 Syarat Keberhasilan
+
+       Pengujian dinyatakan berhasil jika semua syarat lulus pada Tabel 4 terpenuhi. Hasil
+tiap skenario dinilai Lulus, Berisiko (belum pasti sebelum diuji langsung), Gagal, atau
+Dilewati (tes tidak dapat dijalankan karena data belum tersedia). Temuan yang gagal diberi
+tingkat Tinggi, Sedang, atau Rendah.
+                                     BAB III
+                             TEST EXECUTION
+
+       Bab ini memuat pelaksanaan pengujian otomatis dengan Playwright pada server
+lokal LearnPoint, sehingga hasilnya tidak lagi sebatas analisis kode statis. Dari 23 skenario
+yang dijalankan, 17 lulus, 5 gagal, dan 1 dilewati (SEC-02) karena data ujian CBT belum
+terisi. Kuesioner SUS (USA-02) membutuhkan responden nyata dan belum dijalankan.
+
+3.1 Cara Pelaksanaan
+
+    · Playwright: tiga berkas tes dijalankan, yaitu performance.spec.ts (2 lulus, 3 gagal),
+         security.spec.ts (5 lulus, 2 gagal, 1 dilewati), dan usability.spec.ts (10 lulus, 0 gagal)
+         pada Chromium Desktop dan Mobile Chrome (Pixel 5).
+
+    · Laravel Testing dan Postman: belum dijalankan pada putaran ini; skenario terkait
+         dicakup sementara oleh Playwright. Temuan dari pemeriksaan kode dipakai
+         sebagai pendukung penjelasan penyebab, bukan sebagai hasil uji.
+
+    · Manual: kuesioner SUS dan uji tugas dengan pengguna nyata belum dilaksanakan
+         karena belum ada responden.
+
+3.2 Hasil Pengujian Kinerja
+
+          Tabel 5. Hasil Pengujian Kinerja
+
+Kode                         Hasil Pengukuran (Playwright)                      Hasil
+                                                                                Gagal
+PERF-01   Halaman /login dimuat dalam 4.561 ms (4,56 detik), melebihi batas <=  Gagal
+          3.000 ms.
+                                                                                Lulus
+PERF-01,  50 kali GET /api/siswa/tugas memakan total 26,7 detik dan 10 dari 50  Gagal
+PERF-02   permintaan gagal (20%), melebihi batas <= 1%.                         Lulus
+
+PERF-02 (Web) Halaman /siswa/tugas terbuka di bawah 3 detik.
+
+PERF-03   GET /api/siswa/ujian berstatus 200 OK, tetapi respons 612 ms,
+          melebihi target < 500 ms.
+
+PERF-04   Halaman /guru/materi dan /guru/ujian terbuka di bawah 3 detik.
+
+       Penyebab yang mungkin, berdasarkan pemeriksaan kode: query nilai di dalam
+perulangan pada Siswa/TugasController (baris 42-46), sesi dan cache disimpan di database,
+Tailwind dan Alpine.js dimuat dari CDN, serta pengecekan status tiap 3 detik pada halaman
+ujian dan tiap 5 detik pada monitoring. Penyebab pasti belum dibuktikan dan perlu
+diprofilkan. Tes PERF-04 hanya mengukur waktu buka halaman guru; penyimpanan
+materi dengan notifikasi ke kelas berisi 40 siswa belum diukur, sehingga temuan
+Notifikasi::kirimKeKelas() (notifikasi dibuat satu per satu dalam perulangan) tetap
+menjadi risiko. Daftar ujian guru (Guru/UjianController::index) juga memuat semua data
+ke memori sebelum dibagi per halaman, sehingga dapat melambat saat data bertambah.
+
+3.3 Hasil Pengujian Keamanan
+
+              Tabel 6. Hasil Pengujian Keamanan
+
+Kode          Hasil Pengujian (Playwright)                            Hasil            Tingkat
+                                                                      Gagal              Tinggi
+SEC-01 (API)  20 percobaan login salah berturut-turut dalam 10,1
+              detik pada POST /api/login tidak pernah diblokir        Lulus                 -
+              dengan HTTP 429.                                                    Tinggi (risiko dari
+                                                                    Dilewati
+SEC-01        Sanctum /api/me dan /api/logout menolak akses                              kode)
+(Token)       tanpa token (401), dan token lama langsung tidak    Gagal (kode           Rendah
+              berlaku (401) setelah logout.                       status); akses
+                                                                                            -
+SEC-02        Dilewati karena belum ada data ujian di database        aman                  -
+              staging. Pemeriksaan kode menunjukkan                   Lulus
+              Siswa/UjianController belum memeriksa kelas             Lulus                 -
+              siswa.                                                                        -
+                                                                      Lulus
+SEC-03 (Web)  Tes mengharapkan HTTP 403, tetapi                       Lulus
+              RoleMiddleware melakukan redirect (302 lalu 200)
+              ke /siswa/dashboard. Siswa tetap tidak dapat
+              membuka halaman guru.
+
+SEC-03 (API) Token siswa ke /api/guru/* ditolak tegas dengan
+                     HTTP 403 Forbidden.
+
+SEC-04        Payload <script> dan <img onerror=...> pada input
+              login dan pencarian tidak menjalankan skrip atau
+              dialog JS. Soal ujian di kerjakan.blade.php belum
+              diuji.
+
+SEC-05        Akses tanpa login ke berkas privat /file/* dan
+              /api/file/* ditolak (berkas tidak dikembalikan).
+
+SEC-06        Payload ' OR 1=1 -- dan wildcard %_test_% tidak
+              menimbulkan error SQL (500) maupun kebocoran
+              atau bypass login.
+
+       Catatan: SEC-03 Web ditandai Gagal hanya karena ekspektasi tes HTTP 403,
+sedangkan akses siswa ke halaman guru tetap tertutup lewat redirect. SEC-02 dilewati
+sehingga risiko akses ujian kelas lain belum terbukti maupun tersanggah. SEC-04 dan SEC-
+05 hanya mencakup input login, pencarian, dan route /file/*, /api/file/*; soal ujian yang
+memakai x-html (kerjakan.blade.php baris 126) dan berkas di disk public yang dapat
+dibuka lewat URL langsung (temuan pemeriksaan kode) perlu diverifikasi setelah data
+ujian tersedia.
+
+       Hal yang sudah baik: fitur Gacha memakai lockForUpdate() sehingga saldo koin
+tidak dapat dicurangi saat banyak permintaan bersamaan.
+
+3.4 Hasil Pengujian Kemudahan Penggunaan
+                          Tabel 7. Hasil Pengujian Kemudahan Penggunaan
+
+Kode        Hasil Pengujian (Playwright)                                                         Hasil
+                                                                                                 Lulus
+USA-01 (Siswa) Tugas 1 dan 2: navigasi /siswa/mapel, /siswa/kuis/panduan,
+                       /siswa/gacha/panduan, dan /siswa/ujian berjalan normal tanpa error        Lulus
+                       JavaScript.                                                               Lulus
+                                                                                           Lulus (UI); SUS
+USA-01 (Guru) Tugas 3: halaman /guru/dashboard, /guru/materi, /guru/tugas, dan                belum diuji
+                       /guru/ujian dapat dibuka konsisten tanpa error JavaScript.                Lulus
+
+ USA-01     Tugas 4: halaman /siswa menampilkan fitur impor CSV dan
+(Operator)  /siswa/template-csv mengembalikan HTTP 200 OK.
+
+USA-02      Form login: label terakses dengan benar, tombol
+            tampilkan/sembunyikan kata sandi berfungsi, dan pesan error salah
+            login jelas. Kuesioner SUS belum memiliki responden.
+
+USA-03      Pada viewport HP 390x844, halaman login, dashboard, tugas, dan
+            ujian tidak mengalami horizontal overflow dan tidak memicu dialog
+            alert()/confirm() saat navigasi.
+
+       Hal yang sudah baik: pesan kesalahan token ujian jelas, ada tanda "Tersimpan" saat
+jawaban disimpan, dan notifikasi memakai SweetAlert2.
+
+       Catatan: USA-01 hingga USA-03 diuji pada Chromium Desktop (5/5 lulus) dan
+Mobile Chrome Pixel 5 (5/5 lulus) sebagai kelancaran navigasi dan tampilan. Target >=
+90% tugas selesai tanpa bantuan dan skor SUS >= 70 tetap membutuhkan responden
+manusia. Dialog alert()/confirm() pada ruang ujian CBT aktif (kerjakan.blade.php baris
+550, 592, 601, 799) dan kelas cadangan '7-A' pada layouts/siswa.blade.php dari
+pemeriksaan kode masih perlu dipantau dan diperbaiki saat data ujian tersedia.
+                                            BAB IV
+                            ANALYSIS AND EVALUATION
+
+       Bab ini menganalisis hasil pengujian, mencari masalah utama, dan membandingkan
+hasil nyata dengan target pada Bab I.
+
+4.1 Cara Penilaian
+
+       Setiap kebutuhan pada Tabel 2 dibandingkan dengan hasil pada Bab III. Status
+Terpenuhi berarti target tercapai, Sebagian berarti ada yang lulus dan ada yang gagal atau
+belum diverifikasi, Belum terpenuhi berarti target belum tercapai, dan Berisiko atau
+Belum diuji berarti masih perlu uji langsung. Skenario yang dilewati (Skipped) dinilai
+Belum diuji.
+
+4.2 Perbandingan Hasil dengan Target
+
+         Tabel 8. Perbandingan Hasil dengan Target
+
+ID       Target                        Hasil Nyata                                    Status
+
+PERF-01  Respons <= 3 detik; gagal <=  /login 4,56 detik (melebihi 3 detik); 50 kali  Belum terpenuhi
+         1%.                           GET /api/siswa/tugas total 26,7 detik dengan
+                                       20% gagal (10 dari 50). Halaman web
+                                       /siswa/tugas lulus < 3 detik.
+
+PERF-02 Simpan jawaban < 0,5 detik.    GET /api/siswa/ujian 612 ms (HTTP 200),        Belum terpenuhi
+                                       melebihi 500 ms. Endpoint simpan-jawaban
+                                       belum diukur terpisah; pengecekan status
+                                       tiap 3 detik menambah beban.
+
+PERF-03 Selesai < 3 detik.             /guru/materi dan /guru/ujian terbuka < 3       Berisiko
+                                       detik, tetapi penyimpanan materi dengan
+                                       notifikasi ke kelas belum diukur;
+                                       kirimKeKelas() membuat notifikasi satu per
+                                       satu.
+
+SEC-01   Login dibatasi; password >=   20 login salah dalam 10,1 detik tidak pernah   Belum terpenuhi
+         8; token kedaluwarsa.         diblokir (tanpa 429). Token ditolak tanpa
+                                       token dan setelah logout (401). Password
+                                       minimal 4 dan token tanpa masa berlaku
+                                       (pemeriksaan kode).
+
+SEC-02 Tidak ada akses lintas peran    Lintas peran aman (web: redirect; API: 403).   Sebagian
+              atau kelas.              Akses ujian lintas kelas dilewati (Skipped)
+                                       karena belum ada data ujian; pemeriksaan
+                                       kode menunjukkan risiko.
+ID      Target                        Hasil Nyata                                      Status
+                                                                                      Sebagian
+SEC-03  Tanpa skrip atau SQL          XSS pada login dan pencarian, SQL
+        berbahaya; berkas             injection, wildcard, dan akses berkas tanpa     Sebagian
+        terlindungi.                  login lulus. Soal ujian (x-html) dan berkas di
+                                      disk public belum terverifikasi.                Berisiko
+
+USA-01 Tugas selesai >= 90%; skor     Empat alur tugas (siswa, guru, operator)
+              >= 70.                  lulus di desktop dan HP tanpa error
+                                      JavaScript (10/10). Persentase tugas selesai
+                                      dan skor SUS belum ada.
+
+USA-02  Tidak ada pelanggaran palsu.  Tidak ada dialog bawaan atau overflow saat
+                                      navigasi di HP 390x844. Di ruang ujian
+                                      aktif, alert()/confirm() (temuan kode) masih
+                                      berisiko memicu pelanggaran palsu.
+
+       Catatan khusus:
+    · SEC-02 (Skipped): tes dilewati karena database staging belum berisi data ujian
+
+         CBT, sehingga akses siswa ke ujian kelas lain belum dapat dibuktikan. Temuan
+         pemeriksaan kode (Siswa/UjianController belum memeriksa kelas) tetap dianggap
+         risiko Tinggi sampai tes dijalankan ulang dengan data sampel ujian.
+    · SEC-03 Web (redirect 302 ke 200): tes mengharapkan HTTP 403, tetapi
+         RoleMiddleware mengembalikan siswa ke /siswa/dashboard lewat redirect. Siswa
+         tetap tidak dapat membuka halaman guru, sehingga ini kegagalan pada ekspektasi
+         kode status dan bukan celah akses. Pada API, penolakan tegas 403 sudah sesuai.
+
+4.3 Masalah Utama
+    · Keamanan: SEC-01 terbukti gagal (tingkat Tinggi): 20 percobaan login salah tidak
+         pernah diblokir. Dua risiko Tinggi dari pemeriksaan kode, yaitu akses ujian kelas
+         lain (SEC-02) dan soal yang dapat disisipi skrip (x-html), belum dapat dibuktikan
+         karena data ujian kosong.
+    · Kinerja: halaman /login 4,56 detik, 20% dari 50 permintaan /api/siswa/tugas gagal,
+         dan /api/siswa/ujian 612 ms. Kemungkinan penyebabnya adalah query berulang,
+         sesi dan cache di database, CDN, serta pengecekan status ujian yang terlalu sering;
+         notifikasi yang dibuat satu per satu masih menjadi risiko.
+· Kemudahan penggunaan: alur siswa, guru, operator dan tampilan HP lulus. Yang
+    tersisa adalah dialog bawaan browser di ruang ujian aktif, kelas cadangan '7-A'
+    yang tertulis langsung, dan belum adanya data SUS dari pengguna nyata.
+                                    BAB V
+           TEST REPORT AND RECOMMENDATION
+
+Bab ini berisi rekomendasi perbaikan untuk pengembang, kesimpulan, dan saran.
+
+5.1 Rekomendasi Perbaikan
+
+                     Tabel 9. Rekomendasi Perbaikan untuk Pengembang
+
+Prioritas  Masalah                        Perbaikan                                 Uji Ulang
+                                                                                     dengan
+
+Tinggi     Login tanpa batas      Pasang throttle (RateLimiter) pada POST /login,   Playwright,
+           percobaan (SEC-01):    POST /api/login, validasi-token, dan buka-kunci-  Postman (SEC-01)
+           20 percobaan salah     kode sehingga mengembalikan 429.
+           tidak diblokir
+
+Tinggi     Halaman /login         Build Tailwind dengan Vite (hapus CDN),           Playwright (PERF-
+           lambat: 4,56 detik     jalankan php artisan optimize (cache config,      01)
+                                  route, view), dan pindahkan sesi/cache dari
+                                  database.
+
+Tinggi     API tugas tidak        Periksa log Laravel dan MySQL untuk 10            Playwright,
+           stabil: 20% dari 50    permintaan yang gagal, pakai eager loading di     Laravel (PERF-01,
+           permintaan gagal       TugasController::index(), dan sesuaikan batas     PERF-02)
+                                  koneksi serta worker server.
+
+Tinggi     Latensi                Optimalkan query dan tambah indeks; naikkan       Playwright (PERF-
+           /api/siswa/ujian 612   jeda cek status menjadi 10-15 detik atau pakai    03)
+           ms; status dicek tiap  WebSocket (Laravel Reverb).
+           3 detik
+
+Tinggi     Akses ujian kelas      Isi data sampel ujian di staging, jalankan ulang  Playwright,
+           lain belum terbukti    SEC-02, dan tambah pemeriksaan kelas serta        Laravel (SEC-02)
+           (SEC-02 Skipped)       peserta khusus pada semua method
+                                  Siswa/UjianController.
+
+Tinggi     Soal tanpa             Ganti x-html dengan x-text, atau bersihkan        Playwright,
+           pembersihan (x-        HTML dengan HTML Purifier dan DOMPurify;          Manual (SEC-04)
+           html)                  uji ulang di kerjakan.blade.php.
+
+Sedang     Token tidak            Isi expiration Sanctum (mis. 1440 menit),         Playwright,
+           kedaluwarsa,           password minimal 8, dan periksa status akun saat  Laravel (SEC-01)
+           password pendek        login web.
+
+Sedang     Notifikasi dibuat satu Ubah kirimKeKelas() memakai insert massal atau Laravel (PERF-04)
+
+           per satu               Queue, lalu ukur waktu simpan materi untuk 40
+
+                                  siswa.
+
+Sedang     Dialog bawaan          Ganti alert()/confirm() dengan modal              Playwright,
+           browser dan kelas      SweetAlert2 dan hapus kelas cadangan '7-A'.       Manual (USA-03)
+           cadangan
+Prioritas       Masalah         Perbaikan                                         Uji Ulang
+                                                                                   dengan
+Sedang     Berkas dapat dibuka  Pindahkan berkas ke disk local dan sediakan
+Rendah     lewat URL (disk      route unduh yang memeriksa hak akses.        Playwright,
+           public)                                                           Postman (SEC-05)
+
+           RBAC web memakai Akses sudah aman; sesuaikan ekspektasi tes       Playwright (SEC-
+                                                                             03)
+           redirect 302, bukan dengan redirect, atau ubah RoleMiddleware
+
+           403                  menjadi abort(403).
+
+5.2 Kesimpulan
+
+    1. LearnPoint sudah punya dasar yang baik. Dari 23 skenario Playwright, 17 lulus:
+         pembatasan akses per peran (web dan API), penolakan token tanpa login dan
+         setelah logout, ketahanan terhadap SQL injection dan XSS pada login dan
+         pencarian, penolakan berkas privat tanpa login, serta alur siswa, guru, dan operator
+         yang lancar di desktop dan HP. Penguncian transaksi Gacha dari pemeriksaan kode
+         juga sudah baik.
+
+    2. Lima skenario gagal dan satu dilewati. Empat kegagalan adalah masalah nyata: tidak
+         ada pembatasan login (SEC-01, tingkat Tinggi), halaman /login 4,56 detik, 20%
+         dari 50 permintaan /api/siswa/tugas gagal, dan /api/siswa/ujian 612 ms. Kegagalan
+         kelima (SEC-03 Web) hanya perbedaan kode status (redirect 302, bukan 403) dan
+         akses tetap aman. Keamanan paling mendesak, dan kinerja harus diperbaiki
+         sebelum ujian serentak.
+
+    3. SEC-02 belum dapat disimpulkan karena data ujian CBT kosong, dan XSS pada soal
+         ujian, dialog bawaan di ruang ujian aktif, serta skor SUS juga belum terverifikasi.
+         Skenario pada Tabel 4 siap dijalankan ulang dengan Playwright, Laravel Testing,
+         Postman, dan pengujian manual setelah perbaikan dan pengisian data.
+
+5.3 Saran
+
+    1. Perbaiki temuan prioritas Tinggi lebih dulu sebelum aplikasi dipakai untuk ujian
+         serentak: pembatasan login (SEC-01), performa /login, stabilitas /api/siswa/tugas,
+         dan latensi /api/siswa/ujian.
+
+    2. Isi data sampel ujian CBT (minimal dua kelas, siswa, dan soal) di server staging, lalu
+         jalankan ulang SEC-02, XSS di ruang pengerjaan soal, dan pengecekan dialog
+    bawaan. Jalankan juga tes Laravel dan Postman, serta ulangi Playwright setelah
+    perbaikan untuk membandingkan hasil sebelum dan sesudah.
+3. Kumpulkan kuesioner SUS dari minimal 20-30 siswa dan guru SMPN 14 Jember
+    untuk melengkapi USA-01 dan USA-02.
+                                    DAFTAR PUSTAKA
+
+Brooke, J. (1996). SUS: A Quick and Dirty Usability Scale. Usability Evaluation in
+Industry, 189(194), 4­7.
+International Organization for Standardization. (2011). ISO/IEC 25010:2011 Systems and
+Software Engineering -- Systems and Software Quality Requirements and Evaluation
+(SQuaRE). Geneva: ISO.
+Laravel. (2025). Laravel 12.x Documentation: Authentication, Sanctum, Rate Limiting,
+Security & Testing. Diakses dari https://laravel.com/docs/12.x.
+Microsoft. (2026). Playwright: Fast and reliable end-to-end testing for modern web apps.
+Diakses dari https://playwright.dev/.
+Nielsen, J. (1993). Usability Engineering. San Francisco: Morgan Kaufmann Publishers.
+OWASP Foundation. (2023). OWASP Web Security Testing Guide (WSTG) v4.2. Diakses
+dari https://owasp.org/www-project-web-security-testing-guide/.
+Putra, M. I. (2026). Materi Perkuliahan Pengujian Perangkat Lunak: Pengujian Non-
+Fungsional (Performance, Security, dan Usability Testing). Jember: Politeknik Negeri
+Jember, Jurusan Teknologi Informasi.
+
