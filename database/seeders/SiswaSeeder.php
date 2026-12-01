@@ -22,7 +22,8 @@ class SiswaSeeder extends Seeder
      * Catatan:
      * - Username & NIS: menggunakan NIS resmi siswa (password default: siswa1234).
      * - Email otomatis: {nis}@siswa.learnpoint.sch.id.
-     * - Kolom tanggal_lahir, alamat, wali_murid, nohp_wali, agama diset NULL karena
+     * - Wali murid wajib terisi dan ditautkan otomatis melalui WaliMuridSeeder::resolveWaliForSiswa().
+     * - Kolom tanggal_lahir, alamat, dan agama diset NULL karena
      *   tidak tercantum pada daftar resmi kelas dari pihak sekolah.
      * - Koreksi duplikasi NIS dari lembar rekap kelas VIII:
      *   1) MIKAEL ZIDHAN ABDILLAH (8B): NIS 2682 (di lembar 8B tertulis 2700, duplikat dengan DIMAS HENDRIYANSHA 8A).
@@ -54,6 +55,8 @@ class SiswaSeeder extends Seeder
                 };
 
                 foreach ($students as [$nis, $namaSiswa, $jenisKelamin]) {
+                    $wali = WaliMuridSeeder::resolveWaliForSiswa($nis, $namaSiswa);
+
                     $siswa = Siswa::updateOrCreate(
                         ['nis' => $nis],
                         [
@@ -62,8 +65,7 @@ class SiswaSeeder extends Seeder
                             'tanggal_lahir' => null,
                             'jenis_kelamin' => $jenisKelamin,
                             'agama'         => null,
-                            'wali_murid'    => null,
-                            'nohp_wali'     => null,
+                            'wali_murid_id' => $wali->id,
                             'angkatan'      => $angkatan,
                             'status'        => 'aktif',
                         ]

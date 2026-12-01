@@ -59,9 +59,12 @@ class RelokasiAktivitasController extends Controller
             ]);
 
         // Ambil semua Kuis milik guru pada periode aktif
-        $quizzes = Quiz::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
+        $quizzes = Quiz::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
             ->withCount(['soals', 'nilais'])
-            ->whereHas('pengampuKelas', fn($q) => $q->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guruId)))
+            ->where(function ($outer) use ($guruId) {
+                $outer->whereHas('pengampuKelases', fn($q) => $q->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guruId)))
+                    ->orWhereHas('pengampuKelas', fn($q) => $q->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guruId)));
+            })
             ->latest()
             ->get()
             ->map(fn(Quiz $q) => [

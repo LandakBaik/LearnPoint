@@ -307,6 +307,15 @@ class QuizController extends Controller
             'asset'             => array_key_exists('asset', $validated) ? (int) $validated['asset'] : (int) ($quiz->asset ?? 0),
         ]);
 
+        if ($request->filled('pengampu_kelas_ids')) {
+            $syncIds = $this->quizService->getValidPengampuIdsForGuru((array) $request->input('pengampu_kelas_ids'), (int) $guruId);
+            if (!empty($syncIds)) {
+                $quiz->pengampuKelases()->sync($syncIds);
+            }
+        } elseif ($quiz->pengampuKelases()->count() <= 1) {
+            $quiz->pengampuKelases()->sync([(int) $validated['pengampu_kelas_id']]);
+        }
+
         if ($wasDraft && $targetStatus === 'published') {
             $this->quizService->notifyKelasQuizPublished($quiz);
         }
@@ -688,11 +697,16 @@ class QuizController extends Controller
             return $this->notFoundResponse('Data kelas siswa tidak ditemukan.');
         }
 
-        $query = Quiz::whereHas('pengampuKelas', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
+        $query = Quiz::where(function ($outer) use ($kelasId, $siswa) {
+                $outer->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
+                    ->orWhereHas('pengampuKelas', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa));
+            })
             ->where('status', 'published')
             ->with([
                 'pengampuKelas.guruMapel.mapel',
                 'pengampuKelas.guruMapel.guru',
+                'pengampuKelases.guruMapel.mapel',
+                'pengampuKelases.guruMapel.guru',
                 'nilais' => function ($q) use ($siswa) {
                     if ($siswa) {
                         $q->where('siswa_id', $siswa->id);
@@ -703,7 +717,10 @@ class QuizController extends Controller
             ->withCount('soals');
 
         if ($request->filled('mapel_id')) {
-            $query->whereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('mapel_id', $request->mapel_id));
+            $query->where(function ($outer) use ($request) {
+                $outer->whereHas('pengampuKelases.guruMapel', fn ($q) => $q->where('mapel_id', $request->mapel_id))
+                    ->orWhereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('mapel_id', $request->mapel_id));
+            });
         }
 
         $allQuizzes = $query->latest()->get();

@@ -11,11 +11,19 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('siswas', function (Blueprint $table) {
+        $hasWaliMurid = Schema::hasColumn('siswas', 'wali_murid');
+        $hasNohpWali = Schema::hasColumn('siswas', 'nohp_wali');
+
+        Schema::table('siswas', function (Blueprint $table) use ($hasWaliMurid, $hasNohpWali) {
             $table->date('tanggal_lahir')->nullable()->change();
             $table->text('alamat')->nullable()->change();
-            $table->string('wali_murid', 100)->nullable()->change();
-            $table->string('nohp_wali', 20)->nullable()->change();
+
+            if ($hasWaliMurid) {
+                $table->string('wali_murid', 100)->nullable()->change();
+            }
+            if ($hasNohpWali) {
+                $table->string('nohp_wali', 20)->nullable()->change();
+            }
         });
     }
 
@@ -24,11 +32,19 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::table('siswas', function (Blueprint $table) {
+        $hasWaliMurid = Schema::hasColumn('siswas', 'wali_murid');
+        $hasNohpWali = Schema::hasColumn('siswas', 'nohp_wali');
+
+        Schema::table('siswas', function (Blueprint $table) use ($hasWaliMurid, $hasNohpWali) {
             $table->date('tanggal_lahir')->nullable(false)->change();
             $table->text('alamat')->nullable(false)->change();
-            $table->string('wali_murid', 100)->nullable(false)->change();
-            $table->string('nohp_wali', 20)->nullable(false)->change();
+
+            if ($hasWaliMurid) {
+                $table->string('wali_murid', 100)->nullable(false)->change();
+            }
+            if ($hasNohpWali) {
+                $table->string('nohp_wali', 20)->nullable(false)->change();
+            }
         });
     }
 };

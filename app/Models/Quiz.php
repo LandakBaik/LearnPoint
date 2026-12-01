@@ -42,6 +42,27 @@ class Quiz extends Model
     public const MAX_LEVEL = 5;
     public const MAX_SOAL = 5;
 
+    protected static function booted(): void
+    {
+        static::created(function (Quiz $quiz): void {
+            if ($quiz->pengampu_kelas_id) {
+                $quiz->pengampuKelases()->syncWithoutDetaching([(int) $quiz->pengampu_kelas_id]);
+            }
+        });
+
+        static::updated(function (Quiz $quiz): void {
+            if ($quiz->wasChanged('pengampu_kelas_id')) {
+                $oldPengampuId = $quiz->getOriginal('pengampu_kelas_id');
+                if ($oldPengampuId) {
+                    $quiz->pengampuKelases()->detach([(int) $oldPengampuId]);
+                }
+                if ($quiz->pengampu_kelas_id) {
+                    $quiz->pengampuKelases()->syncWithoutDetaching([(int) $quiz->pengampu_kelas_id]);
+                }
+            }
+        });
+    }
+
     public function pengampuKelas()
     {
         return $this->belongsTo(PengampuKelas::class, 'pengampu_kelas_id');

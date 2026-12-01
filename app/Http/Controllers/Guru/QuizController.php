@@ -282,6 +282,15 @@ class QuizController extends Controller
             'asset'             => array_key_exists('asset', $validated) ? (int) $validated['asset'] : (int) ($quiz->asset ?? 0),
         ]);
 
+        if ($request->filled('pengampu_kelas_ids')) {
+            $syncIds = $this->quizService->getValidPengampuIdsForGuru((array) $request->input('pengampu_kelas_ids'), $guruId);
+            if (!empty($syncIds)) {
+                $quiz->pengampuKelases()->sync($syncIds);
+            }
+        } elseif ($quiz->pengampuKelases()->count() <= 1) {
+            $quiz->pengampuKelases()->sync([(int) $validated['pengampu_kelas_id']]);
+        }
+
         if ($wasDraft && $targetStatus === 'published') {
             $this->quizService->notifyKelasQuizPublished($quiz);
         }

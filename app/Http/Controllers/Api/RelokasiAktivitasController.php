@@ -56,9 +56,12 @@ class RelokasiAktivitasController extends Controller
                 'timestamp'         => $t->created_at?->timestamp ?? 0,
             ]);
 
-        $quizzes = Quiz::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
+        $quizzes = Quiz::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
             ->withCount(['soals', 'nilais'])
-            ->whereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('guru_id', $guruId))
+            ->where(function ($outer) use ($guruId) {
+                $outer->whereHas('pengampuKelases.guruMapel', fn ($q) => $q->where('guru_id', $guruId))
+                    ->orWhereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('guru_id', $guruId));
+            })
             ->latest()
             ->get()
             ->map(fn (Quiz $q) => [

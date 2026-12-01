@@ -59,6 +59,56 @@ class Siswa extends Model
         'unlocked_banners',
     ];
 
+    protected ?string $legacyWaliNama = null;
+
+    protected ?string $legacyWaliNomorHp = null;
+
+    protected bool $hasLegacyWaliInput = false;
+
+    public function fill(array $attributes)
+    {
+        if (array_key_exists('wali_murid', $attributes)) {
+            $this->hasLegacyWaliInput = true;
+            $this->legacyWaliNama = $attributes['wali_murid'] !== null ? trim((string) $attributes['wali_murid']) : null;
+            unset($attributes['wali_murid']);
+        }
+
+        if (array_key_exists('nohp_wali', $attributes)) {
+            $this->hasLegacyWaliInput = true;
+            $cleanPhone = $attributes['nohp_wali'] !== null
+                ? preg_replace('/\D+/', '', (string) $attributes['nohp_wali'])
+                : null;
+            $this->legacyWaliNomorHp = $cleanPhone !== '' ? $cleanPhone : null;
+            unset($attributes['nohp_wali']);
+        }
+
+        return parent::fill($attributes);
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Siswa $siswa): void {
+            if (empty($siswa->wali_murid_id) && $siswa->hasLegacyWaliInput) {
+                $namaWali = filled($siswa->legacyWaliNama)
+                    ? mb_substr($siswa->legacyWaliNama, 0, 100)
+                    : mb_substr('Wali dari ' . ($siswa->nama_siswa ?: 'Siswa'), 0, 100);
+
+                $wali = $siswa->legacyWaliNomorHp !== null
+                    ? WaliMurid::firstOrCreate(
+                        ['nomor_hp' => $siswa->legacyWaliNomorHp],
+                        ['nama' => $namaWali]
+                    )
+                    : WaliMurid::create([
+                        'nama' => $namaWali,
+                        'nomor_hp' => null,
+                    ]);
+
+                $siswa->wali_murid_id = $wali->id;
+                $siswa->hasLegacyWaliInput = false;
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

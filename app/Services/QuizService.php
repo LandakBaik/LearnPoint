@@ -61,15 +61,22 @@ class QuizService
     public function buildGuruQuizzesQuery(int $guruId, Request $request, array $withRelations = []): Builder
     {
         $defaultRelations = [
+            'pengampuKelas.guruMapel.mapel',
+            'pengampuKelas.kelas',
             'pengampuKelases.guruMapel.mapel',
             'pengampuKelases.kelas',
         ];
 
         $query = Quiz::with(array_unique(array_merge($defaultRelations, $withRelations)))
             ->withCount('soals')
-            ->whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
-                $q->currentPeriod()
-                    ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
+            ->where(function (Builder $outer) use ($guruId) {
+                $outer->whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
+                    $q->currentPeriod()
+                        ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
+                })->orWhereHas('pengampuKelas', function (Builder $q) use ($guruId) {
+                    $q->currentPeriod()
+                        ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
+                });
             });
 
         if ($request->filled('search')) {
@@ -81,7 +88,10 @@ class QuizService
         }
 
         if ($request->filled('kelas_id')) {
-            $query->whereHas('pengampuKelases', fn (Builder $q) => $q->currentPeriod()->where('kelas_id', $request->kelas_id));
+            $query->where(function (Builder $outer) use ($request) {
+                $outer->whereHas('pengampuKelases', fn (Builder $q) => $q->currentPeriod()->where('kelas_id', $request->kelas_id))
+                    ->orWhereHas('pengampuKelas', fn (Builder $q) => $q->currentPeriod()->where('kelas_id', $request->kelas_id));
+            });
         }
 
         if ($request->filled('kesulitan')) {
@@ -96,20 +106,24 @@ class QuizService
      */
     public function getGuruQuizStatistics(int $guruId): array
     {
-        $baseGuruQuery = Quiz::whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
-            $q->currentPeriod()
-                ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
-        });
+        $guruScope = function (Builder $outer) use ($guruId) {
+            $outer->whereHas('pengampuKelases', function (Builder $q) use ($guruId) {
+                $q->currentPeriod()
+                    ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
+            })->orWhereHas('pengampuKelas', function (Builder $q) use ($guruId) {
+                $q->currentPeriod()
+                    ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
+            });
+        };
+
+        $baseGuruQuery = Quiz::where($guruScope);
 
         $totalKuis = (clone $baseGuruQuery)->count();
         $totalDraft = (clone $baseGuruQuery)->where(function (Builder $q) {
             $q->where('status', 'draft')->orWhereNull('status');
         })->count();
         $totalPublished = (clone $baseGuruQuery)->where('status', 'published')->count();
-        $totalSoal = Soal::whereHas('quiz.pengampuKelases', function (Builder $q) use ($guruId) {
-            $q->currentPeriod()
-                ->whereHas('guruMapel', fn (Builder $gq) => $gq->where('guru_id', $guruId));
-        })->count();
+        $totalSoal = Soal::whereHas('quiz', $guruScope)->count();
 
         return [
             'total_kuis'      => $totalKuis,
@@ -255,7 +269,10 @@ class QuizService
     public function bulkDeleteGuruQuizzes(int $guruId, array $quizIds): int
     {
         $quizzes = Quiz::whereIn('id', $quizIds)
-            ->whereHas('pengampuKelas.guruMapel', fn (Builder $q) => $q->where('guru_id', $guruId))
+            ->where(function (Builder $outer) use ($guruId) {
+                $outer->whereHas('pengampuKelases.guruMapel', fn (Builder $q) => $q->where('guru_id', $guruId))
+                    ->orWhereHas('pengampuKelas.guruMapel', fn (Builder $q) => $q->where('guru_id', $guruId));
+            })
             ->with('soals')
             ->get();
 
@@ -311,6 +328,28 @@ class QuizService
     }
 
     /**
+     * Mengambil seluruh entitas PengampuKelas sasaran kuis (gabungan tabel pivot & FK utama).
+     */
+    public function getQuizTargetPengampus(Quiz $quiz): Collection
+    {
+        $quiz->loadMissing([
+            'pengampuKelas.guruMapel.mapel',
+            'pengampuKelas.guruMapel.guru',
+            'pengampuKelas.kelas',
+            'pengampuKelases.guruMapel.mapel',
+            'pengampuKelases.guruMapel.guru',
+            'pengampuKelases.kelas',
+        ]);
+
+        $targets = collect($quiz->pengampuKelases);
+        if ($quiz->pengampuKelas) {
+            $targets->push($quiz->pengampuKelas);
+        }
+
+        return $targets->filter()->unique('id')->values();
+    }
+
+    /**
      * Memeriksa apakah siswa berhak mengakses kuis berdasarkan kelasnya.
      */
     public function isSiswaAuthorizedForQuiz(Quiz $quiz, ?Siswa $siswa): bool
@@ -319,24 +358,30 @@ class QuizService
             return false;
         }
 
-        $quiz->loadMissing('pengampuKelas.guruMapel.mapel');
-
-        $quizKelasId = $quiz->pengampuKelas?->kelas_id;
-        if (!$quizKelasId) {
-            return false;
-        }
-
         $siswaKelasIds = $this->getSiswaKelasIds($siswa);
-        if (empty($siswaKelasIds) || !in_array($quizKelasId, $siswaKelasIds)) {
+        if (empty($siswaKelasIds)) {
             return false;
         }
 
-        $mapel = $quiz->pengampuKelas?->guruMapel?->mapel;
-        if ($mapel && method_exists($mapel, 'isAccessibleBySiswa') && !$mapel->isAccessibleBySiswa($siswa)) {
+        $targetPengampus = $this->getQuizTargetPengampus($quiz);
+        if ($targetPengampus->isEmpty()) {
             return false;
         }
 
-        return true;
+        foreach ($targetPengampus as $pk) {
+            if (!$pk->kelas_id || !in_array((int) $pk->kelas_id, array_map('intval', $siswaKelasIds), true)) {
+                continue;
+            }
+
+            $mapel = $pk->guruMapel?->mapel;
+            if ($mapel && method_exists($mapel, 'isAccessibleBySiswa') && !$mapel->isAccessibleBySiswa($siswa)) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -407,53 +452,59 @@ class QuizService
     }
 
     /**
-     * Mengirim notifikasi ke seluruh siswa di kelas saat kuis diterbitkan.
+     * Mengirim notifikasi ke seluruh siswa di kelas sasaran saat kuis diterbitkan.
      */
     public function notifyKelasQuizPublished(Quiz $quiz): void
     {
-        $quiz->loadMissing(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas']);
-        $kelasId = $quiz->pengampuKelas?->kelas_id;
-        if (!$kelasId) {
+        $targetPengampus = $this->getQuizTargetPengampus($quiz);
+        if ($targetPengampus->isEmpty()) {
             return;
         }
 
-        $mapel = $quiz->pengampuKelas?->guruMapel?->mapel;
-        $mapelNama = $mapel?->nama_mapel ?? 'Mata Pelajaran';
         $jadwalInfo = $quiz->waktu_selesai
             ? ' Batas pengerjaan: ' . $quiz->waktu_selesai->locale('id')->translatedFormat('d M Y, H:i') . ' WIB.'
             : ' Kuis ini dapat dikerjakan sesuai petualangan yang tersedia.';
 
-        Notifikasi::kirimKeKelas(
-            $kelasId,
-            "Kuis Petualangan Baru: {$quiz->judul}",
-            "Guru telah menerbitkan kuis petualangan untuk mata pelajaran {$mapelNama}.{$jadwalInfo}",
-            'kuis_baru',
-            route('siswa.kuis.show', $quiz->id),
-            $quiz->id,
-            [
-                'resource_type' => 'quiz',
-                'resource_id'   => $quiz->id,
-                'quiz_id'       => $quiz->id,
-                'mapel_id'      => $mapel?->id,
-                'kelas_id'      => $kelasId,
-            ],
-            $mapel?->target_agama
-        );
+        foreach ($targetPengampus->unique('kelas_id') as $pk) {
+            $kelasId = $pk->kelas_id;
+            if (!$kelasId) {
+                continue;
+            }
+
+            $mapel = $pk->guruMapel?->mapel;
+            $mapelNama = $mapel?->nama_mapel ?? 'Mata Pelajaran';
+
+            Notifikasi::kirimKeKelas(
+                $kelasId,
+                "Kuis Petualangan Baru: {$quiz->judul}",
+                "Guru telah menerbitkan kuis petualangan untuk mata pelajaran {$mapelNama}.{$jadwalInfo}",
+                'kuis_baru',
+                route('siswa.kuis.show', $quiz->id),
+                $quiz->id,
+                [
+                    'resource_type' => 'quiz',
+                    'resource_id'   => $quiz->id,
+                    'quiz_id'       => $quiz->id,
+                    'mapel_id'      => $mapel?->id,
+                    'kelas_id'      => $kelasId,
+                ],
+                $mapel?->target_agama
+            );
+        }
     }
 
     /**
-     * Mengambil progres seluruh siswa di kelas pada kuis ini (Selesai, Sedang Mengerjakan, Belum Mulai).
+     * Mengambil progres seluruh siswa di kelas sasaran pada kuis ini (Selesai, Sedang Mengerjakan, Belum Mulai).
      */
     public function getClassStudentProgress(Quiz $quiz): Collection
     {
-        $quiz->loadMissing(['pengampuKelas.kelas', 'pengampuKelas.guruMapel.mapel', 'soals', 'nilais.siswa']);
-        $kelas = $quiz->pengampuKelas?->kelas;
-        $mapel = $quiz->pengampuKelas?->guruMapel?->mapel;
-        $periodId = $quiz->pengampuKelas?->academic_period_id;
+        $quiz->loadMissing(['soals', 'nilais.siswa']);
+        $targetPengampus = $this->getQuizTargetPengampus($quiz);
         $totalSoal = $quiz->soals->count();
         $soalIds = $quiz->soals->pluck('id');
 
-        if (!$kelas) {
+        $kelases = $targetPengampus->pluck('kelas')->filter()->unique('id')->values();
+        if ($kelases->isEmpty()) {
             return $quiz->nilais->map(function (Nilai $n) use ($totalSoal) {
                 return [
                     'siswa_id'       => $n->siswa_id,
@@ -469,6 +520,10 @@ class QuizService
             });
         }
 
+        $primaryPk = $targetPengampus->first();
+        $mapel = $primaryPk?->guruMapel?->mapel;
+        $periodId = $primaryPk?->academic_period_id;
+
         $nilaiBySiswa = $quiz->nilais->keyBy('siswa_id');
         $siswaIdsWithNilai = $nilaiBySiswa->keys()->map(fn ($id) => (int) $id)->all();
 
@@ -483,24 +538,30 @@ class QuizService
             ? ['nonaktif', 'pindah']
             : ['nonaktif', 'lulus', 'pindah'];
 
-        $siswasQuery = $kelas->siswas();
-        if ($periodId !== null) {
-            $siswasQuery->wherePivot('academic_period_id', $periodId);
+        $siswas = collect();
+        foreach ($kelases as $kls) {
+            $siswasQuery = $kls->siswas();
+            if ($periodId !== null) {
+                $siswasQuery->wherePivot('academic_period_id', $periodId);
+            }
+
+            $kelasSiswas = $siswasQuery
+                ->when($mapel, fn ($q) => $q->forMapel($mapel))
+                ->where(function ($q) use ($excludedStatuses, $isHistoricalPeriod, $siswaIdsWithNilai) {
+                    $q->whereNull('siswas.status')
+                        ->orWhereNotIn('siswas.status', $excludedStatuses);
+
+                    if ($isHistoricalPeriod && !empty($siswaIdsWithNilai)) {
+                        $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
+                    }
+                })
+                ->orderBy('siswas.nama_siswa')
+                ->get();
+
+            $siswas = $siswas->concat($kelasSiswas);
         }
 
-        $siswas = $siswasQuery
-            ->when($mapel, fn ($q) => $q->forMapel($mapel))
-            ->where(function ($q) use ($excludedStatuses, $isHistoricalPeriod, $siswaIdsWithNilai) {
-                $q->whereNull('siswas.status')
-                    ->orWhereNotIn('siswas.status', $excludedStatuses);
-
-                if ($isHistoricalPeriod && !empty($siswaIdsWithNilai)) {
-                    $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
-                }
-            })
-            ->orderBy('siswas.nama_siswa')
-            ->get()
-            ->unique('id');
+        $siswas = $siswas->unique('id')->sortBy('nama_siswa')->values();
 
         $answeredBySiswa = collect();
         if ($soalIds->isNotEmpty()) {
@@ -543,13 +604,19 @@ class QuizService
      */
     public function notifyGuruQuizCompleted(Quiz $quiz, Siswa $siswa, ?string $fallbackName = null, array $extraPayload = []): void
     {
-        $guruUser = $quiz->pengampuKelas?->guruMapel?->guru?->user;
+        $targetPengampus = $this->getQuizTargetPengampus($quiz);
+        $siswaKelasIds = $this->getSiswaKelasIds($siswa);
+        $matchedPk = $targetPengampus->first(
+            fn ($pk) => $pk->kelas_id && in_array((int) $pk->kelas_id, array_map('intval', $siswaKelasIds), true)
+        ) ?? $targetPengampus->first();
+
+        $guruUser = $matchedPk?->guruMapel?->guru?->user ?? $quiz->pengampuKelas?->guruMapel?->guru?->user;
         if (!$guruUser) {
             return;
         }
 
         $namaSiswa = $siswa->nama_siswa ?? $fallbackName ?? 'Siswa';
-        $namaKelas = $quiz->pengampuKelas?->kelas?->nama_kelas ?? 'Kelas';
+        $namaKelas = $matchedPk?->kelas?->nama_kelas ?? $quiz->pengampuKelas?->kelas?->nama_kelas ?? 'Kelas';
         $message = isset($extraPayload['nilai'])
             ? "Siswa {$namaSiswa} ({$namaKelas}) telah menyelesaikan kuis petualangan '{$quiz->judul}' dengan nilai {$extraPayload['nilai']}."
             : "Siswa {$namaSiswa} ({$namaKelas}) telah menyelesaikan seluruh level kuis '{$quiz->judul}'.";
