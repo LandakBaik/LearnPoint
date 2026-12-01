@@ -116,9 +116,8 @@
                             <span class="text-red-500">*</span>
                         </label>
 
-                        <input type="text" name="judul" x-ref="inputJudul"
-                            value="{{ old('judul', $ujian->judul) }}" maxlength="100"
-                            {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
+                        <input type="text" name="judul" x-ref="inputJudul" value="{{ old('judul', $ujian->judul) }}"
+                            maxlength="100" {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                             placeholder="Contoh: Ujian Tengah Semester IPA Kelas VIII"
                             oninput="this.value = this.value.replace(/[^\p{L}\p{N} ]/gu, '')"
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
@@ -318,9 +317,8 @@
 
                         <div class="relative">
 
-                            <input type="text" name="durasi_menit" x-ref="inputDurasi"
-                                x-model="durasiMenit" @input="sinkronkanJamSesi()"
-                                inputmode="numeric" maxlength="3"
+                            <input type="text" name="durasi_menit" x-ref="inputDurasi" x-model="durasiMenit"
+                                @input="sinkronkanJamSesi()" inputmode="numeric" maxlength="3"
                                 {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                                 oninput="
                                     this.value = this.value.replace(/[^0-9]/g, '').slice(0, 3);
@@ -354,8 +352,7 @@
                         </label>
 
                         <input type="text" name="kkm" x-ref="inputKkm"
-                            value="{{ old('kkm', (int) ($ujian->kkm ?? 75)) }}"
-                            inputmode="numeric" maxlength="3"
+                            value="{{ old('kkm', (int) ($ujian->kkm ?? 75)) }}" inputmode="numeric" maxlength="3"
                             {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                             oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 3); if (Number(this.value) > 100) this.value = '100';"
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
@@ -388,7 +385,8 @@
                             <input type="hidden" name="tampilkan_nilai" value="0">
                             <input type="checkbox" id="tampilkan_nilai" name="tampilkan_nilai" value="1"
                                 {{ $onlyBobot ? 'disabled' : '' }}
-                                {{ old('tampilkan_nilai', $ujian->tampilkan_nilai) ? 'checked' : '' }} class="sr-only peer">
+                                {{ old('tampilkan_nilai', $ujian->tampilkan_nilai) ? 'checked' : '' }}
+                                class="sr-only peer">
                             <div
                                 class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-100 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600">
                             </div>
@@ -406,8 +404,8 @@
                             </span>
                         </label>
 
-                        <input type="datetime-local" name="waktu_mulai" x-ref="inputWaktuMulai"
-                            x-model="waktuMulai" @change="sinkronkanSesiKelas(); sinkronkanJamSesi();"
+                        <input type="datetime-local" name="waktu_mulai" x-ref="inputWaktuMulai" x-model="waktuMulai"
+                            @change="sinkronkanSesiKelas(); sinkronkanJamSesi();"
                             {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
                                {{ $onlyBobot ? 'bg-gray-100 cursor-not-allowed' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}">
@@ -428,11 +426,12 @@
                             </span>
                         </label>
 
-                        <input type="datetime-local" name="deadline" x-ref="inputDeadline"
+                        <input type="datetime-local" name="deadline" x-ref="inputDeadline" x-model="deadline"
+                            @change="sinkronkanJamSesi(false)"
                             value="{{ old('deadline', $ujian->deadline?->format('Y-m-d\TH:i')) }}"
                             {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
-                               {{ $onlyBobot ? 'bg-gray-100 cursor-not-allowed' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}">
+       {{ $onlyBobot ? 'bg-gray-100 cursor-not-allowed' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}">
                         @error('deadline')
                             <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
                         @enderror
@@ -458,7 +457,8 @@
                         <div x-show="kelasDipilih.length > 0 && waktuMulai" x-cloak
                             class="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 space-y-5">
 
-                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-blue-100">
+                            <div
+                                class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-blue-100">
                                 <div>
                                     <h3 class="text-sm font-extrabold text-blue-950 flex items-center gap-2">
                                         <span>🔑</span> Pembagian Sesi Kelas &amp; Kode Masuk (Token)
@@ -468,7 +468,8 @@
                                         otomatis tersimpan saat ujian disimpan.
                                     </p>
                                 </div>
-                                <span class="text-xs font-bold px-3 py-1 rounded-full bg-blue-100 text-blue-800 self-start sm:self-auto"
+                                <span
+                                    class="text-xs font-bold px-3 py-1 rounded-full bg-blue-100 text-blue-800 self-start sm:self-auto"
                                     x-text="ringkasanSesiAktif.length + ' Sesi Aktif'"></span>
                             </div>
 
@@ -479,20 +480,18 @@
                                 </p>
                                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                     <template x-for="kelas in detailKelasDipilih" :key="kelas.pengampu_kelas_id">
-                                        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-blue-100 shadow-2xs">
+                                        <div
+                                            class="flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-blue-100 shadow-2xs">
                                             <span class="text-sm font-bold text-gray-800 truncate"
                                                 x-text="'Kelas ' + kelas.nama_kelas"></span>
 
                                             <select :name="`sesi_kelas[${kelas.pengampu_kelas_id}]`"
                                                 x-model.number="sesiKelas[String(kelas.pengampu_kelas_id)]"
-                                                {{ $onlyBobot ? 'disabled' : '' }}
-                                                @change="pastikanTokenSesi($event.target.value); sinkronkanJamSesi();"
+                                                {{ $onlyBobot ? 'disabled' : '' }} @change="rapikanUrutanSesi()"
                                                 class="px-3 py-1.5 rounded-lg border border-blue-200 text-xs font-bold text-blue-700 bg-blue-50/60 focus:ring-2 focus:ring-blue-500/25 outline-none cursor-pointer">
-                                                <option value="1">Sesi 1</option>
-                                                <option value="2">Sesi 2</option>
-                                                <option value="3">Sesi 3</option>
-                                                <option value="4">Sesi 4</option>
-                                                <option value="5">Sesi 5</option>
+                                                <template x-for="n in opsiSesiTersedia" :key="n">
+                                                    <option :value="n" x-text="'Sesi ' + n"></option>
+                                                </template>
                                             </select>
                                         </div>
                                     </template>
@@ -506,31 +505,40 @@
                                 </p>
                                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                                     <template x-for="item in ringkasanSesiAktif" :key="item.sesi">
-                                        <div class="rounded-xl bg-white border border-blue-200/80 p-4 space-y-3 shadow-2xs">
+                                        <div
+                                            class="rounded-xl bg-white border border-blue-200/80 p-4 space-y-3 shadow-2xs">
                                             <div class="flex items-start justify-between gap-2">
                                                 <div>
-                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white">
+                                                    <span
+                                                        class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold bg-blue-600 text-white">
                                                         SESI <span class="ml-1" x-text="item.sesi"></span>
                                                     </span>
                                                     <p class="text-xs font-semibold text-gray-700 mt-1.5">
-                                                        Kelas: <span class="text-blue-700 font-bold" x-text="item.kelasList.join(', ')"></span>
+                                                        Kelas: <span class="text-blue-700 font-bold"
+                                                            x-text="item.kelasList.join(', ')"></span>
                                                     </p>
                                                 </div>
 
                                                 <div class="text-right">
-                                                    <span class="block text-[10px] font-bold uppercase text-gray-400">Kode Masuk</span>
-                                                    <span class="inline-block mt-0.5 font-mono text-base font-black tracking-widest text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg select-all"
+                                                    <span class="block text-[10px] font-bold uppercase text-gray-400">Kode
+                                                        Masuk</span>
+                                                    <span
+                                                        class="inline-block mt-0.5 font-mono text-base font-black tracking-widest text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg select-all"
                                                         x-text="tokenSesi[item.sesi]"></span>
-                                                    <input type="hidden" :name="`token_sesi[${item.sesi}]`" :value="tokenSesi[item.sesi]">
+                                                    <input type="hidden" :name="`token_sesi[${item.sesi}]`"
+                                                        :value="tokenSesi[item.sesi]">
                                                 </div>
                                             </div>
 
-                                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
-                                                <label class="text-[11px] font-semibold text-gray-600">Jam Mulai:</label>
-                                                <input type="time" :name="`jam_sesi[${item.sesi}]`"
-                                                    x-model="jamSesi[item.sesi]"
+                                            <div class="space-y-1 pt-2 border-t border-gray-100">
+                                                <label class="block text-[11px] font-semibold text-gray-600">Tanggal &amp;
+                                                    Jam Mulai Sesi:</label>
+                                                <input type="datetime-local" :name="`jam_sesi[${item.sesi}]`"
+                                                    x-model="jamSesi[item.sesi]" :min="minJadwalSesi(item.sesi)"
+                                                    :max="maxJadwalSesi()" @change="koreksiJadwalSesi(item.sesi)"
+                                                    @change="koreksiJadwalSesi(item.sesi)"
                                                     {{ $onlyBobot ? 'readonly' : '' }}
-                                                    class="text-xs font-mono font-bold text-gray-800 border border-gray-300 rounded-lg px-2 py-1 focus:border-blue-500 outline-none">
+                                                    class="w-full text-xs font-mono font-bold text-gray-800 border border-gray-300 rounded-lg px-2.5 py-1.5 focus:border-blue-500 outline-none">
                                             </div>
 
                                             @if (!$onlyBobot)
@@ -564,8 +572,7 @@
                             </span>
                         </label>
 
-                        <textarea name="kisi_kisi" rows="4" maxlength="500"
-                            {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
+                        <textarea name="kisi_kisi" rows="4" maxlength="500" {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                             placeholder="Tuliskan kisi-kisi atau kompetensi yang akan diujikan..."
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
                                {{ $onlyBobot ? 'bg-gray-100 cursor-not-allowed' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}">{{ old('kisi_kisi', $ujian->kisi_kisi) }}</textarea>
@@ -678,7 +685,8 @@
                                                 </div>
 
                                                 @if (!$onlyBobot)
-                                                    <span x-show="questions.length > 2" @click.stop="removeQuestion(index)"
+                                                    <span x-show="questions.length > 2"
+                                                        @click.stop="removeQuestion(index)"
                                                         class="text-xs hover:underline"
                                                         :class="activeQuestion === index ?
                                                             'text-white' :
@@ -692,7 +700,8 @@
                                             <div class="text-[11px] mt-1 opacity-80"
                                                 x-text="Number(question.kesulitan) === 0
                                                     ? 'Tidak Valid (0 Poin)'
-                                                    : ('Bobot: ' + (question.bobot || 0) + ' Poin')"></div>
+                                                    : ('Bobot: ' + (question.bobot || 0) + ' Poin')">
+                                            </div>
 
                                         </button>
 
@@ -741,9 +750,9 @@
                                         </div>
 
                                         <div class="text-sm border px-3.5 py-1.5 rounded-xl"
-                                            :class="Number(question.kesulitan) === 0
-                                                ? 'text-rose-700 bg-rose-50 border-rose-200'
-                                                : 'text-gray-500 bg-blue-50 border-blue-200'">
+                                            :class="Number(question.kesulitan) === 0 ?
+                                                'text-rose-700 bg-rose-50 border-rose-200' :
+                                                'text-gray-500 bg-blue-50 border-blue-200'">
                                             <template x-if="Number(question.kesulitan) === 0">
                                                 <span class="font-bold">Status: Tidak Valid (0 Poin)</span>
                                             </template>
@@ -790,9 +799,8 @@
                                                 Pertanyaan <span class="text-red-500">*</span>
                                             </label>
 
-                                            <textarea :name="`soals[${index}][pertanyaan]`" :id="`textarea-pertanyaan-${index}`"
-                                                x-model="question.pertanyaan" rows="5" maxlength="500"
-                                                {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
+                                            <textarea :name="`soals[${index}][pertanyaan]`" :id="`textarea-pertanyaan-${index}`" x-model="question.pertanyaan"
+                                                rows="5" maxlength="500" {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                                                 placeholder="Tulis pertanyaan soal..."
                                                 class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
                                                    {{ $onlyBobot ? 'bg-gray-100' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}"></textarea>
@@ -834,7 +842,8 @@
 
                                             <template x-if="question.preview_gambar">
                                                 <div class="mt-3 relative inline-block">
-                                                    <div class="border border-gray-200 rounded-xl p-2 bg-gray-50 shadow-xs">
+                                                    <div
+                                                        class="border border-gray-200 rounded-xl p-2 bg-gray-50 shadow-xs">
                                                         <img :src="question.preview_gambar" alt="Preview Gambar Soal"
                                                             class="max-h-56 max-w-full rounded-lg object-contain block bg-white">
                                                     </div>
@@ -848,8 +857,9 @@
                                                                 @click="removeImage(index, question.localId)"
                                                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-semibold transition border border-red-200 cursor-pointer"
                                                                 title="Batalkan / Hapus gambar">
-                                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor"
-                                                                    stroke-width="2" viewBox="0 0 24 24">
+                                                                <svg class="w-3.5 h-3.5" fill="none"
+                                                                    stroke="currentColor" stroke-width="2"
+                                                                    viewBox="0 0 24 24">
                                                                     <path stroke-linecap="round" stroke-linejoin="round"
                                                                         d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
                                                                     </path>
@@ -901,7 +911,8 @@
                                                                 <input type="radio"
                                                                     :name="`soals[${index}][kunci_radio]`"
                                                                     :value="String.fromCharCode(97 + optionIndex)"
-                                                                    :checked="question.kunci_jawaban.includes(String.fromCharCode(97 + optionIndex))"
+                                                                    :checked="question.kunci_jawaban.includes(String.fromCharCode(
+                                                                        97 + optionIndex))"
                                                                     {{ $onlyBobot ? 'disabled' : '' }}
                                                                     @change="setSingleAnswer(index, optionIndex)"
                                                                     class="w-4 h-4 text-blue-600 accent-blue-600 cursor-pointer">
@@ -910,7 +921,8 @@
                                                             <template x-if="question.tipe_soal === 'multiple_choice'">
                                                                 <input type="checkbox"
                                                                     :value="String.fromCharCode(97 + optionIndex)"
-                                                                    :checked="question.kunci_jawaban.includes(String.fromCharCode(97 + optionIndex))"
+                                                                    :checked="question.kunci_jawaban.includes(String.fromCharCode(
+                                                                        97 + optionIndex))"
                                                                     {{ $onlyBobot ? 'disabled' : '' }}
                                                                     @change="toggleMultipleAnswer(index, optionIndex)"
                                                                     class="w-4 h-4 text-blue-600 accent-blue-600 cursor-pointer">
@@ -968,9 +980,8 @@
                                                             dikosongkan)</span>
                                                     </label>
 
-                                                    <textarea :name="`soals[${index}][kunci_jawaban_text]`"
-                                                        x-model="question.kunci_jawaban_text" rows="4" maxlength="1000"
-                                                        {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
+                                                    <textarea :name="`soals[${index}][kunci_jawaban_text]`" x-model="question.kunci_jawaban_text" rows="4"
+                                                        maxlength="1000" {{ $onlyBobot ? 'readonly tabindex=-1' : '' }}
                                                         placeholder="Tuliskan kata kunci jawaban, langkah penyelesaian, atau pedoman penskoran..."
                                                         class="w-full border border-gray-300 rounded-xl px-4 py-3 outline-none transition
                                                                {{ $onlyBobot ? 'bg-gray-100' : 'focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500' }}"></textarea>
@@ -1014,7 +1025,9 @@
                                                 x-model.number="question.kesulitan" @change="hitungBobotOtomatis()"
                                                 class="w-full border rounded-xl px-4 py-3 outline-none transition cursor-pointer
                                                        focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
-                                                :class="Number(question.kesulitan) === 0 ? 'border-rose-300 bg-rose-50/40 text-rose-700 font-semibold' : 'border-gray-300 bg-white'">
+                                                :class="Number(question.kesulitan) === 0 ?
+                                                    'border-rose-300 bg-rose-50/40 text-rose-700 font-semibold' :
+                                                    'border-gray-300 bg-white'">
                                                 @if ($onlyBobot)
                                                     <option value="0">Tidak Valid / Dianulir (Poin: 0)</option>
                                                 @endif
@@ -1024,7 +1037,8 @@
                                             </select>
 
                                             <p class="text-xs mt-1"
-                                                :class="Number(question.kesulitan) === 0 ? 'text-rose-600 font-semibold' : 'text-gray-400'"
+                                                :class="Number(question.kesulitan) === 0 ? 'text-rose-600 font-semibold' :
+                                                    'text-gray-400'"
                                                 x-text="Number(question.kesulitan) === 0
                                                     ? 'Soal ini dianulir dan tidak mempengaruhi nilai siswa.'
                                                     : 'Bobot soal akan dihitung otomatis proporsional.'">
@@ -1072,7 +1086,8 @@
 
                     {{-- RINGKASAN TOTAL BOBOT --}}
                     <div class="mt-6 p-4 rounded-xl border"
-                        :class="totalBobot > 100.01 || totalBobot <= 0 ? 'bg-red-50 border-red-200' : 'bg-blue-50 border-blue-200'">
+                        :class="totalBobot > 100.01 || totalBobot <= 0 ? 'bg-red-50 border-red-200' :
+                            'bg-blue-50 border-blue-200'">
 
                         <div class="flex justify-between items-center gap-3">
                             <span class="text-sm font-semibold text-gray-700">Total Bobot Seluruh Soal</span>
@@ -1198,11 +1213,12 @@
 
                     {{-- Callout Box Peringatan --}}
                     <div class="flex items-start gap-3 p-4 rounded-xl border text-xs sm:text-[13px] leading-relaxed"
-                        :class="modalAlert.variant === 'danger'
-                            ? 'bg-rose-50/90 border-rose-200 text-rose-800'
-                            : 'bg-amber-50/85 border-amber-200/90 text-amber-900'">
+                        :class="modalAlert.variant === 'danger' ?
+                            'bg-rose-50/90 border-rose-200 text-rose-800' :
+                            'bg-amber-50/85 border-amber-200/90 text-amber-900'">
                         <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-                            :class="modalAlert.variant === 'danger' ? 'bg-rose-100 text-rose-600' : 'bg-amber-100/80 text-amber-600'">
+                            :class="modalAlert.variant === 'danger' ? 'bg-rose-100 text-rose-600' :
+                                'bg-amber-100/80 text-amber-600'">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
                                 viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round"
@@ -1254,9 +1270,9 @@
 
                     <button type="button" @click="handleModalAction()"
                         class="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-semibold text-white transition shadow-xs cursor-pointer"
-                        :class="modalAlert.variant === 'danger'
-                            ? 'bg-rose-600 hover:bg-rose-700'
-                            : 'bg-blue-600 hover:bg-blue-700'">
+                        :class="modalAlert.variant === 'danger' ?
+                            'bg-rose-600 hover:bg-rose-700' :
+                            'bg-blue-600 hover:bg-blue-700'">
                         <template x-if="modalAlert.actionIcon === 'pencil'">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2"
                                 viewBox="0 0 24 24">
@@ -1357,6 +1373,7 @@
 
                 // State Jadwal, Sesi & Kode Masuk
                 waktuMulai: @js(old('waktu_mulai', $ujian->waktu_mulai?->format('Y-m-d\TH:i') ?? '')),
+                deadline: @js(old('deadline', $ujian->deadline?->format('Y-m-d\TH:i') ?? '')),
                 durasiMenit: @js((int) old('durasi_menit', $ujian->durasi_menit ?? 60)),
                 sesiKelas: @js(old('sesi_kelas', $sesiKelasAwal ?? [])),
                 tokenSesi: @js(old('token_sesi', $tokenSesiAwal ?? [])),
@@ -1374,7 +1391,10 @@
                         const idStr = String(k.pengampu_kelas_id);
                         const noSesi = Number(this.sesiKelas[idStr] || 1);
                         if (!mapSesi[noSesi]) {
-                            mapSesi[noSesi] = { sesi: noSesi, kelasList: [] };
+                            mapSesi[noSesi] = {
+                                sesi: noSesi,
+                                kelasList: []
+                            };
                         }
                         mapSesi[noSesi].kelasList.push(k.nama_kelas);
                     });
@@ -1430,15 +1450,152 @@
                     });
                 },
 
-                sinkronkanSesiKelas() {
-                    this.kelasDipilih.forEach(id => {
-                        const key = String(id);
-                        if (!this.sesiKelas[key]) {
-                            this.sesiKelas[key] = 1;
-                        }
-                        this.pastikanTokenSesi(this.sesiKelas[key]);
+                get opsiSesiTersedia() {
+                    const maxSesi = Math.min(5, Math.max(1, this.detailKelasDipilih.length));
+                    return Array.from({
+                        length: maxSesi
+                    }, (_, i) => i + 1);
+                },
+
+                formatDatetimeLocal(dateObj) {
+                    const yyyy = dateObj.getFullYear();
+                    const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+                    const dd = String(dateObj.getDate()).padStart(2, '0');
+                    const hh = String(dateObj.getHours()).padStart(2, '0');
+                    const min = String(dateObj.getMinutes()).padStart(2, '0');
+                    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+                },
+
+                // Otomatis rapikan nomor sesi agar selalu berurutan (1, 2, 3...) tanpa celah
+                rapikanUrutanSesi() {
+                    const ids = this.detailKelasDipilih.map(k => String(k.pengampu_kelas_id));
+                    if (ids.length === 0) return;
+
+                    const sesiUnik = [...new Set(ids.map(id => Number(this.sesiKelas[id] || 1)))]
+                        .sort((a, b) => a - b);
+
+                    const petaBaru = {};
+                    sesiUnik.forEach((sesiLama, idx) => {
+                        petaBaru[sesiLama] = idx + 1;
                     });
+
+                    const tokenBaru = {};
+                    const jamBaru = {};
+
+                    sesiUnik.forEach((sesiLama, idx) => {
+                        const sesiBaru = idx + 1;
+                        tokenBaru[sesiBaru] = this.tokenSesi[sesiLama] || this.buatKodeAcak(sesiBaru);
+                        if (!String(tokenBaru[sesiBaru]).startsWith(`S${sesiBaru}-`)) {
+                            tokenBaru[sesiBaru] = this.buatKodeAcak(sesiBaru);
+                        }
+                        if (this.jamSesi[sesiLama]) {
+                            jamBaru[sesiBaru] = this.jamSesi[sesiLama];
+                        }
+                    });
+
+                    ids.forEach(id => {
+                        const lama = Number(this.sesiKelas[id] || 1);
+                        this.sesiKelas[id] = petaBaru[lama] || 1;
+                    });
+
+                    this.tokenSesi = tokenBaru;
+                    this.jamSesi = jamBaru;
                     this.sinkronkanJamSesi(false);
+                },
+
+                // Batas minimal input datetime per sesi (tidak boleh < Waktu Mulai & tidak boleh < Sesi sebelumnya)
+                // Batas maksimal mulai sesi = Deadline - Durasi Ujian
+                maxJadwalSesi() {
+                    if (!this.deadline) return null;
+                    const dlDate = new Date(this.deadline);
+                    if (isNaN(dlDate.getTime())) return null;
+
+                    const durasiMs = Math.max(1, Number(this.durasiMenit) || 60) * 60000;
+                    let maxDate = new Date(dlDate.getTime() - durasiMs);
+
+                    if (this.waktuMulai) {
+                        const startDate = new Date(this.waktuMulai);
+                        if (!isNaN(startDate.getTime()) && maxDate < startDate) {
+                            maxDate = startDate;
+                        }
+                    }
+
+                    return this.formatDatetimeLocal(maxDate);
+                },
+
+                // Batas minimal mulai sesi = Waktu Mulai (Sesi 1) atau Sesi sebelumnya + Durasi Ujian
+                minJadwalSesi(nomorSesi) {
+                    const s = Number(nomorSesi || 1);
+                    const durasiMs = Math.max(1, Number(this.durasiMenit) || 60) * 60000;
+
+                    if (s > 1 && this.jamSesi[s - 1]) {
+                        const prevDate = new Date(this.jamSesi[s - 1]);
+                        if (!isNaN(prevDate.getTime())) {
+                            let minDate = new Date(prevDate.getTime() + durasiMs);
+                            const maxStr = this.maxJadwalSesi();
+                            if (maxStr && minDate > new Date(maxStr)) {
+                                minDate = new Date(maxStr);
+                            }
+                            return this.formatDatetimeLocal(minDate);
+                        }
+                    }
+
+                    return this.waktuMulai || null;
+                },
+
+                // Otomatis koreksi jika waktu di luar [min .. deadline - durasi] & dorong sesi berikutnya
+                koreksiJadwalSesi(nomorSesi) {
+                    const s = Number(nomorSesi || 1);
+                    const val = this.jamSesi[s];
+                    if (!val) return;
+
+                    const durasi = Math.max(1, Number(this.durasiMenit) || 60);
+                    const durasiMs = durasi * 60000;
+                    const minVal = this.minJadwalSesi(s);
+                    const maxVal = this.maxJadwalSesi();
+
+                    if (minVal && new Date(val) < new Date(minVal)) {
+                        this.jamSesi[s] = minVal;
+                        this.openModal({
+                            kicker: 'VALIDASI JADWAL SESI',
+                            title: `Jadwal Sesi ${s} Disesuaikan`,
+                            subtitle: s === 1 ?
+                                'Waktu Sesi 1 tidak boleh lebih awal dari Waktu Mulai ujian.' :
+                                `Sesi ${s} tidak boleh bentrok dengan Sesi ${s - 1} (durasi ${durasi} menit). Jika ingin jam yang sama, gabungkan kelas ke satu sesi.`,
+                            calloutTitle: `Sesi ${s} otomatis disesuaikan ke batas minimal yang diizinkan.`,
+                            cancelText: 'Tutup',
+                            actionText: 'Mengerti',
+                            actionIcon: 'none',
+                        });
+                    } else if (maxVal && new Date(val) > new Date(maxVal)) {
+                        this.jamSesi[s] = maxVal;
+                        this.openModal({
+                            kicker: 'VALIDASI JADWAL SESI',
+                            title: `Jadwal Sesi ${s} Melebihi Batas Waktu`,
+                            subtitle: `Sesi harus selesai sebelum Deadline (maksimal mulai ${durasi} menit sebelum Deadline).`,
+                            calloutTitle: `Sesi ${s} otomatis disesuaikan ke batas maksimal mulai sebelum Deadline.`,
+                            cancelText: 'Tutup',
+                            actionText: 'Mengerti',
+                            actionIcon: 'none',
+                        });
+                    }
+
+                    // Dorong sesi-sesi berikutnya agar otomatis berjarak minimal + durasi
+                    const maxDate = maxVal ? new Date(maxVal) : null;
+                    this.ringkasanSesiAktif.forEach(item => {
+                        if (item.sesi > s) {
+                            const prevStr = this.jamSesi[item.sesi - 1];
+                            if (!prevStr) return;
+
+                            let minNext = new Date(new Date(prevStr).getTime() + durasiMs);
+                            if (maxDate && minNext > maxDate) minNext = maxDate;
+
+                            const currNext = this.jamSesi[item.sesi] ? new Date(this.jamSesi[item.sesi]) : null;
+                            if (!currNext || isNaN(currNext.getTime()) || currNext < minNext) {
+                                this.jamSesi[item.sesi] = this.formatDatetimeLocal(minNext);
+                            }
+                        }
+                    });
                 },
 
                 sinkronkanJamSesi(timpaManual = true) {
@@ -1446,16 +1603,36 @@
                     const baseDate = new Date(this.waktuMulai);
                     if (isNaN(baseDate.getTime())) return;
 
-                    const durasi = Math.max(1, Number(this.durasiMenit) || 60);
+                    const durasiMs = Math.max(1, Number(this.durasiMenit) || 60) * 60000;
+                    const maxStr = this.maxJadwalSesi();
+                    const maxDate = maxStr ? new Date(maxStr) : null;
 
                     this.ringkasanSesiAktif.forEach(item => {
                         this.pastikanTokenSesi(item.sesi);
-                        if (timpaManual || !this.jamSesi[item.sesi]) {
-                            const d = new Date(baseDate.getTime() + (item.sesi - 1) * durasi * 60000);
-                            const hh = String(d.getHours()).padStart(2, '0');
-                            const mm = String(d.getMinutes()).padStart(2, '0');
-                            this.jamSesi[item.sesi] = `${hh}:${mm}`;
+
+                        // Minimal mulai: Sesi 1 = waktuMulai, Sesi N = Sesi (N-1) + durasi
+                        let minDate = baseDate;
+                        if (item.sesi > 1 && this.jamSesi[item.sesi - 1]) {
+                            const prevDate = new Date(this.jamSesi[item.sesi - 1]);
+                            if (!isNaN(prevDate.getTime())) {
+                                minDate = new Date(prevDate.getTime() + durasiMs);
+                            }
                         }
+
+                        let targetDate = null;
+                        if (!timpaManual && this.jamSesi[item.sesi]) {
+                            targetDate = new Date(this.jamSesi[item.sesi]);
+                        }
+
+                        if (!targetDate || isNaN(targetDate.getTime()) || targetDate < minDate) {
+                            targetDate = minDate;
+                        }
+
+                        if (maxDate && !isNaN(maxDate.getTime()) && targetDate > maxDate) {
+                            targetDate = maxDate;
+                        }
+
+                        this.jamSesi[item.sesi] = this.formatDatetimeLocal(targetDate);
                     });
                 },
 
@@ -1491,9 +1668,10 @@
 
                 init() {
                     this.questions = this.questions.map((q, idx) => {
-                        const rawKesulitan = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !== '')
-                            ? Number(q.kesulitan)
-                            : (Number(q.bobot) <= 0 ? 0 : 1);
+                        const rawKesulitan = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !==
+                                '') ?
+                            Number(q.kesulitan) :
+                            (Number(q.bobot) <= 0 ? 0 : 1);
 
                         return {
                             ...q,
@@ -1584,7 +1762,9 @@
                             actionText: 'Periksa Bobot Soal',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                document.getElementById('section-editor-soal')?.scrollIntoView({ behavior: 'smooth' });
+                                document.getElementById('section-editor-soal')?.scrollIntoView({
+                                    behavior: 'smooth'
+                                });
                             }
                         });
                         return;
@@ -1602,7 +1782,9 @@
                             actionText: 'Periksa Soal',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                document.getElementById('section-editor-soal')?.scrollIntoView({ behavior: 'smooth' });
+                                document.getElementById('section-editor-soal')?.scrollIntoView({
+                                    behavior: 'smooth'
+                                });
                             }
                         });
                         return;
@@ -1628,7 +1810,10 @@
                             actionText: 'Mengerti & Lengkapi',
                             actionIcon: 'pencil',
                             onAction: () => {
-                                inputJudul?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                inputJudul?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center'
+                                });
                                 inputJudul?.focus();
                             }
                         });
@@ -1654,7 +1839,10 @@
                             actionText: 'Pilih Kelas Sekarang',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                document.getElementById('section-target-kelas')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                document.getElementById('section-target-kelas')?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center'
+                                });
                             }
                         });
                         return;
@@ -1674,7 +1862,10 @@
                             actionText: 'Atur Durasi',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                this.$refs.inputDurasi?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                this.$refs.inputDurasi?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center'
+                                });
                                 this.$refs.inputDurasi?.focus();
                             }
                         });
@@ -1695,7 +1886,10 @@
                             actionText: 'Atur Nilai KKM',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                this.$refs.inputKkm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                this.$refs.inputKkm?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'center'
+                                });
                                 this.$refs.inputKkm?.focus();
                             }
                         });
@@ -1725,7 +1919,10 @@
                                 actionText: 'Atur Waktu Mulai',
                                 actionIcon: 'arrow',
                                 onAction: () => {
-                                    this.$refs.inputWaktuMulai?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    this.$refs.inputWaktuMulai?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'center'
+                                    });
                                     this.$refs.inputWaktuMulai?.focus();
                                 }
                             });
@@ -1749,7 +1946,10 @@
                                 actionText: 'Atur Deadline',
                                 actionIcon: 'arrow',
                                 onAction: () => {
-                                    this.$refs.inputDeadline?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    this.$refs.inputDeadline?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'center'
+                                    });
                                     this.$refs.inputDeadline?.focus();
                                 }
                             });
@@ -1770,11 +1970,86 @@
                                 actionText: 'Perbaiki Deadline',
                                 actionIcon: 'arrow',
                                 onAction: () => {
-                                    this.$refs.inputDeadline?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    this.$refs.inputDeadline?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'center'
+                                    });
                                     this.$refs.inputDeadline?.focus();
                                 }
                             });
                             return;
+                        }
+                    }
+
+                    // Validasi Jadwal Setiap Sesi (Tidak bentrok & cukup durasi sebelum Deadline)
+                    if (waktuMulaiVal && this.ringkasanSesiAktif.length > 0) {
+                        const durasiMs = Math.max(1, Number(this.durasiMenit) || 60) * 60000;
+                        const waktuMulaiDate = new Date(waktuMulaiVal);
+                        const batasDeadline = deadlineVal ? new Date(deadlineVal) : null;
+                        let batasSelesaiSebelumnya = null;
+
+                        for (const item of this.ringkasanSesiAktif) {
+                            const jadwalStr = this.jamSesi[item.sesi];
+                            if (!jadwalStr) {
+                                event.preventDefault();
+                                this.openModal({
+                                    kicker: 'VALIDASI JADWAL SESI',
+                                    title: `Jadwal Sesi ${item.sesi} Belum Diisi!`,
+                                    subtitle: 'Setiap sesi aktif harus memiliki tanggal dan jam mulai.',
+                                    calloutTitle: `Silakan tentukan Tanggal & Jam Mulai untuk Sesi ${item.sesi}.`,
+                                    cancelText: 'Tutup',
+                                    actionText: 'Mengerti',
+                                    actionIcon: 'none',
+                                });
+                                return;
+                            }
+
+                            const tglSesi = new Date(jadwalStr);
+                            const tglSelesaiSesi = new Date(tglSesi.getTime() + durasiMs);
+
+                            if (tglSesi < waktuMulaiDate) {
+                                event.preventDefault();
+                                this.openModal({
+                                    kicker: 'VALIDASI JADWAL SESI',
+                                    title: `Jadwal Sesi ${item.sesi} Sebelum Waktu Mulai!`,
+                                    subtitle: 'Jadwal sesi harus berada di dalam periode publikasi ujian.',
+                                    calloutTitle: `Sesi ${item.sesi} tidak boleh lebih awal dari Waktu Mulai ujian.`,
+                                    cancelText: 'Tutup',
+                                    actionText: 'Perbaiki Jadwal',
+                                    actionIcon: 'none',
+                                });
+                                return;
+                            }
+
+                            if (batasDeadline && tglSelesaiSesi > batasDeadline) {
+                                event.preventDefault();
+                                this.openModal({
+                                    kicker: 'VALIDASI JADWAL SESI',
+                                    title: `Waktu Sesi ${item.sesi} Melebihi Deadline!`,
+                                    subtitle: `Sesi membutuhkan durasi penuh (${this.durasiMenit} menit) sebelum Deadline.`,
+                                    calloutTitle: `Sesi ${item.sesi} maksimal harus dimulai ${this.durasiMenit} menit sebelum Deadline.`,
+                                    cancelText: 'Tutup',
+                                    actionText: 'Perbaiki Jadwal',
+                                    actionIcon: 'none',
+                                });
+                                return;
+                            }
+
+                            if (batasSelesaiSebelumnya && tglSesi < batasSelesaiSebelumnya) {
+                                event.preventDefault();
+                                this.openModal({
+                                    kicker: 'VALIDASI BENTROK SESI',
+                                    title: `Jadwal Sesi ${item.sesi} Bentrok dengan Sesi ${item.sesi - 1}!`,
+                                    subtitle: 'Jika dua kelas ujian di waktu yang sama, cukup gabungkan keduanya ke dalam satu sesi.',
+                                    calloutTitle: `Sesi ${item.sesi} baru bisa dimulai setelah Sesi ${item.sesi - 1} selesai (+${this.durasiMenit} menit).`,
+                                    cancelText: 'Tutup',
+                                    actionText: 'Perbaiki Jadwal',
+                                    actionIcon: 'none',
+                                });
+                                return;
+                            }
+
+                            batasSelesaiSebelumnya = tglSelesaiSesi;
                         }
                     }
 
@@ -1791,7 +2066,9 @@
                             actionText: 'Ke Editor Soal',
                             actionIcon: 'arrow',
                             onAction: () => {
-                                document.getElementById('section-editor-soal')?.scrollIntoView({ behavior: 'smooth' });
+                                document.getElementById('section-editor-soal')?.scrollIntoView({
+                                    behavior: 'smooth'
+                                });
                             }
                         });
                         return;
@@ -1823,7 +2100,10 @@
                                 actionIcon: 'arrow',
                                 onAction: () => {
                                     const el = document.getElementById(`textarea-pertanyaan-${i}`);
-                                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    el?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'center'
+                                    });
                                     el?.focus();
                                 }
                             });
@@ -1845,7 +2125,9 @@
                                     actionText: `Lengkapi Soal Nomor ${nomor}`,
                                     actionIcon: 'arrow',
                                     onAction: () => {
-                                        document.getElementById('section-editor-soal')?.scrollIntoView({ behavior: 'smooth' });
+                                        document.getElementById('section-editor-soal')?.scrollIntoView({
+                                            behavior: 'smooth'
+                                        });
                                     }
                                 });
                                 return;
@@ -1868,7 +2150,10 @@
                                         actionIcon: 'arrow',
                                         onAction: () => {
                                             const el = document.getElementById(`input-pilihan-${i}-${p}`);
-                                            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                            el?.scrollIntoView({
+                                                behavior: 'smooth',
+                                                block: 'center'
+                                            });
                                             el?.focus();
                                         }
                                     });
@@ -1891,7 +2176,10 @@
                                     actionIcon: 'arrow',
                                     onAction: () => {
                                         const el = document.getElementById(`input-pilihan-${i}-0`);
-                                        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        el?.scrollIntoView({
+                                            behavior: 'smooth',
+                                            block: 'center'
+                                        });
                                     }
                                 });
                                 return;
@@ -1905,9 +2193,9 @@
                     if (totalSoal === 0) return;
 
                     const totalPoinKesulitan = this.questions.reduce((sum, q) => {
-                        const k = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !== '')
-                            ? Number(q.kesulitan)
-                            : 1;
+                        const k = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !== '') ?
+                            Number(q.kesulitan) :
+                            1;
                         return sum + Math.max(0, k);
                     }, 0);
 
@@ -1920,18 +2208,19 @@
 
                     let lastValidIndex = -1;
                     this.questions.forEach((q, idx) => {
-                        const k = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !== '')
-                            ? Number(q.kesulitan)
-                            : 1;
+                        const k = (q.kesulitan !== undefined && q.kesulitan !== null && q.kesulitan !== '') ?
+                            Number(q.kesulitan) :
+                            1;
                         if (k > 0) lastValidIndex = idx;
                     });
 
                     let totalBobotTerbagi = 0;
 
                     this.questions.forEach((question, index) => {
-                        const kesulitan = (question.kesulitan !== undefined && question.kesulitan !== null && question.kesulitan !== '')
-                            ? Number(question.kesulitan)
-                            : 1;
+                        const kesulitan = (question.kesulitan !== undefined && question.kesulitan !== null &&
+                                question.kesulitan !== '') ?
+                            Number(question.kesulitan) :
+                            1;
 
                         if (kesulitan <= 0) {
                             question.bobot = 0;
@@ -1957,7 +2246,7 @@
                         multiple_choice: 'Pilihan Ganda Kompleks',
                         essay: 'Essay',
                         matching: 'Menjodohkan',
-                    }[type] ?? type;
+                    } [type] ?? type;
                 },
 
                 addQuestion() {
@@ -2175,7 +2464,8 @@
                     const maxSizeBytes = 2 * 1024 * 1024;
                     if (file.size > maxSizeBytes) {
                         const ukuranMb = (file.size / (1024 * 1024)).toFixed(2);
-                        const msg = `Ukuran gambar terlalu besar (${ukuranMb} MB)! Maksimal ukuran yang diperbolehkan adalah 2 MB.`;
+                        const msg =
+                            `Ukuran gambar terlalu besar (${ukuranMb} MB)! Maksimal ukuran yang diperbolehkan adalah 2 MB.`;
                         q.error_gambar = msg;
                         event.target.value = '';
                         this.openModal({
