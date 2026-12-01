@@ -18,7 +18,7 @@ class ProfileController extends Controller
     /**
      * Ambil data profil lengkap pengguna yang sedang login.
      */
-    public function show(Request $request)
+    public function show(Request $request, PasswordOtpService $otpService)
     {
         /** @var User $user */
         $user = $request->user();
@@ -27,8 +27,19 @@ class ProfileController extends Controller
             $user->guru->load(['guruMapels.mapel', 'kelas']);
         }
 
+        $googleEmailPolicy = null;
         if ($user->isSiswa() && $user->siswa) {
             $user->siswa->load(['anggotaKelases.kelas', 'kelas.guru']);
+            $cooldownEndsAt = $otpService->changeCooldownEndsAt($user->siswa);
+            $cooldownSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
+            $googleEmailPolicy = [
+                'can_change' => $cooldownSeconds === 0,
+                'change_cooldown_seconds' => $cooldownSeconds,
+                'change_available_at' => $cooldownEndsAt?->toIso8601String(),
+                'change_cooldown_label' => $cooldownSeconds > 0
+                    ? $otpService->formatCooldownRemaining($cooldownSeconds)
+                    : null,
+            ];
         }
 
         return $this->successResponse([
@@ -41,6 +52,7 @@ class ProfileController extends Controller
                 'status' => $user->status,
             ],
             'detail' => $user->isGuru() ? $user->guru : ($user->isSiswa() ? $user->siswa : null),
+            'google_email_policy' => $googleEmailPolicy,
         ]);
     }
 
@@ -159,13 +171,33 @@ class ProfileController extends Controller
             return $this->forbiddenResponse();
         }
 
-        if ($user->siswa->email_google_verified_at) {
-            return $this->errorResponse('Email Google akun Anda sudah tertaut dan terverifikasi.', 422);
+        $isChanging = (bool) ($user->siswa->email_google_verified_at && $user->siswa->email_google);
+        $purpose = $isChanging ? 'email_change' : 'email_link';
+
+        if ($isChanging) {
+            $remainingChangeSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
+            if ($remainingChangeSeconds > 0) {
+                $waitLabel = $otpService->formatCooldownRemaining($remainingChangeSeconds);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => "Anda baru saja mengganti email Google. Perubahan berikutnya dapat dilakukan dalam {$waitLabel}.",
+                    'data' => [
+                        'change_cooldown_seconds' => $remainingChangeSeconds,
+                        'change_available_at' => $otpService->changeCooldownEndsAt($user->siswa)?->toIso8601String(),
+                    ],
+                ], 429);
+            }
         }
 
         $emailInput = mb_strtolower(trim((string) $request->input('email_google', '')));
+        $activePending = $otpService->activePending($user->siswa, ['email_link', 'email_change']);
+        $isResendingSamePendingChange = $isChanging
+            && $activePending
+            && $activePending->purpose === 'email_change'
+            && $activePending->destination === $emailInput;
 
-        $validator = Validator::make(['email_google' => $emailInput], [
+        $rules = [
             'email_google' => [
                 'required',
                 'string',
@@ -174,7 +206,16 @@ class ProfileController extends Controller
                 'max:255',
                 'unique:siswas,email_google,'.$user->siswa->id,
             ],
-        ], [
+        ];
+
+        $payload = ['email_google' => $emailInput];
+        if ($isChanging && ! $isResendingSamePendingChange) {
+            $rules['current_password'] = ['required', 'string'];
+            $payload['current_password'] = $request->input('current_password');
+        }
+
+        $validator = Validator::make($payload, $rules, [
+            'current_password.required' => 'Kata sandi saat ini wajib diisi untuk mengganti email Google.',
             'email_google.required' => 'Alamat email Google wajib diisi.',
             'email_google.email' => 'Format alamat email tidak valid.',
             'email_google.regex' => 'Format email harus valid dan menyertakan nama domain (contoh: nama@gmail.com).',
@@ -186,6 +227,22 @@ class ProfileController extends Controller
             return $this->validationErrorResponse($validator->errors());
         }
 
+        $email = $validator->validated()['email_google'];
+
+        if ($isChanging) {
+            if ($email === mb_strtolower((string) $user->siswa->email_google)) {
+                return $this->validationErrorResponse([
+                    'email_google' => ['Alamat email baru harus berbeda dari email Google saat ini.'],
+                ], 'Alamat email baru harus berbeda dari email Google saat ini.');
+            }
+
+            if (! $isResendingSamePendingChange && ! Hash::check((string) ($payload['current_password'] ?? ''), $user->password)) {
+                return $this->validationErrorResponse([
+                    'current_password' => ['Kata sandi saat ini salah.'],
+                ], 'Kata sandi saat ini yang Anda masukkan salah.');
+            }
+        }
+
         $cooldownKey = 'email-link-cooldown:'.$user->siswa->id;
         if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
             $seconds = RateLimiter::availableIn($cooldownKey);
@@ -193,10 +250,8 @@ class ProfileController extends Controller
             return $this->errorResponse("Mohon tunggu {$seconds} detik sebelum mengirim ulang kode OTP.", 429);
         }
 
-        $email = $validator->validated()['email_google'];
-
         try {
-            $otp = $otpService->issue($user->siswa, 'email_link', $email);
+            $otp = $otpService->issue($user->siswa, $purpose, $email);
         } catch (OtpDeliveryException $e) {
             return $this->errorResponse($e->getMessage(), 502);
         }
@@ -204,6 +259,7 @@ class ProfileController extends Controller
         RateLimiter::hit($cooldownKey, PasswordOtpService::RESEND_COOLDOWN_SECONDS);
 
         return $this->successResponse([
+            'is_change' => $isChanging,
             'destination' => $otpService->mask($otp->destination),
             'destination_email' => $otp->destination,
             'expires_in_seconds' => PasswordOtpService::EXPIRES_MINUTES * 60,
@@ -211,7 +267,19 @@ class ProfileController extends Controller
         ], "Kode verifikasi 6 digit telah dikirim ke {$otp->destination}. Cek kotak masuk atau folder Spam Anda.");
     }
 
-    public function verifyGoogleEmail(Request $request)
+    public function cancelGoogleEmailVerification(Request $request, PasswordOtpService $otpService)
+    {
+        $user = $request->user();
+        if (! $user->isSiswa() || ! $user->siswa) {
+            return $this->forbiddenResponse();
+        }
+
+        $otpService->clearPending($user->siswa, ['email_link', 'email_change']);
+
+        return $this->successResponse(null, 'Permintaan verifikasi email dibatalkan.');
+    }
+
+    public function verifyGoogleEmail(Request $request, PasswordOtpService $otpService)
     {
         $user = $request->user();
         if (! $user->isSiswa() || ! $user->siswa) {
@@ -232,7 +300,7 @@ class ProfileController extends Controller
         }
 
         $otp = PasswordOtp::where('siswa_id', $user->siswa->id)
-            ->where('purpose', 'email_link')
+            ->whereIn('purpose', ['email_link', 'email_change'])
             ->whereNull('consumed_at')
             ->latest('id')
             ->first();
@@ -245,6 +313,17 @@ class ProfileController extends Controller
             return $this->validationErrorResponse(['otp' => ['Kode OTP tidak valid atau sudah kedaluwarsa.']]);
         }
 
+        $isChange = $otp->purpose === 'email_change';
+
+        if ($isChange) {
+            $remainingChangeSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
+            if ($remainingChangeSeconds > 0) {
+                $waitLabel = $otpService->formatCooldownRemaining($remainingChangeSeconds);
+
+                return $this->errorResponse("Anda baru saja mengganti email Google. Perubahan berikutnya dapat dilakukan dalam {$waitLabel}.", 429);
+            }
+        }
+
         $alreadyUsed = Siswa::where('email_google', $otp->destination)
             ->where('id', '!=', $user->siswa->id)
             ->exists();
@@ -255,10 +334,20 @@ class ProfileController extends Controller
             return $this->validationErrorResponse(['email_google' => ['Alamat email ini sudah ditautkan ke akun siswa lain.']]);
         }
 
+        $oldEmail = $user->siswa->email_google;
+
         $otp->update(['consumed_at' => now()]);
         $user->siswa->update(['email_google' => $otp->destination, 'email_google_verified_at' => now()]);
         RateLimiter::clear('email-link-cooldown:'.$user->siswa->id);
 
-        return $this->successResponse(['detail' => $user->siswa->fresh()], 'Email Google berhasil ditautkan dan diverifikasi.');
+        if ($isChange && $oldEmail) {
+            $otpService->notifyOldEmailChanged($user->siswa, $oldEmail, $otp->destination);
+        }
+
+        $message = $isChange
+            ? 'Email Google pemulihan berhasil diganti dan diverifikasi.'
+            : 'Email Google berhasil ditautkan dan diverifikasi.';
+
+        return $this->successResponse(['detail' => $user->siswa->fresh()], $message);
     }
 }

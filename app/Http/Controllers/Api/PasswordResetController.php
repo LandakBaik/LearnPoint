@@ -16,57 +16,198 @@ class PasswordResetController extends Controller
 {
     public function requestOtp(Request $request, PasswordOtpService $otpService)
     {
-        $validator = Validator::make($request->all(), ['nis' => ['required', 'string', 'max:30']]);
+        $nis = trim((string) $request->input('nis', ''));
+
+        $validator = Validator::make(['nis' => $nis], [
+            'nis' => ['required', 'string', 'max:30'],
+        ], [
+            'nis.required' => 'NIS siswa wajib diisi.',
+            'nis.max' => 'NIS maksimal 30 karakter.',
+        ]);
+
         if ($validator->fails()) {
             return $this->validationErrorResponse($validator->errors());
         }
 
-        $key = 'password-otp:'.$request->ip().':'.$request->input('nis');
-        if (RateLimiter::tooManyAttempts($key, 3)) {
-            return $this->errorResponse('Terlalu banyak permintaan. Coba lagi beberapa menit.', 429);
-        }
-        RateLimiter::hit($key, 600);
+        $ipKey = 'password-otp-ip:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($ipKey, 10)) {
+            $seconds = RateLimiter::availableIn($ipKey);
 
-        $user = User::with('siswa')->where('username', $request->input('nis'))->where('role', 'siswa')->first();
-        if ($user?->siswa && ! $user->siswa->email_google_verified_at) {
-            return $this->errorResponse('Akun belum memiliki email Google terverifikasi. Silakan hubungi admin sekolah untuk bantuan reset password.', 422);
-        }
-        if ($user?->siswa && $user->status === 'aktif' && $user->siswa->status === 'aktif') {
-            try {
-                $otp = $otpService->issue($user->siswa);
-            } catch (OtpDeliveryException $e) {
-                return $this->errorResponse($e->getMessage(), 502);
-            }
-
-            return $this->successResponse(['destination' => $otpService->mask($otp->destination)], 'Jika data sesuai, kode OTP telah dikirim.');
+            return $this->errorResponse("Terlalu banyak permintaan. Coba lagi dalam {$seconds} detik.", 429);
         }
 
-        return $this->successResponse(null, 'Jika data sesuai, kode OTP telah dikirim.');
+        $user = User::with('siswa')
+            ->where('username', $nis)
+            ->where('role', 'siswa')
+            ->first();
+
+        if (! $user || ! $user->siswa) {
+            RateLimiter::hit($ipKey, 600);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun siswa dengan NIS tersebut tidak ditemukan. Silakan hubungi admin sekolah untuk bantuan.',
+                'data' => [
+                    'contact_admin' => true,
+                    'reason' => 'not_found',
+                ],
+            ], 422);
+        }
+
+        if ($user->status !== 'aktif' || $user->siswa->status !== 'aktif') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun siswa ini sedang tidak aktif. Silakan hubungi admin sekolah untuk bantuan.',
+                'data' => [
+                    'contact_admin' => true,
+                    'reason' => 'inactive',
+                ],
+            ], 422);
+        }
+
+        if (! $user->siswa->email_google_verified_at || ! $user->siswa->email_google) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun dengan NIS ini belum menautkan email Google terverifikasi. Silakan hubungi admin sekolah untuk bantuan reset password.',
+                'data' => [
+                    'contact_admin' => true,
+                    'reason' => 'email_not_linked',
+                ],
+            ], 422);
+        }
+
+        $cooldownKey = 'password-otp-cooldown:'.$user->username;
+        if (RateLimiter::tooManyAttempts($cooldownKey, 1)) {
+            $seconds = RateLimiter::availableIn($cooldownKey);
+
+            return $this->errorResponse("Mohon tunggu {$seconds} detik sebelum mengirim ulang kode OTP.", 429);
+        }
+
+        try {
+            $otp = $otpService->issue($user->siswa, 'password_reset');
+        } catch (OtpDeliveryException $e) {
+            return $this->errorResponse($e->getMessage(), 502);
+        }
+
+        RateLimiter::hit($ipKey, 600);
+        RateLimiter::hit($cooldownKey, PasswordOtpService::RESEND_COOLDOWN_SECONDS);
+
+        $masked = $otpService->mask($otp->destination);
+
+        return $this->successResponse([
+            'nis' => $user->username,
+            'destination' => $masked,
+            'expires_in_seconds' => PasswordOtpService::EXPIRES_MINUTES * 60,
+            'resend_after_seconds' => PasswordOtpService::RESEND_COOLDOWN_SECONDS,
+        ], "Kode OTP 6 digit telah dikirim ke {$masked}. Cek kotak masuk atau folder Spam Anda.");
     }
 
-    public function reset(Request $request)
+    public function verifyOtp(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'nis' => ['required', 'string', 'max:30'], 'otp' => ['required', 'digits:6'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        $nis = trim((string) $request->input('nis', ''));
+        $otpInput = trim((string) $request->input('otp', ''));
+
+        $validator = Validator::make(['nis' => $nis, 'otp' => $otpInput], [
+            'nis' => ['required', 'string', 'max:30'],
+            'otp' => ['required', 'digits:6'],
+        ], [
+            'nis.required' => 'NIS siswa wajib diisi.',
+            'otp.required' => 'Kode OTP wajib diisi.',
+            'otp.digits' => 'Kode OTP harus terdiri dari 6 digit angka.',
         ]);
+
         if ($validator->fails()) {
             return $this->validationErrorResponse($validator->errors());
         }
 
-        $user = User::with('siswa')->where('username', $request->input('nis'))->where('role', 'siswa')->first();
-        $otp = $user?->siswa ? PasswordOtp::where('siswa_id', $user->siswa->id)->where('purpose', 'password_reset')->whereNull('consumed_at')->latest()->first() : null;
-        if (! $otp || $otp->expires_at->isPast() || $otp->attempts >= 5 || ! Hash::check($request->input('otp'), $otp->code_hash)) {
+        $user = User::with('siswa')
+            ->where('username', $nis)
+            ->where('role', 'siswa')
+            ->first();
+
+        $otp = $user?->siswa
+            ? PasswordOtp::where('siswa_id', $user->siswa->id)
+                ->where('purpose', 'password_reset')
+                ->whereNull('consumed_at')
+                ->latest('id')
+                ->first()
+            : null;
+
+        if (! $otp || $otp->expires_at->isPast() || $otp->attempts >= PasswordOtpService::MAX_ATTEMPTS || ! Hash::check($otpInput, $otp->code_hash)) {
             if ($otp) {
                 $otp->increment('attempts');
             }
 
-            return $this->validationErrorResponse(['otp' => ['Kode OTP tidak valid atau sudah kedaluwarsa.']]);
+            return $this->validationErrorResponse([
+                'otp' => ['Kode OTP tidak valid atau sudah kedaluwarsa.'],
+            ], 'Kode OTP tidak valid atau sudah kedaluwarsa.');
         }
+
+        return $this->successResponse([
+            'nis' => $user->username,
+            'verified' => true,
+        ], 'Kode OTP valid. Silakan buat kata sandi baru Anda.');
+    }
+
+    public function reset(Request $request)
+    {
+        $nis = trim((string) $request->input('nis', ''));
+        $otpInput = trim((string) $request->input('otp', ''));
+
+        $validator = Validator::make([
+            'nis' => $nis,
+            'otp' => $otpInput,
+            'password' => $request->input('password'),
+            'password_confirmation' => $request->input('password_confirmation'),
+        ], [
+            'nis' => ['required', 'string', 'max:30'],
+            'otp' => ['required', 'digits:6'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ], [
+            'nis.required' => 'NIS siswa wajib diisi.',
+            'otp.required' => 'Kode OTP wajib diisi.',
+            'otp.digits' => 'Kode OTP harus terdiri dari 6 digit angka.',
+            'password.required' => 'Kata sandi baru wajib diisi.',
+            'password.min' => 'Kata sandi baru minimal harus terdiri dari 8 karakter.',
+            'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->validationErrorResponse($validator->errors());
+        }
+
+        $user = User::with('siswa')
+            ->where('username', $nis)
+            ->where('role', 'siswa')
+            ->first();
+
+        $otp = $user?->siswa
+            ? PasswordOtp::where('siswa_id', $user->siswa->id)
+                ->where('purpose', 'password_reset')
+                ->whereNull('consumed_at')
+                ->latest('id')
+                ->first()
+            : null;
+
+        if (! $otp || $otp->expires_at->isPast() || $otp->attempts >= PasswordOtpService::MAX_ATTEMPTS || ! Hash::check($otpInput, $otp->code_hash)) {
+            if ($otp) {
+                $otp->increment('attempts');
+            }
+
+            return $this->validationErrorResponse([
+                'otp' => ['Kode OTP tidak valid atau sudah kedaluwarsa.'],
+            ], 'Kode OTP tidak valid atau sudah kedaluwarsa.');
+        }
+
         $otp->update(['consumed_at' => now()]);
-        $user->update(['password' => Hash::make($request->input('password'))]);
+        $user->forceFill([
+            'password' => Hash::make($request->input('password')),
+            'current_session_id' => null,
+        ])->save();
         $user->tokens()->delete();
 
-        return $this->successResponse(null, 'Kata sandi berhasil diubah. Silakan masuk kembali.');
+        RateLimiter::clear('password-otp-cooldown:'.$user->username);
+
+        return $this->successResponse(null, 'Kata sandi berhasil diubah. Silakan masuk kembali menggunakan kata sandi baru.');
     }
 }

@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\RekapNilaiController as AdminRekapNilaiController
 use App\Http\Controllers\Admin\SiswaController as AdminSiswaController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\Guru\JadwalController as GuruJadwalController;
@@ -50,6 +51,11 @@ Route::get('/', function () {
 Route::middleware(['guest'])->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
     Route::post('/login', [LoginController::class, 'login']);
+    Route::get('/forgot-password', [PasswordResetController::class, 'showRequestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'requestOtp'])->name('password.otp.send');
+    Route::post('/forgot-password/verify-otp', [PasswordResetController::class, 'verifyOtp'])->name('password.otp.verify');
+    Route::post('/forgot-password/cancel', [PasswordResetController::class, 'cancel'])->name('password.otp.cancel');
+    Route::post('/forgot-password/reset', [PasswordResetController::class, 'reset'])->name('password.reset.submit');
 });
 
 // Authenticated Routes
@@ -310,6 +316,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/siswa/template-csv', [AdminSiswaController::class, 'downloadTemplateCsv'])->name('siswa.template-csv');
         Route::post('/siswa/import-csv', [AdminSiswaController::class, 'importCsv'])->name('siswa.import-csv');
         Route::patch('/siswa/{siswa}/toggle-status', [AdminSiswaController::class, 'toggleStatus'])->name('siswa.toggle-status');
+        Route::delete('/siswa/{siswa}/unlink-google-email', [AdminSiswaController::class, 'unlinkGoogleEmail'])->name('siswa.unlink-google-email');
         Route::resource('siswa', AdminSiswaController::class);
 
         Route::middleware(['period.unlocked'])->group(function () {

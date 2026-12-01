@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\EmailChangedNoticeMail;
 use App\Mail\OtpVerificationMail;
 use App\Models\PasswordOtp;
 use App\Models\Siswa;
@@ -22,7 +23,7 @@ class GoogleEmailOtpLinkTest extends TestCase
     {
         $wali = WaliMurid::create([
             'nama' => 'Wali '.$nama,
-            'nomor_hp' => '081234567890',
+            'nomor_hp' => '081234'.$nis,
         ]);
 
         $siswa = Siswa::create([
@@ -223,5 +224,195 @@ class GoogleEmailOtpLinkTest extends TestCase
             ->assertJsonPath('success', false);
 
         $this->assertDatabaseCount('password_otps', 0);
+    }
+
+    public function test_web_siswa_can_change_verified_email_with_password_and_24h_cooldown_applies(): void
+    {
+        Mail::fake();
+        $user = $this->createSiswaUser('2026006', 'Nadia Lestari');
+        $user->siswa->update([
+            'email_google' => 'lama@gmail.com',
+            'email_google_verified_at' => now(),
+        ]);
+        RateLimiter::clear('email-link-cooldown:'.$user->siswa->id);
+
+        // Missing or wrong current_password is rejected
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'baru@gmail.com',
+                'current_password' => 'passwordsalah',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHasErrors('current_password');
+
+        // Same email as current is rejected
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'lama@gmail.com',
+                'current_password' => 'siswa1234',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHasErrors('email_google');
+
+        // Valid current_password + new email sends OTP with purpose email_change
+        $capturedCode = null;
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'baru@gmail.com',
+                'current_password' => 'siswa1234',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHas('success');
+
+        Mail::assertSent(OtpVerificationMail::class, function (OtpVerificationMail $mail) use (&$capturedCode) {
+            $capturedCode = $mail->code;
+
+            return $mail->hasTo('baru@gmail.com') && $mail->purpose === 'email_change';
+        });
+
+        // Old email stays active until OTP is verified
+        $this->assertSame('lama@gmail.com', $user->siswa->fresh()->email_google);
+
+        // Verify OTP completes the change and notifies old email
+        $this->actingAs($user)
+            ->post(route('profile.google-email.verify'), ['otp' => $capturedCode])
+            ->assertRedirect(route('profile.show'))
+            ->assertSessionHas('success');
+
+        $this->assertSame('baru@gmail.com', $user->siswa->fresh()->email_google);
+        Mail::assertSent(EmailChangedNoticeMail::class, fn (EmailChangedNoticeMail $mail) => $mail->hasTo('lama@gmail.com'));
+
+        // Immediately trying to change again hits 14-day cooldown
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'ketiga@gmail.com',
+                'current_password' => 'siswa1234',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHas('warning');
+
+        // Day 13 is still within 14-day cooldown
+        $this->travel(13)->days();
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'ketiga@gmail.com',
+                'current_password' => 'siswa1234',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHas('warning');
+
+        // After 15 days total (past 14-day cooldown), changing is allowed again
+        $this->travel(2)->days();
+        $this->actingAs($user)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'ketiga@gmail.com',
+                'current_password' => 'siswa1234',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHas('success');
+    }
+
+    public function test_admin_can_reset_student_google_email_to_null_and_clear_cooldown(): void
+    {
+        Mail::fake();
+        $siswaUser = $this->createSiswaUser('2026008', 'Bima Sakti');
+        $siswaUser->siswa->update([
+            'email_google' => 'bima.terkunci@gmail.com',
+            'email_google_verified_at' => now(),
+        ]);
+
+        // Simulate a recent consumed email_change OTP triggering 14-day cooldown
+        PasswordOtp::create([
+            'siswa_id' => $siswaUser->siswa->id,
+            'destination' => 'bima.terkunci@gmail.com',
+            'purpose' => 'email_change',
+            'code_hash' => Hash::make('123456'),
+            'expires_at' => now()->addMinutes(10),
+            'consumed_at' => now(),
+        ]);
+
+        $admin = User::create([
+            'name' => 'Admin Sekolah',
+            'username' => 'admin_test',
+            'email' => 'admin_test@learnpoint.sch.id',
+            'password' => Hash::make('admin1234'),
+            'role' => 'operator',
+            'status' => 'aktif',
+        ]);
+
+        // Siswa cannot call admin unlink route (blocked by role middleware)
+        $this->actingAs($siswaUser)
+            ->delete(route('siswa.unlink-google-email', $siswaUser->siswa->id))
+            ->assertRedirect();
+        $this->assertSame('bima.terkunci@gmail.com', $siswaUser->siswa->fresh()->email_google);
+
+        // Admin resets email_google to null
+        $this->actingAs($admin)
+            ->from(route('siswa.show', $siswaUser->siswa->id))
+            ->delete(route('siswa.unlink-google-email', $siswaUser->siswa->id))
+            ->assertRedirect(route('siswa.show', $siswaUser->siswa->id))
+            ->assertSessionHas('success');
+
+        $siswaUser->siswa->refresh();
+        $this->assertNull($siswaUser->siswa->email_google);
+        $this->assertNull($siswaUser->siswa->email_google_verified_at);
+
+        // Siswa can immediately link a new Google email after admin reset
+        $this->actingAs($siswaUser)
+            ->post(route('profile.google-email.request'), [
+                'email_google' => 'bima.baru@gmail.com',
+            ])
+            ->assertRedirect(route('profile.google-email.edit'))
+            ->assertSessionHas('success');
+    }
+
+    public function test_api_change_google_email_requires_password_and_enforces_24h_cooldown(): void
+    {
+        Mail::fake();
+        $user = $this->createSiswaUser('2026007', 'Fajar Nugroho');
+        $user->siswa->update([
+            'email_google' => 'fajar.lama@gmail.com',
+            'email_google_verified_at' => now(),
+        ]);
+        RateLimiter::clear('email-link-cooldown:'.$user->siswa->id);
+        Sanctum::actingAs($user);
+
+        // Without current_password fails 422
+        $this->postJson('/api/profile/google-email/link', [
+            'email_google' => 'fajar.baru@gmail.com',
+        ])->assertStatus(422);
+
+        // With valid current_password sends OTP
+        $capturedCode = null;
+        $this->postJson('/api/profile/google-email/link', [
+            'email_google' => 'fajar.baru@gmail.com',
+            'current_password' => 'siswa1234',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.is_change', true);
+
+        Mail::assertSent(OtpVerificationMail::class, function (OtpVerificationMail $mail) use (&$capturedCode) {
+            $capturedCode = $mail->code;
+
+            return $mail->hasTo('fajar.baru@gmail.com') && $mail->purpose === 'email_change';
+        });
+
+        // Verify OTP
+        $this->postJson('/api/profile/google-email/verify', ['otp' => $capturedCode])
+            ->assertOk()
+            ->assertJsonPath('data.detail.email_google', 'fajar.baru@gmail.com');
+
+        Mail::assertSent(EmailChangedNoticeMail::class, fn (EmailChangedNoticeMail $mail) => $mail->hasTo('fajar.lama@gmail.com'));
+
+        // Profile API reports cooldown policy
+        $this->getJson('/api/profile')
+            ->assertOk()
+            ->assertJsonPath('data.google_email_policy.can_change', false);
+
+        // Second change within 24h returns 429
+        $this->postJson('/api/profile/google-email/link', [
+            'email_google' => 'fajar.ketiga@gmail.com',
+            'current_password' => 'siswa1234',
+        ])->assertStatus(429);
     }
 }

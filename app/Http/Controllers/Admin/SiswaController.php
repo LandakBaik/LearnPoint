@@ -10,10 +10,12 @@ use App\Models\Kelas;
 use App\Models\Siswa;
 use App\Models\User;
 use App\Models\WaliMurid;
+use App\Services\PasswordOtpService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
@@ -435,6 +437,22 @@ class SiswaController extends Controller
     public function destroy(Siswa $siswa)
     {
         return $this->toggleStatus($siswa);
+    }
+
+    /**
+     * Mereset/memutus tautan Email Google siswa menjadi null (admin tidak dapat mengganti langsung).
+     */
+    public function unlinkGoogleEmail(Siswa $siswa, PasswordOtpService $otpService)
+    {
+        if (! $siswa->email_google && ! $siswa->email_google_verified_at) {
+            return back()->with('warning', "Siswa {$siswa->nama_siswa} belum memiliki Email Google tertaut.");
+        }
+
+        $oldEmail = $siswa->email_google;
+        $otpService->adminUnlinkGoogleEmail($siswa);
+        RateLimiter::clear('email-link-cooldown:'.$siswa->id);
+
+        return back()->with('success', "Tautan Email Google ({$oldEmail}) untuk siswa {$siswa->nama_siswa} berhasil direset. Siswa kini dapat menautkan ulang email Google secara mandiri.");
     }
 
     /**
