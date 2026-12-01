@@ -498,11 +498,24 @@
                                 </span>
                             </div>
 
-                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 text-slate-600 border border-slate-200/80 text-xs font-semibold truncate max-w-[170px]">
+                            @php
+                                $targetKelasLabels = $quiz->pengampuKelases
+                                    ->map(fn ($pk) => $pk->kelas?->nama_kelas)
+                                    ->filter()
+                                    ->unique()
+                                    ->values();
+                                if ($targetKelasLabels->isEmpty() && $quiz->pengampuKelas?->kelas) {
+                                    $targetKelasLabels = collect([$quiz->pengampuKelas->kelas->nama_kelas]);
+                                }
+                                $kelasBadgeLabel = $targetKelasLabels->count() > 1
+                                    ? 'Kelas ' . $targetKelasLabels->implode(', ')
+                                    : 'Kelas ' . trim(($quiz->pengampuKelas?->kelas?->tingkatan ?? '') . ' ' . ($targetKelasLabels->first() ?? ''));
+                            @endphp
+                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 text-slate-600 border border-slate-200/80 text-xs font-semibold truncate max-w-[170px]" title="{{ $kelasBadgeLabel }}">
                                 <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
                                 </svg>
-                                <span>Kelas {{ $quiz->pengampuKelas?->kelas?->tingkatan }} {{ $quiz->pengampuKelas?->kelas?->nama_kelas }}</span>
+                                <span>{{ $kelasBadgeLabel }}</span>
                             </span>
                         </div>
 

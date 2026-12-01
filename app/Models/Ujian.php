@@ -51,6 +51,44 @@ class Ujian extends Model
     // =========================================================
     // RELASI
     // =========================================================
+    protected static function booted(): void
+    {
+        static::created(function (Ujian $ujian): void {
+            if ($ujian->pengampu_kelas_id) {
+                $ujian->pengampuKelases()->syncWithoutDetaching([
+                    (int) $ujian->pengampu_kelas_id => [
+                        'sesi'             => $ujian->sesi ?? 1,
+                        'token'            => $ujian->token,
+                        'unlock_code'      => $ujian->unlock_code,
+                        'waktu_mulai_sesi' => $ujian->waktu_mulai_sesi,
+                    ],
+                ]);
+            }
+        });
+
+        static::updated(function (Ujian $ujian): void {
+            if ($ujian->wasChanged(['pengampu_kelas_id', 'sesi', 'token', 'unlock_code', 'waktu_mulai_sesi'])) {
+                if ($ujian->wasChanged('pengampu_kelas_id')) {
+                    $oldPengampuId = $ujian->getOriginal('pengampu_kelas_id');
+                    if ($oldPengampuId) {
+                        $ujian->pengampuKelases()->detach([(int) $oldPengampuId]);
+                    }
+                }
+
+                if ($ujian->pengampu_kelas_id) {
+                    $ujian->pengampuKelases()->syncWithoutDetaching([
+                        (int) $ujian->pengampu_kelas_id => [
+                            'sesi'             => $ujian->sesi ?? 1,
+                            'token'            => $ujian->token,
+                            'unlock_code'      => $ujian->unlock_code,
+                            'waktu_mulai_sesi' => $ujian->waktu_mulai_sesi,
+                        ],
+                    ]);
+                }
+            }
+        });
+    }
+
     public function parentUjian()
     {
         return $this->belongsTo(Ujian::class, 'parent_ujian_id');

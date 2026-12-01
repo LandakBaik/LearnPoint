@@ -42,6 +42,9 @@ class QuizController extends Controller
                     'pengampuKelas.guruMapel.mapel',
                     'pengampuKelas.guruMapel.guru',
                     'pengampuKelas.kelas',
+                    'pengampuKelases.guruMapel.mapel',
+                    'pengampuKelases.guruMapel.guru',
+                    'pengampuKelases.kelas',
                     'nilais' => function ($q) use ($siswa) {
                         if ($siswa) {
                             $q->where('siswa_id', $siswa->id);
@@ -52,8 +55,12 @@ class QuizController extends Controller
                 ->withCount('soals')
                 ->latest();
 
-            $query->whereHas('pengampuKelas', function ($q) use ($kelasIds, $siswa) {
-                $q->forSiswa($siswa)->whereIn('kelas_id', $kelasIds);
+            $query->where(function ($outer) use ($kelasIds, $siswa) {
+                $outer->whereHas('pengampuKelases', function ($q) use ($kelasIds, $siswa) {
+                    $q->forSiswa($siswa)->whereIn('kelas_id', $kelasIds);
+                })->orWhereHas('pengampuKelas', function ($q) use ($kelasIds, $siswa) {
+                    $q->forSiswa($siswa)->whereIn('kelas_id', $kelasIds);
+                });
             });
 
             $allQuizzes = $query->get();
@@ -208,12 +215,20 @@ class QuizController extends Controller
             'pengampuKelas.guruMapel.mapel',
             'pengampuKelas.guruMapel.guru',
             'pengampuKelas.kelas',
+            'pengampuKelases.guruMapel.mapel',
+            'pengampuKelases.guruMapel.guru',
+            'pengampuKelases.kelas',
             'soals',
         ]);
 
-        $mapel = $quiz->pengampuKelas?->guruMapel?->mapel;
-        $guru = $quiz->pengampuKelas?->guruMapel?->guru;
-        $kelas = $quiz->pengampuKelas?->kelas;
+        $siswaKelasIds = $this->quizService->getSiswaKelasIds($siswa);
+        $matchedPk = $quiz->pengampuKelases->first(
+            fn ($pk) => $pk->kelas_id && in_array((int) $pk->kelas_id, array_map('intval', $siswaKelasIds), true)
+        ) ?? $quiz->pengampuKelas;
+
+        $mapel = $matchedPk?->guruMapel?->mapel ?? $quiz->pengampuKelas?->guruMapel?->mapel;
+        $guru = $matchedPk?->guruMapel?->guru ?? $quiz->pengampuKelas?->guruMapel?->guru;
+        $kelas = $matchedPk?->kelas ?? $quiz->pengampuKelas?->kelas;
 
         $journey = $this->adventureService->buildQuizAdventureJourney($quiz, $siswa);
 

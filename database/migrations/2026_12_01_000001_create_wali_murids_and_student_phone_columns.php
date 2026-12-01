@@ -23,24 +23,45 @@ return new class extends Migration
         });
 
         // Pindahkan data lama; nomor yang sama akan menjadi satu wali murid.
+        // Jika nomor HP wali kosong/null (mis. data awal hasil seeder), tetap buatkan record wali_murids tanpa nomor_hp.
         DB::table('siswas')->orderBy('id')->each(function (object $siswa): void {
-            $phone = preg_replace('/\D+/', '', (string) $siswa->nohp_wali);
-            if ($phone === '') {
-                throw new RuntimeException("Siswa ID {$siswa->id} tidak memiliki nomor wali yang valid.");
+            $phone = preg_replace('/\D+/', '', (string) ($siswa->nohp_wali ?? ''));
+            $fallbackNama = mb_substr('Wali dari ' . trim((string) ($siswa->nama_siswa ?? 'Siswa')), 0, 100);
+            $namaWali = mb_substr(trim((string) ($siswa->wali_murid ?? '')), 0, 100) ?: $fallbackNama;
+
+            if ($phone !== '') {
+                $wali = DB::table('wali_murids')->where('nomor_hp', $phone)->first();
+                $waliId = $wali?->id ?? DB::table('wali_murids')->insertGetId([
+                    'nama' => $namaWali,
+                    'nomor_hp' => $phone,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                $waliId = DB::table('wali_murids')->insertGetId([
+                    'nama' => $namaWali,
+                    'nomor_hp' => null,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             }
-            $wali = DB::table('wali_murids')->where('nomor_hp', $phone)->first();
-            $waliId = $wali?->id ?? DB::table('wali_murids')->insertGetId([
-                'nama' => trim((string) $siswa->wali_murid) ?: 'Wali Murid',
-                'nomor_hp' => $phone,
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
+
             DB::table('siswas')->where('id', $siswa->id)->update(['wali_murid_id' => $waliId]);
         });
 
         Schema::table('siswas', function (Blueprint $table) {
-            $table->foreignId('wali_murid_id')->nullable(false)->change();
-            $table->dropColumn(['wali_murid', 'nohp_wali']);
+            $table->unsignedBigInteger('wali_murid_id')->nullable(false)->change();
         });
+
+        $columnsToDrop = array_values(array_filter(
+            ['wali_murid', 'nohp_wali'],
+            fn (string $col) => Schema::hasColumn('siswas', $col)
+        ));
+        if (! empty($columnsToDrop)) {
+            Schema::table('siswas', function (Blueprint $table) use ($columnsToDrop) {
+                $table->dropColumn($columnsToDrop);
+            });
+        }
     }
 
     public function down(): void

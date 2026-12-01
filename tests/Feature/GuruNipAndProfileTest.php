@@ -350,16 +350,18 @@ class GuruNipAndProfileTest extends TestCase
         $this->assertEquals(13, \App\Models\Mapel::count());
         $this->assertEquals(15, \App\Models\Kelas::whereNotNull('guru_id')->count());
         $this->assertEquals(195, \App\Models\PengampuKelas::count());
-        $this->assertEquals(200, \App\Models\Siswa::count());
-        $this->assertEquals(200, User::where('role', 'siswa')->count());
+        $this->assertEquals(434, \App\Models\Siswa::count());
+        $this->assertEquals(0, \App\Models\Siswa::whereNull('wali_murid_id')->count());
+        $this->assertGreaterThanOrEqual(434, \App\Models\WaliMurid::count());
+        $this->assertEquals(434, User::where('role', 'siswa')->count());
 
-        // Pastikan 200 siswa terbagi merata ke 15 kelas (13 atau 14 siswa per kelas)
+        // Pastikan 434 siswa resmi terdistribusi ke seluruh 15 kelas
         $perKelasCounts = \App\Models\AnggotaKelas::selectRaw('kelas_id, COUNT(*) as total')
             ->groupBy('kelas_id')
             ->pluck('total');
         $this->assertCount(15, $perKelasCounts);
-        $this->assertEquals(13, $perKelasCounts->min());
-        $this->assertEquals(14, $perKelasCounts->max());
+        $this->assertGreaterThanOrEqual(26, $perKelasCounts->min());
+        $this->assertLessThanOrEqual(32, $perKelasCounts->max());
         $this->assertGreaterThanOrEqual(10, \App\Models\Materi::count());
         $this->assertGreaterThanOrEqual(20, \App\Models\Tugas::count());
         $this->assertGreaterThanOrEqual(10, \App\Models\Ujian::count());
@@ -378,6 +380,6 @@ class GuruNipAndProfileTest extends TestCase
         $this->assertTrue(Hash::check('operator1234', User::where('username', 'admin')->first()->password));
         $this->assertTrue(Hash::check('kepala_sekolah1234', User::where('username', '197606011999122002')->first()->password));
         $this->assertTrue(Hash::check('guru1234', User::where('username', 'achmad.effendi')->first()->password));
-        $this->assertTrue(Hash::check('siswa1234', User::where('username', 'siswa')->first()->password));
+        $this->assertTrue(Hash::check('siswa1234', User::where('username', '2734')->where('role', 'siswa')->first()->password));
     }
 }

@@ -722,10 +722,15 @@ class SiswaController extends Controller
         $activePeriod = AcademicPeriod::current();
         DB::transaction(function () use ($rowsToImport, $activePeriod) {
             foreach ($rowsToImport as $data) {
-                $wali = WaliMurid::firstOrCreate(
-                    ['nomor_hp' => $data['nohp_wali']],
-                    ['nama' => $data['wali_murid']]
-                );
+                $wali = filled($data['nohp_wali'] ?? null)
+                    ? WaliMurid::firstOrCreate(
+                        ['nomor_hp' => $data['nohp_wali']],
+                        ['nama' => $data['wali_murid']]
+                    )
+                    : WaliMurid::create([
+                        'nama' => $data['wali_murid'],
+                        'nomor_hp' => null,
+                    ]);
                 $siswaData = array_diff_key($data, ['kelas_id' => true, 'wali_murid' => true, 'nohp_wali' => true]);
                 $siswaData['wali_murid_id'] = $wali->id;
                 $siswa = Siswa::create($siswaData);

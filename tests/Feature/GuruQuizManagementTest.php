@@ -13,6 +13,7 @@ use App\Models\Quiz;
 use App\Models\Siswa;
 use App\Models\Soal;
 use App\Models\User;
+use App\Models\WaliMurid;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
@@ -79,14 +80,18 @@ class GuruQuizManagementTest extends TestCase
             'kelas_id'      => $kelas2->id,
         ]);
 
+        $wali = WaliMurid::create([
+            'nama'     => 'Wali Uji',
+            'nomor_hp' => '081234567890',
+        ]);
+
         $siswa = Siswa::create([
             'nis'           => '777001',
             'nama_siswa'    => 'Siswa Kelas 7A',
             'alamat'        => 'Jl. Uji No. 1',
             'tanggal_lahir' => '2012-01-01',
             'jenis_kelamin' => 'L',
-            'wali_murid'    => 'Wali Uji',
-            'nohp_wali'     => '081234567890',
+            'wali_murid_id' => $wali->id,
             'status'        => 'aktif',
         ]);
 
@@ -274,5 +279,75 @@ class GuruQuizManagementTest extends TestCase
 
         $this->assertNull($soal->fresh()->gambar);
         Storage::disk('public')->assertMissing($storedPath);
+    }
+
+    public function test_second_target_class_students_can_access_and_receive_multi_class_quiz(): void
+    {
+        $wali7b = WaliMurid::create([
+            'nama'     => 'Wali Kelas 7B',
+            'nomor_hp' => '081234567899',
+        ]);
+
+        $siswa7b = Siswa::create([
+            'nis'           => '777002',
+            'nama_siswa'    => 'Siswa Kelas 7B',
+            'alamat'        => 'Jl. Uji No. 2',
+            'tanggal_lahir' => '2012-02-02',
+            'jenis_kelamin' => 'P',
+            'wali_murid_id' => $wali7b->id,
+            'status'        => 'aktif',
+        ]);
+
+        $userSiswa7b = User::create([
+            'name'     => 'Siswa Kelas 7B',
+            'username' => 'siswa_7b_test',
+            'email'    => 'siswa_7b_test@example.com',
+            'password' => Hash::make('password'),
+            'role'     => 'siswa',
+            'siswa_id' => $siswa7b->id,
+            'status'   => 'aktif',
+        ]);
+
+        AnggotaKelas::create([
+            'siswa_id'     => $siswa7b->id,
+            'kelas_id'     => $this->pengampu2->kelas_id,
+            'tahun_ajaran' => '2026/2027',
+            'semester'     => 'ganjil',
+        ]);
+
+        $this->actingAs($this->userGuru)->post(route('guru.kuis.store'), [
+            'judul'              => 'Kuis Bersama 7A & 7B',
+            'pengampu_kelas_ids' => [$this->pengampu1->id, $this->pengampu2->id],
+            'kesulitan_aktif'    => ['Mudah'],
+            'status'             => 'draft',
+        ])->assertRedirect();
+
+        $quiz = Quiz::sole();
+
+        Soal::create([
+            'quiz_id'       => $quiz->id,
+            'pertanyaan'    => '5 + 5 = ?',
+            'tipe_soal'     => 'single_choice',
+            'kesulitan'     => 'Mudah',
+            'level'         => 'Level 1',
+            'pilihan'       => ['a' => '8', 'b' => '10', 'c' => '12', 'd' => '15'],
+            'kunci_jawaban' => 'b',
+            'bobot'         => 100,
+            'urutan'        => 1,
+        ]);
+
+        $this->actingAs($this->userGuru)
+            ->patch(route('guru.kuis.toggle-status', $quiz))
+            ->assertSessionHas('success');
+
+        // Kedua kelas menerima notifikasi
+        $this->assertDatabaseHas('notifikasis', ['user_id' => $this->userSiswa->id, 'id_referensi' => $quiz->id]);
+        $this->assertDatabaseHas('notifikasis', ['user_id' => $userSiswa7b->id, 'id_referensi' => $quiz->id]);
+
+        // Siswa kelas ke-2 (7B) dapat membuka halaman kuis tanpa 403
+        $this->actingAs($userSiswa7b)
+            ->get(route('siswa.kuis.show', $quiz))
+            ->assertOk()
+            ->assertSee('Kuis Bersama 7A & 7B');
     }
 }
