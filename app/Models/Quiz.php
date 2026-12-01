@@ -47,6 +47,20 @@ class Quiz extends Model
         return $this->belongsTo(PengampuKelas::class, 'pengampu_kelas_id');
     }
 
+    /**
+     * Kelas sasaran kuis. Relasi ini mendukung satu kuis dibagikan ke banyak
+     * kelas tanpa membuat salinan data kuis.
+     */
+    public function pengampuKelases()
+    {
+        return $this->belongsToMany(
+            PengampuKelas::class,
+            'quiz_pengampu_kelas',
+            'quiz_id',
+            'pengampu_kelas_id'
+        )->withTimestamps();
+    }
+
     public function getGuruMapelAttribute()
     {
         return $this->pengampuKelas?->guruMapel;

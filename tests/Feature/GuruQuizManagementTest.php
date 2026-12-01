@@ -108,7 +108,7 @@ class GuruQuizManagementTest extends TestCase
         ]);
     }
 
-    public function test_multi_class_quiz_creation_and_soal_sync(): void
+    public function test_multi_class_quiz_creation_uses_junction_targets(): void
     {
         $response = $this->actingAs($this->userGuru)->post(route('guru.kuis.store'), [
             'judul'              => 'Kuis Aljabar Multi Kelas',
@@ -120,15 +120,14 @@ class GuruQuizManagementTest extends TestCase
 
         $response->assertRedirect();
 
-        $quizzes = Quiz::orderBy('id')->get();
-        $this->assertCount(2, $quizzes);
-        $this->assertNotNull($quizzes[0]->id_grup_kuis);
-        $this->assertEquals($quizzes[0]->id_grup_kuis, $quizzes[1]->id_grup_kuis);
+        $quiz = Quiz::sole();
+        $this->assertCount(2, $quiz->pengampuKelases()->get());
+        $this->assertEqualsCanonicalizing(
+            [$this->pengampu1->id, $this->pengampu2->id],
+            $quiz->pengampuKelases()->pluck('pengampu_kelas.id')->all()
+        );
 
-        $firstQuiz = $quizzes[0];
-        $secondQuiz = $quizzes[1];
-
-        $this->actingAs($this->userGuru)->post(route('guru.kuis.soal.store', $firstQuiz), [
+        $this->actingAs($this->userGuru)->post(route('guru.kuis.soal.store', $quiz), [
             'pertanyaan'    => 'Berapakah 2 + 3?',
             'tipe_soal'     => 'single_choice',
             'kesulitan'     => 'Mudah',
@@ -137,25 +136,23 @@ class GuruQuizManagementTest extends TestCase
             'kunci_jawaban' => 'b',
         ])->assertRedirect();
 
-        $this->assertCount(1, $firstQuiz->soals()->get());
-        $this->assertCount(1, $secondQuiz->soals()->get());
-        $this->assertEquals('Berapakah 2 + 3?', $secondQuiz->soals()->first()->pertanyaan);
+        $this->assertCount(1, $quiz->soals()->get());
+        $this->assertEquals('Berapakah 2 + 3?', $quiz->soals()->first()->pertanyaan);
 
-        $firstSoal = $firstQuiz->soals()->first();
-        $this->actingAs($this->userGuru)->put(route('guru.kuis.soal.update', [$firstQuiz, $firstSoal]), [
+        $soal = $quiz->soals()->first();
+        $this->actingAs($this->userGuru)->put(route('guru.kuis.soal.update', [$quiz, $soal]), [
             'pertanyaan'    => 'Berapakah 2 + 4?',
             'tipe_soal'     => 'single_choice',
             'pilihan'       => ['a' => '5', 'b' => '6', 'c' => '7', 'd' => '8'],
             'kunci_jawaban' => 'b',
         ])->assertRedirect();
 
-        $this->assertEquals('Berapakah 2 + 4?', $secondQuiz->soals()->first()->pertanyaan);
+        $this->assertEquals('Berapakah 2 + 4?', $quiz->soals()->first()->pertanyaan);
 
-        $this->actingAs($this->userGuru)->delete(route('guru.kuis.soal.destroy', [$firstQuiz, $firstSoal]))
+        $this->actingAs($this->userGuru)->delete(route('guru.kuis.soal.destroy', [$quiz, $soal]))
             ->assertRedirect();
 
-        $this->assertCount(0, $firstQuiz->soals()->get());
-        $this->assertCount(0, $secondQuiz->soals()->get());
+        $this->assertCount(0, $quiz->soals()->get());
     }
 
     public function test_update_cannot_publish_quiz_without_questions_in_active_arcs(): void

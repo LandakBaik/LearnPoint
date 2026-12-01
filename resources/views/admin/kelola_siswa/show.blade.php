@@ -402,6 +402,35 @@
                             <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Peran / Role</span>
                             <p class="text-xs font-bold text-slate-800 capitalize">{{ $siswa->user->role }}</p>
                         </div>
+                        <div class="sm:col-span-2 p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">Email Google Pemulihan</span>
+                                @if($siswa->email_google)
+                                    <p class="text-xs font-bold text-emerald-700 break-all">
+                                        {{ $siswa->email_google }}
+                                    </p>
+                                    <p class="text-[11px] text-slate-500 mt-0.5">
+                                        @if($siswa->email_google_verified_at)
+                                            Terverifikasi {{ $siswa->email_google_verified_at->locale('id')->translatedFormat('d F Y, H:i') }} WIB
+                                        @else
+                                            Belum terverifikasi
+                                        @endif
+                                    </p>
+                                @else
+                                    <p class="text-xs text-slate-500 italic">Belum menautkan Email Google</p>
+                                @endif
+                            </div>
+                            @if($siswa->email_google)
+                                <form action="{{ route('siswa.unlink-google-email', $siswa->id) }}" method="POST" data-confirm="Putus tautan Email Google ({{ $siswa->email_google }}) dari siswa {{ $siswa->nama_siswa }}? Siswa dapat menautkan email Google baru tanpa menunggu masa tunggu 14 hari." class="shrink-0">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] transition-colors">
+                                        <i class="fa-solid fa-link-slash text-[11px]"></i>
+                                        <span>Putus Tautan</span>
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
                     </div>
                 @else
                     <div class="p-4 rounded-xl bg-amber-50/60 border border-amber-200/60 text-xs text-amber-800 flex items-center justify-between">

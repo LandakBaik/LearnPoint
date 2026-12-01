@@ -81,9 +81,35 @@ class PengampuKelas extends Model
         return $this->hasMany(Quiz::class, 'pengampu_kelas_id');
     }
 
+    /**
+     * Kuis yang menargetkan kelas ini melalui junction multi-kelas.
+     */
+    public function targetQuizzes()
+    {
+        return $this->belongsToMany(
+            Quiz::class,
+            'quiz_pengampu_kelas',
+            'pengampu_kelas_id',
+            'quiz_id'
+        )->withTimestamps();
+    }
+
     public function ujians()
     {
         return $this->hasMany(Ujian::class, 'pengampu_kelas_id');
+    }
+
+    /**
+     * Ujian yang menargetkan kelas ini melalui junction multi-kelas.
+     */
+    public function targetUjians()
+    {
+        return $this->belongsToMany(
+            Ujian::class,
+            'ujian_pengampu_kelas',
+            'pengampu_kelas_id',
+            'ujian_id'
+        )->withTimestamps();
     }
 
     public function materis()
