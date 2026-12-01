@@ -231,13 +231,12 @@
                             <label class="text-xs font-semibold text-on-surface-variant uppercase tracking-wider" for="password">
                                 Kata Sandi
                             </label>
-                            <!-- <button
-                                type="button"
-                                @click="showHelpModal = true"
+                            <a
+                                href="{{ route('password.request') }}"
                                 class="text-xs font-medium text-primary hover:text-primary-container transition-colors focus:outline-none"
                             >
                                 Lupa sandi?
-                            </button> -->
+                            </a>
                         </div>
                         <div class="relative flex items-center group">
                             <span class="absolute left-3.5 material-symbols-outlined text-[20px] pointer-events-none transition-colors @error('password') text-error @else text-outline group-focus-within:text-primary @enderror">
@@ -396,7 +395,7 @@
             </div>
 
             <p class="text-[13px] text-on-surface-variant leading-relaxed mb-5">
-                Untuk menjaga keamanan data akademik, kata sandi akun SMP hanya dapat diatur ulang melalui <span class="font-semibold text-on-surface">Administrator Dapodik / Ruang Tata Usaha</span> sekolah.
+                Siswa yang sudah menautkan Email Google dapat mengatur ulang kata sandi mandiri melalui menu <a href="{{ route('password.request') }}" class="font-semibold text-primary hover:underline">Lupa sandi?</a>. Jika belum menautkan email atau untuk akun Guru/Admin, silakan hubungi <span class="font-semibold text-on-surface">Administrator Dapodik / Ruang Tata Usaha</span> sekolah.
             </p>
 
             <button

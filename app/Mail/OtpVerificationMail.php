@@ -21,9 +21,11 @@ class OtpVerificationMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $subject = $this->purpose === 'password_reset'
-            ? 'Kode Reset Kata Sandi LearnPoint'
-            : 'Kode Verifikasi Tautkan Email LearnPoint';
+        $subject = match ($this->purpose) {
+            'password_reset' => 'Kode Reset Kata Sandi LearnPoint',
+            'email_change' => 'Kode Verifikasi Ganti Email LearnPoint',
+            default => 'Kode Verifikasi Tautkan Email LearnPoint',
+        };
 
         return new Envelope(
             subject: $subject,
@@ -32,6 +34,12 @@ class OtpVerificationMail extends Mailable
 
     public function content(): Content
     {
+        $purposeLabel = match ($this->purpose) {
+            'password_reset' => 'reset kata sandi akun LearnPoint',
+            'email_change' => 'mengganti email Google pemulihan pada akun LearnPoint',
+            default => 'menautkan email Google pada akun LearnPoint',
+        };
+
         return new Content(
             view: 'emails.otp-verification',
             text: 'emails.otp-verification-text',
@@ -40,9 +48,7 @@ class OtpVerificationMail extends Mailable
                 'purpose' => $this->purpose,
                 'recipientName' => $this->recipientName,
                 'expiresInMinutes' => $this->expiresInMinutes,
-                'purposeLabel' => $this->purpose === 'password_reset'
-                    ? 'reset kata sandi akun LearnPoint'
-                    : 'menautkan email Google pada akun LearnPoint',
+                'purposeLabel' => $purposeLabel,
             ],
         );
     }
