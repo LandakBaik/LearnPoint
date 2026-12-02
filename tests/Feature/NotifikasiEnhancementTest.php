@@ -271,13 +271,8 @@ class NotifikasiEnhancementTest extends TestCase
         $webRes->assertSee('Hapus Sudah Dibaca');
         $this->assertSame(['Materi Lama'], $webRes->viewData('notifikasis')->pluck('judul')->all());
 
-        // API guruDashboard memiliki unread_notif_count
-        Sanctum::actingAs($ctx['guruUser']);
-        $dashRes = $this->getJson('/api/guru/dashboard');
-        $dashRes->assertOk();
-        $dashRes->assertJsonPath('data.statistics.unread_notif_count', 1);
-
         // API notifikasi counts mencakup materi, pengingat, & read + metadata date_group/kategori
+        Sanctum::actingAs($ctx['guruUser']);
         $apiIdx = $this->getJson('/api/notifikasi?filter=materi');
         $apiIdx->assertOk();
         $apiIdx->assertJsonPath('data.counts.total', 2);

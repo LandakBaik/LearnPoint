@@ -8,43 +8,6 @@ use Illuminate\Http\Request;
 class JadwalController extends Controller
 {
     /**
-     * GURU: Jadwal mengajar guru.
-     */
-    public function guruIndex(Request $request)
-    {
-        $user = $request->user();
-        $guru = $user->guru;
-
-        if (!$guru) {
-            return $this->notFoundResponse('Profil guru tidak ditemukan.');
-        }
-
-        $guruMapels = $guru->guruMapels()
-            ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())
-            ->with(['mapel', 'pengampuKelases' => fn ($q) => $q->currentPeriod()->with('kelas')])
-            ->get()
-            ->map(function ($gm) {
-                return [
-                    'guru_mapel_id' => $gm->id,
-                    'mapel' => $gm->mapel?->nama_mapel,
-                    'kelases' => $gm->pengampuKelases->map(function ($pk) {
-                        return [
-                            'kelas_id' => $pk->kelas?->id,
-                            'nama_kelas' => $pk->kelas?->nama_kelas,
-                            'tingkatan' => $pk->kelas?->tingkatan,
-                        ];
-                    }),
-                ];
-            });
-
-        return $this->successResponse([
-            'jadwal_url' => $guru->jadwal_url,
-            'jadwal_file' => $guru->jadwal,
-            'mengajar' => $guruMapels,
-        ]);
-    }
-
-    /**
      * SISWA: Jadwal kelas siswa.
      */
     public function siswaIndex(Request $request)

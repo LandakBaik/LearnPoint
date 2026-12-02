@@ -56,21 +56,12 @@ class MateriNonFunctionalSecurityTest extends TestCase
         return compact('kelas', 'mapel', 'guruUser', 'guruLainUser', 'pk', 'siswaUser', 'siswaLainUser', 'materi');
     }
 
-    public function test_api_materi_requires_valid_authentication_and_guru_role(): void
+    public function test_api_materi_requires_valid_authentication_and_siswa_role(): void
     {
         $data = $this->fixture();
-        $this->getJson('/api/guru/materi')->assertUnauthorized();
-        $this->actingAs($data['siswaUser'], 'sanctum')->getJson('/api/guru/materi')->assertForbidden();
-    }
-
-    public function test_only_owner_can_read_or_modify_a_materi(): void
-    {
-        $data = $this->fixture();
-        $this->actingAs($data['guruLainUser'], 'sanctum')
-            ->getJson('/api/guru/materi/'.$data['materi']->id)->assertForbidden();
-        $this->actingAs($data['guruLainUser'], 'sanctum')
-            ->deleteJson('/api/guru/materi/'.$data['materi']->id)->assertForbidden();
-        $this->assertDatabaseHas('materis', ['id' => $data['materi']->id]);
+        $this->getJson('/api/siswa/mapel')->assertUnauthorized();
+        $this->actingAs($data['guruUser'], 'sanctum')->getJson('/api/siswa/mapel')->assertForbidden();
+        $this->actingAs($data['guruUser'], 'sanctum')->getJson('/api/guru/materi')->assertNotFound();
     }
 
     public function test_private_file_is_limited_to_owner_or_student_in_target_class(): void
@@ -81,24 +72,10 @@ class MateriNonFunctionalSecurityTest extends TestCase
         $this->actingAs($data['guruLainUser'], 'sanctum')->get('/api/file/materi/'.$data['materi']->id)->assertForbidden();
     }
 
-    public function test_upload_rejects_wrong_format_and_files_over_ten_megabytes(): void
+    public function test_siswa_mapel_list_response_succeeds_for_assigned_student(): void
     {
         $data = $this->fixture();
-        $base = ['judul' => 'Upload baru', 'mapel_id' => $data['mapel']->id, 'tingkatan' => 7, 'pengampu_kelas_ids' => [$data['pk']->id]];
-        $this->actingAs($data['guruUser'], 'sanctum')->post('/api/guru/materi', $base + [
-            'file_materi' => UploadedFile::fake()->create('berbahaya.exe', 100, 'application/octet-stream'),
-        ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonPath('success', false);
-        $this->actingAs($data['guruUser'], 'sanctum')->post('/api/guru/materi', $base + [
-            'judul' => 'Terlalu besar', 'file_materi' => UploadedFile::fake()->create('besar.pdf', 10241, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonPath('success', false);
-    }
-
-    public function test_list_response_does_not_expose_internal_owner_or_storage_secrets(): void
-    {
-        $data = $this->fixture();
-        $this->actingAs($data['guruUser'], 'sanctum')->getJson('/api/guru/materi')
-            ->assertOk()->assertJsonPath('success', true)
-            ->assertJsonMissingPath('data.0.guru_id')
-            ->assertJsonMissingPath('data.0.guru_mapel_id');
+        $this->actingAs($data['siswaUser'], 'sanctum')->getJson('/api/siswa/mapel')
+            ->assertOk()->assertJsonPath('success', true);
     }
 }
