@@ -19,7 +19,7 @@ class AuthController extends Controller
         $validator = Validator::make($request->all(), [
             'login'       => ['required', 'string'],
             'password'    => ['required', 'string'],
-            'device_name' => ['nullable', 'string'],
+            'device_name' => ['nullable', 'string', 'max:150'],
             'fcm_token'   => ['nullable', 'string', 'min:10', 'max:512'],
             'platform'    => ['nullable', 'string', 'in:android,ios,web'],
         ]);

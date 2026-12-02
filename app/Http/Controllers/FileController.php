@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AcademicPeriod;
 use App\Models\Materi;
 use App\Models\Nilai;
 use App\Models\Tugas;
@@ -10,13 +11,29 @@ use Illuminate\Support\Facades\Storage;
 
 class FileController extends Controller
 {
+    private function failResponse(Request $request, int $status, string $message = '')
+    {
+        if ($request->is('api/*') || $request->expectsJson()) {
+            $defaultMessage = $status === 404 ? 'Berkas tidak ditemukan.' : 'Akses ditolak.';
+
+            return response()->json([
+                'success' => false,
+                'message' => $message !== '' ? $message : $defaultMessage,
+            ], $status);
+        }
+
+        abort($status, $message);
+    }
+
     /**
      * Unduh atau tampilkan berkas materi dengan pemeriksaan hak akses.
      */
     public function materi(Request $request, Materi $materi)
     {
         $user = $request->user();
-        abort_unless($user, 403);
+        if (! $user) {
+            return $this->failResponse($request, 403);
+        }
 
         $materi->loadMissing(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
 
@@ -26,46 +43,47 @@ class FileController extends Controller
                 ?? $materi->guruMapel?->guru_id
                 ?? $materi->pengampuKelases->first()?->guruMapel?->guru_id;
 
-            abort_unless(
-                $guruId && (int) $ownerGuruId === (int) $guruId,
-                403,
-                'Anda tidak memiliki akses ke berkas materi ini.'
-            );
+            if (! ($guruId && (int) $ownerGuruId === (int) $guruId)) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke berkas materi ini.');
+            }
         } elseif ($user->role === 'siswa') {
             $siswa = $user->siswa;
-            abort_unless($siswa, 403, 'Profil siswa tidak ditemukan.');
+            if (! $siswa) {
+                return $this->failResponse($request, 403, 'Profil siswa tidak ditemukan.');
+            }
 
             $materi->sinkronisasiStatus();
-            abort_unless(
-                $materi->isEffectivelyPublished(),
-                403,
-                'Materi pembelajaran ini belum diterbitkan.'
-            );
+            if (! $materi->isEffectivelyPublished()) {
+                return $this->failResponse($request, 403, 'Materi pembelajaran ini belum diterbitkan.');
+            }
 
-            $anggotaKelas = $siswa->anggotaKelases()?->latest()?->first();
+            $activePeriodId = AcademicPeriod::currentId();
+            $anggotaKelas = $siswa->anggotaKelases()
+                ->when($activePeriodId, fn ($q) => $q->where('academic_period_id', $activePeriodId))
+                ->latest()
+                ->first();
             $kelasId = $siswa->kelas?->id ?? $anggotaKelas?->kelas?->id;
 
-            $hasKelasAccess = $kelasId && $materi->pengampuKelases->contains(fn ($pk) => (int) $pk->kelas_id === (int) $kelasId);
+            $hasKelasAccess = $kelasId && $materi->pengampuKelases->contains(function ($pk) use ($kelasId, $activePeriodId) {
+                $sameKelas = (int) $pk->kelas_id === (int) $kelasId;
+                $samePeriod = ! $activePeriodId || (int) $pk->academic_period_id === (int) $activePeriodId;
 
-            abort_unless(
-                $hasKelasAccess,
-                403,
-                'Anda tidak memiliki akses ke berkas materi kelas lain.'
-            );
+                return $sameKelas && $samePeriod;
+            });
+
+            if (! $hasKelasAccess) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke berkas materi kelas lain.');
+            }
 
             $mapel = $materi->guruMapel?->mapel ?? $materi->pengampuKelases->first()?->guruMapel?->mapel;
-            if ($mapel && method_exists($mapel, 'isAccessibleBySiswa')) {
-                abort_unless(
-                    $mapel->isAccessibleBySiswa($siswa),
-                    403,
-                    'Mata pelajaran ini tidak sesuai dengan agama Anda.'
-                );
+            if ($mapel && method_exists($mapel, 'isAccessibleBySiswa') && ! $mapel->isAccessibleBySiswa($siswa)) {
+                return $this->failResponse($request, 403, 'Mata pelajaran ini tidak sesuai dengan agama Anda.');
             }
-        } elseif (!in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
-            abort(403);
+        } elseif (! in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
+            return $this->failResponse($request, 403);
         }
 
-        return $this->servePrivateOrLegacyFile($materi->file_materi, $request->boolean('download'));
+        return $this->servePrivateOrLegacyFile($request, $materi->file_materi, $request->boolean('download'));
     }
 
     /**
@@ -74,43 +92,46 @@ class FileController extends Controller
     public function tugas(Request $request, Tugas $tugas)
     {
         $user = $request->user();
-        abort_unless($user, 403);
+        if (! $user) {
+            return $this->failResponse($request, 403);
+        }
 
         $tugas->loadMissing(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas']);
 
         if ($user->role === 'guru') {
             $guruId = $user->guru?->id;
-            abort_unless(
-                $guruId && (int) $tugas->pengampuKelas?->guruMapel?->guru_id === (int) $guruId,
-                403,
-                'Anda tidak memiliki akses ke lampiran tugas ini.'
-            );
+            if (! ($guruId && (int) $tugas->pengampuKelas?->guruMapel?->guru_id === (int) $guruId)) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke lampiran tugas ini.');
+            }
         } elseif ($user->role === 'siswa') {
             $siswa = $user->siswa;
-            abort_unless($siswa, 403, 'Profil siswa tidak ditemukan.');
+            if (! $siswa) {
+                return $this->failResponse($request, 403, 'Profil siswa tidak ditemukan.');
+            }
 
+            $activePeriodId = AcademicPeriod::currentId();
             $kelasId = $siswa->kelas()->value('kelases.id')
-                ?? $siswa->anggotaKelases()?->latest()?->first()?->kelas_id;
+                ?? $siswa->anggotaKelases()
+                    ->when($activePeriodId, fn ($q) => $q->where('academic_period_id', $activePeriodId))
+                    ->latest()
+                    ->first()?->kelas_id;
 
-            abort_unless(
-                $kelasId && (int) $tugas->pengampuKelas?->kelas_id === (int) $kelasId,
-                403,
-                'Anda tidak memiliki akses ke lampiran tugas kelas lain.'
-            );
+            $sameKelas = $kelasId && (int) $tugas->pengampuKelas?->kelas_id === (int) $kelasId;
+            $samePeriod = ! $activePeriodId || (int) $tugas->pengampuKelas?->academic_period_id === (int) $activePeriodId;
+
+            if (! ($sameKelas && $samePeriod)) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke lampiran tugas kelas lain.');
+            }
 
             $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
-            if ($mapel && method_exists($mapel, 'isAccessibleBySiswa')) {
-                abort_unless(
-                    $mapel->isAccessibleBySiswa($siswa),
-                    403,
-                    'Mata pelajaran ini tidak sesuai dengan agama Anda.'
-                );
+            if ($mapel && method_exists($mapel, 'isAccessibleBySiswa') && ! $mapel->isAccessibleBySiswa($siswa)) {
+                return $this->failResponse($request, 403, 'Mata pelajaran ini tidak sesuai dengan agama Anda.');
             }
-        } elseif (!in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
-            abort(403);
+        } elseif (! in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
+            return $this->failResponse($request, 403);
         }
 
-        return $this->servePrivateOrLegacyFile($tugas->file_lampiran, $request->boolean('download'));
+        return $this->servePrivateOrLegacyFile($request, $tugas->file_lampiran, $request->boolean('download'));
     }
 
     /**
@@ -119,38 +140,36 @@ class FileController extends Controller
     public function jawaban(Request $request, Nilai $nilai)
     {
         $user = $request->user();
-        abort_unless($user, 403);
+        if (! $user) {
+            return $this->failResponse($request, 403);
+        }
 
         $nilai->loadMissing(['tugas.pengampuKelas.guruMapel']);
 
         if ($user->role === 'siswa') {
             $siswaId = $user->siswa?->id;
-            abort_unless(
-                $siswaId && (int) $nilai->siswa_id === (int) $siswaId,
-                403,
-                'Anda tidak memiliki akses ke berkas jawaban siswa lain.'
-            );
+            if (! ($siswaId && (int) $nilai->siswa_id === (int) $siswaId)) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke berkas jawaban siswa lain.');
+            }
         } elseif ($user->role === 'guru') {
             $guruId = $user->guru?->id;
-            abort_unless(
-                $guruId && (int) $nilai->tugas?->pengampuKelas?->guruMapel?->guru_id === (int) $guruId,
-                403,
-                'Anda tidak memiliki akses ke berkas jawaban tugas ini.'
-            );
-        } elseif (!in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
-            abort(403);
+            if (! ($guruId && (int) $nilai->tugas?->pengampuKelas?->guruMapel?->guru_id === (int) $guruId)) {
+                return $this->failResponse($request, 403, 'Anda tidak memiliki akses ke berkas jawaban tugas ini.');
+            }
+        } elseif (! in_array($user->role, ['operator', 'admin', 'kepala_sekolah'], true)) {
+            return $this->failResponse($request, 403);
         }
 
-        return $this->servePrivateOrLegacyFile($nilai->file_jawaban, $request->boolean('download'));
+        return $this->servePrivateOrLegacyFile($request, $nilai->file_jawaban, $request->boolean('download'));
     }
 
     /**
      * Melayani berkas dari disk 'local' (privat), dengan fallback ke disk 'public' untuk berkas lama.
      */
-    private function servePrivateOrLegacyFile(?string $path, bool $forceDownload = false)
+    private function servePrivateOrLegacyFile(Request $request, ?string $path, bool $forceDownload = false)
     {
         if (empty($path)) {
-            abort(404, 'Berkas tidak ditemukan.');
+            return $this->failResponse($request, 404, 'Berkas tidak ditemukan.');
         }
 
         $disk = null;
@@ -160,8 +179,8 @@ class FileController extends Controller
             $disk = 'public';
         }
 
-        if (!$disk) {
-            abort(404, 'Berkas tidak ditemukan di penyimpanan.');
+        if (! $disk) {
+            return $this->failResponse($request, 404, 'Berkas tidak ditemukan di penyimpanan.');
         }
 
         $filename = basename($path);

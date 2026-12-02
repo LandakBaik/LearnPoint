@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PowerController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\QuizController;
+use App\Http\Controllers\Api\RekapNilaiController;
 use App\Http\Controllers\Api\RelokasiAktivitasController;
 use App\Http\Controllers\Api\StudentStatisticsController;
 use App\Http\Controllers\Api\TugasController;
@@ -155,6 +156,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Pusat Relokasi / Duplikasi Aktivitas Guru
         Route::get('/relokasi', [RelokasiAktivitasController::class, 'guruIndex']);
         Route::post('/relokasi', [RelokasiAktivitasController::class, 'guruRelocate']);
+
+        // Perekapan Nilai Guru (Khusus Mapel & Kelas yang Diampu)
+        Route::get('/rekap-nilai', [RekapNilaiController::class, 'guruIndex']);
+        Route::get('/rekap-nilai/siswa/{siswa}', [RekapNilaiController::class, 'guruShowSiswa']);
     });
 
     // ==========================================
