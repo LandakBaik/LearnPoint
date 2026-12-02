@@ -146,14 +146,14 @@ class AuthAndSingleSessionTest extends TestCase
     public function test_api_login_revokes_previous_tokens_and_returns_401_for_old_token(): void
     {
         $user = $this->createUser([
-            'username' => 'guru_api',
-            'email' => 'guru_api@test.local',
-            'role' => 'guru',
+            'username' => 'siswa_api',
+            'email' => 'siswa_api@test.local',
+            'role' => 'siswa',
         ]);
 
         // Login Mobile Device 1
         $firstLogin = $this->postJson('/api/login', [
-            'login' => 'guru_api',
+            'login' => 'siswa_api',
             'password' => 'password123',
             'device_name' => 'Android Phone 1',
         ]);
@@ -175,7 +175,7 @@ class AuthAndSingleSessionTest extends TestCase
 
         // Login Mobile Device 2
         $secondLogin = $this->postJson('/api/login', [
-            'login' => 'guru_api',
+            'login' => 'siswa_api',
             'password' => 'password123',
             'device_name' => 'Android Phone 2',
         ]);
@@ -211,17 +211,33 @@ class AuthAndSingleSessionTest extends TestCase
             ->assertJsonPath('data.device_name', 'Android Phone 2');
     }
 
+    public function test_api_login_rejects_guru_role_with_forbidden(): void
+    {
+        $this->createUser([
+            'username' => 'guru_mobile_blocked',
+            'email' => 'guru_mobile_blocked@test.local',
+            'role' => 'guru',
+        ]);
+
+        $this->postJson('/api/login', [
+            'login' => 'guru_mobile_blocked',
+            'password' => 'password123',
+            'device_name' => 'Android Phone',
+        ])->assertForbidden()
+            ->assertJsonPath('success', false);
+    }
+
     public function test_web_session_and_mobile_api_token_remain_independent(): void
     {
         $user = $this->createUser([
-            'username' => 'guru_dual',
-            'email' => 'guru_dual@test.local',
-            'role' => 'guru',
+            'username' => 'siswa_dual',
+            'email' => 'siswa_dual@test.local',
+            'role' => 'siswa',
         ]);
 
         // Login Web
         $webLogin = $this->post(route('login'), [
-            'login' => 'guru_dual',
+            'login' => 'siswa_dual',
             'password' => 'password123',
         ]);
         $webLogin->assertRedirect('/dashboard');
@@ -234,7 +250,7 @@ class AuthAndSingleSessionTest extends TestCase
 
         // Login Mobile API tidak menghapus sesi Web
         $apiLogin = $this->postJson('/api/login', [
-            'login' => 'guru_dual',
+            'login' => 'siswa_dual',
             'password' => 'password123',
             'device_name' => 'Flutter Device',
         ]);
@@ -249,7 +265,7 @@ class AuthAndSingleSessionTest extends TestCase
         Auth::forgetGuards();
         $this->withCookie($sessionCookieName, $sessionCookieValue)
             ->get(route('dashboard'))
-            ->assertRedirect(route('guru.dashboard'));
+            ->assertRedirect(route('siswa.dashboard'));
 
         // Token Mobile tetap valid
         Auth::forgetGuards();

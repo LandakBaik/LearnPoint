@@ -11,8 +11,6 @@ use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PowerController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\QuizController;
-use App\Http\Controllers\Api\RekapNilaiController;
-use App\Http\Controllers\Api\RelokasiAktivitasController;
 use App\Http\Controllers\Api\StudentStatisticsController;
 use App\Http\Controllers\Api\TugasController;
 use App\Http\Controllers\Api\UjianController;
@@ -23,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | API Routes - Mobile Version
 |--------------------------------------------------------------------------
-| Endpoints untuk integrasi aplikasi mobile Flutter (Siswa & Guru).
+| Endpoints untuk integrasi aplikasi mobile Flutter (Khusus Siswa).
 */
 
 // Public Authentication Route
@@ -49,10 +47,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/file/tugas/{tugas}', [FileController::class, 'tugas']);
     Route::get('/file/jawaban/{nilai}', [FileController::class, 'jawaban']);
 
-    // Profile Management (Guru & Siswa)
+    // Profile Management (Siswa)
     Route::get('/profile', [ProfileController::class, 'show']);
-    Route::put('/profile', [ProfileController::class, 'update']);
-    Route::post('/profile', [ProfileController::class, 'update']);
     Route::put('/profile/password', [ProfileController::class, 'updatePassword']);
     Route::post('/profile/google-email/link', [ProfileController::class, 'requestGoogleEmailVerification']);
     Route::post('/profile/google-email/verify', [ProfileController::class, 'verifyGoogleEmail']);
@@ -69,98 +65,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/notifikasi/read', [NotifikasiController::class, 'clearRead']);
     Route::delete('/notifikasi/{notifikasi}', [NotifikasiController::class, 'destroy']);
     Route::delete('/notifikasi', [NotifikasiController::class, 'clearAll']);
-
-    // ==========================================
-    // Fitur Guru API
-    // ==========================================
-    Route::middleware(['role:guru', 'period.unlocked'])->prefix('guru')->group(function () {
-        // Dashboard Guru
-        Route::get('/dashboard', [DashboardController::class, 'guruDashboard']);
-
-        // Jadwal Mengajar Guru
-        Route::get('/jadwal', [JadwalController::class, 'guruIndex']);
-
-        // Materi Pembelajaran Guru
-        Route::get('/materi', [MateriController::class, 'guruIndex']);
-        Route::get('/materi/options', [MateriController::class, 'guruOptions']);
-        Route::get('/materi/{id_grub_materi}', [MateriController::class, 'guruShow']);
-        Route::post('/materi', [MateriController::class, 'guruStore']);
-        Route::post('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']); // Support multipart/form-data
-        Route::put('/materi/{id_grub_materi}', [MateriController::class, 'guruUpdate']);
-        Route::post('/materi/{id_grub_materi}/publish', [MateriController::class, 'guruPublish']);
-        Route::delete('/materi/{id_grub_materi}', [MateriController::class, 'guruDestroy']);
-
-        // Tugas Guru
-        Route::get('/tugas', [TugasController::class, 'guruIndex']);
-        Route::get('/tugas/options', [TugasController::class, 'guruOptions']);
-        Route::get('/tugas/{id}', [TugasController::class, 'guruShow']);
-        Route::get('/tugas/{id}/kunci-jawaban', [TugasController::class, 'guruKunciJawaban']);
-        Route::get('/tugas/{id}/jawaban-siswa/{pengumpulanId}', [TugasController::class, 'guruDetailJawabanSiswa']);
-        Route::post('/tugas', [TugasController::class, 'guruStore']);
-        Route::post('/tugas/{id}', [TugasController::class, 'guruUpdate']); // Support multipart/form-data
-        Route::put('/tugas/{id}', [TugasController::class, 'guruUpdate']);
-        Route::delete('/tugas/{id}', [TugasController::class, 'guruDestroy']);
-        Route::post('/tugas/{id}/nilai', [TugasController::class, 'guruBerikanNilai']);
-        Route::post('/pengumpulan/{id}/nilai', [TugasController::class, 'guruBerikanNilai']); // Alias sesuai route web
-
-        // Kuis Petualangan Guru
-        Route::get('/kuis', [QuizController::class, 'guruIndex']);
-        Route::get('/kuis/options', [QuizController::class, 'guruOptions']);
-        Route::post('/kuis/bulk-destroy', [QuizController::class, 'guruBulkDestroy']);
-        Route::get('/kuis/{quiz}', [QuizController::class, 'guruShow']);
-        Route::post('/kuis', [QuizController::class, 'guruStore']);
-        Route::put('/kuis/{quiz}', [QuizController::class, 'guruUpdate']);
-        Route::delete('/kuis/{quiz}', [QuizController::class, 'guruDestroy']);
-        Route::patch('/kuis/{quiz}/toggle-status', [QuizController::class, 'guruToggleStatus']);
-        Route::post('/kuis/{quiz}/toggle-status', [QuizController::class, 'guruToggleStatus']);
-
-        // Butir Soal Kuis Guru
-        Route::post('/kuis/{quiz}/soal', [QuizController::class, 'guruStoreSoal']);
-        Route::post('/kuis/{quiz}/soal/{soal}', [QuizController::class, 'guruUpdateSoal']); // Support multipart/form-data
-        Route::put('/kuis/{quiz}/soal/{soal}', [QuizController::class, 'guruUpdateSoal']);
-        Route::delete('/kuis/{quiz}/soal/{soal}', [QuizController::class, 'guruDestroySoal']);
-
-        // Ujian Guru
-        Route::get('/ujian', [UjianController::class, 'guruIndex']);
-        Route::get('/ujian/options', [UjianController::class, 'guruOptions']);
-        Route::get('/ujian/status-realtime', [UjianController::class, 'guruStatusRealtime']);
-        Route::get('/ujian-laporan', [UjianController::class, 'guruLaporan']);
-        Route::get('/ujian/{ujian}', [UjianController::class, 'guruShow']);
-        Route::post('/ujian', [UjianController::class, 'guruStore']);
-        Route::put('/ujian/{ujian}', [UjianController::class, 'guruUpdate']);
-        Route::post('/ujian/{ujian}', [UjianController::class, 'guruUpdate']); // Support multipart/form-data
-        Route::delete('/ujian/{ujian}', [UjianController::class, 'guruDestroy']);
-        Route::post('/ujian/{ujian}/publish', [UjianController::class, 'guruPublish']);
-        Route::post('/ujian/{ujian}/schedule', [UjianController::class, 'guruSchedule']);
-        Route::post('/ujian/{ujian}/unpublish', [UjianController::class, 'guruUnpublish']);
-        Route::post('/ujian/{ujian}/duplicate', [UjianController::class, 'guruDuplicate']);
-        Route::post('/ujian/{ujian}/toggle-archive', [UjianController::class, 'guruToggleArchive']);
-
-        // Monitoring Live & Sesi Token Ujian Guru
-        Route::get('/ujian/{ujian}/monitoring', [UjianController::class, 'guruMonitoringData']);
-        Route::get('/ujian/{ujian}/monitoring/data', [UjianController::class, 'guruMonitoringData']);
-        Route::post('/ujian/{ujian}/peserta/{seleksi}/unlock', [UjianController::class, 'guruUnlockPeserta']);
-        Route::post('/ujian/{ujian}/peserta/{seleksi}/force-submit', [UjianController::class, 'guruForceSubmit']);
-        Route::post('/ujian/{ujian}/peserta/{seleksi}/reopen', [UjianController::class, 'guruReopenPeserta']);
-        Route::post('/ujian/{ujian}/reset-token', [UjianController::class, 'guruResetToken']);
-        Route::post('/ujian/{ujian}/atur-sesi', [UjianController::class, 'guruAturSesiKelas']);
-        Route::post('/ujian/{ujian}/refresh-unlock-code', [UjianController::class, 'guruRefreshUnlockCode']);
-
-        // Rekap Nilai, Koreksi Essay & Remidi/Susulan Ujian Guru
-        Route::get('/ujian/{ujian}/rekap', [UjianController::class, 'guruRekap']);
-        Route::get('/ujian/{ujian}/koreksi-essay', [UjianController::class, 'guruKoreksiEssay']);
-        Route::post('/ujian/{ujian}/simpan-nilai-essay', [UjianController::class, 'guruSimpanNilaiEssay']);
-        Route::get('/ujian/{ujian}/peserta/{siswa}/jawaban', [UjianController::class, 'guruDetailJawabanSiswa']);
-        Route::post('/ujian/{ujian}/buat-remidi-susulan', [UjianController::class, 'guruBuatRemidiSusulan']);
-
-        // Pusat Relokasi / Duplikasi Aktivitas Guru
-        Route::get('/relokasi', [RelokasiAktivitasController::class, 'guruIndex']);
-        Route::post('/relokasi', [RelokasiAktivitasController::class, 'guruRelocate']);
-
-        // Perekapan Nilai Guru (Khusus Mapel & Kelas yang Diampu)
-        Route::get('/rekap-nilai', [RekapNilaiController::class, 'guruIndex']);
-        Route::get('/rekap-nilai/siswa/{siswa}', [RekapNilaiController::class, 'guruShowSiswa']);
-    });
 
     // ==========================================
     // Fitur Siswa API

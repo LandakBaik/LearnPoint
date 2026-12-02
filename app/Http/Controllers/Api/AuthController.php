@@ -31,10 +31,14 @@ class AuthController extends Controller
         $login = $request->login;
         $fieldType = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
-        $user = User::with(['guru', 'siswa.kelas'])->where($fieldType, $login)->first();
+        $user = User::with(['siswa.kelas'])->where($fieldType, $login)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
             return $this->unauthorizedResponse('Username/Email atau kata sandi yang Anda masukkan salah.');
+        }
+
+        if (!$user->isSiswa()) {
+            return $this->forbiddenResponse('Aplikasi mobile hanya diperuntukkan bagi akun Siswa. Silakan gunakan versi web.');
         }
 
         if ($blockMessage = $user->getAccessBlockMessage()) {
@@ -72,7 +76,6 @@ class AuthController extends Controller
                 'email'    => $user->email,
                 'role'     => $user->role,
                 'status'   => $user->status,
-                'guru'     => $user->guru,
                 'siswa'    => $user->siswa,
             ],
         ], 'Login berhasil.');
@@ -83,7 +86,16 @@ class AuthController extends Controller
      */
     public function me(Request $request)
     {
-        $user = $request->user()->load(['guru', 'siswa.kelas']);
+        $user = $request->user()->load(['siswa.kelas']);
+
+        if (!$user->isSiswa()) {
+            $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+            if ($token && method_exists($token, 'delete')) {
+                $token->delete();
+            }
+
+            return $this->forbiddenResponse('Aplikasi mobile hanya diperuntukkan bagi akun Siswa. Silakan gunakan versi web.');
+        }
 
         if ($blockMessage = $user->getAccessBlockMessage()) {
             $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
@@ -107,7 +119,6 @@ class AuthController extends Controller
                 'email'    => $user->email,
                 'role'     => $user->role,
                 'status'   => $user->status,
-                'guru'     => $user->guru,
                 'siswa'    => $user->siswa,
             ],
         ]);
