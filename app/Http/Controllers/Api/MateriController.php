@@ -35,9 +35,15 @@ class MateriController extends Controller
 
         $query = Materi::query()
             ->where(function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId)
-                    ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                $q->whereHas('pengampuKelases', function ($pk) use ($guruId) {
+                    $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                })->orWhere(function ($draft) use ($guruId) {
+                    $draft->whereDoesntHave('pengampuKelases')
+                        ->where(function ($owner) use ($guruId) {
+                            $owner->where('guru_id', $guruId)
+                                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                        });
+                });
             });
 
         // Search
@@ -75,7 +81,10 @@ class MateriController extends Controller
             });
         }
 
-        $query->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas']);
+        $query->with([
+            'guruMapel.mapel',
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+        ]);
 
         $sort = $request->input('sort', 'terbaru');
         match ($sort) {
@@ -134,6 +143,7 @@ class MateriController extends Controller
         }
 
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', function ($q) use ($guruId) {
                 $q->where('guru_id', $guruId);
             })
@@ -176,6 +186,14 @@ class MateriController extends Controller
                 'pengampu_kelas_id' => $pk->id,
             ];
         }
+        foreach ($mapelData as &$item) {
+            ksort($item['tingkatans']);
+            foreach ($item['tingkatans'] as &$kelasList) {
+                usort($kelasList, fn ($a, $b) => strcmp($a['nama_kelas'], $b['nama_kelas']));
+            }
+            unset($kelasList);
+        }
+        unset($item);
         usort($mapelData, fn ($a, $b) => strcmp($a['nama'], $b['nama']));
 
         return $this->successResponse([
@@ -296,6 +314,7 @@ class MateriController extends Controller
 
         if (!empty($submittedKelasIds)) {
             $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->currentPeriod()
                 ->whereIn('id', $submittedKelasIds)
                 ->whereHas('guruMapel', function ($q) use ($guruId, $mapelId) {
                     $q->where('guru_id', $guruId)
@@ -468,7 +487,14 @@ class MateriController extends Controller
         $validPengampuIds = [];
 
         if (!empty($submittedPengampuIds)) {
+            $existingAttachedIds = $materi->pengampuKelases->pluck('id')->all();
             $validPengampus = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+                ->where(function ($periodQuery) use ($existingAttachedIds) {
+                    $periodQuery->currentPeriod();
+                    if (! empty($existingAttachedIds)) {
+                        $periodQuery->orWhereIn('pengampu_kelas.id', $existingAttachedIds);
+                    }
+                })
                 ->whereIn('id', $submittedPengampuIds)
                 ->whereHas('guruMapel', function ($q) use ($guruId, $targetMapelId) {
                     $q->where('guru_id', $guruId)
@@ -676,7 +702,11 @@ class MateriController extends Controller
     public function siswaIndex(Request $request)
     {
         $siswa = $request->user()?->siswa;
-        $kelas = $siswa?->kelas;
+        $activePeriod = \App\Models\AcademicPeriod::current();
+        $anggotaKelas = $siswa?->anggotaKelases()
+            ?->where('academic_period_id', $activePeriod?->id)
+            ->first();
+        $kelas = $siswa?->kelas ?? $anggotaKelas?->kelas;
         $kelasId = $kelas?->id;
 
         if (!$kelasId) {

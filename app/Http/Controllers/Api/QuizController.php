@@ -17,6 +17,7 @@ use App\Services\QuizAdventureService;
 use App\Services\QuizService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -68,7 +69,12 @@ class QuizController extends Controller
     {
         $guruId = $request->user()?->guru?->id ?? $request->user()?->guru_id;
 
+        if (!$guruId) {
+            return $this->notFoundResponse('Profil guru tidak ditemukan.');
+        }
+
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
             ->get()
             ->map(fn ($pk) => [
@@ -78,6 +84,7 @@ class QuizController extends Controller
                 'tingkatan'         => $pk->kelas?->tingkatan,
                 'mapel_id'          => $pk->guruMapel?->mapel?->id,
                 'nama_mapel'        => $pk->guruMapel?->mapel?->nama_mapel,
+                'mapel_asset'       => (int) ($pk->guruMapel?->mapel?->asset ?? 0),
             ]);
 
         return $this->successResponse($pengampuKelases);
@@ -174,7 +181,7 @@ class QuizController extends Controller
         $validator = Validator::make($request->all(), [
             'judul'                => ['required', 'string', 'max:200'],
             'deskripsi'            => ['nullable', 'string', 'max:1000'],
-            'pengampu_kelas_id'    => ['nullable'],
+            'pengampu_kelas_id'    => ['nullable', 'exists:pengampu_kelas,id'],
             'pengampu_kelas_ids'   => ['nullable', 'array', 'min:1'],
             'pengampu_kelas_ids.*' => ['exists:pengampu_kelas,id'],
             'kesulitan_aktif'      => ['required', 'array', 'min:1', 'max:3'],
@@ -409,8 +416,12 @@ class QuizController extends Controller
             'tipe_soal'     => ['required', 'in:single_choice,multiple_choice,essay,matching'],
             'kesulitan'     => ['required', 'string', 'in:Mudah,Sedang,Sulit'],
             'level'         => ['required', 'string', 'in:Level 1,Level 2,Level 3,Level 4,Level 5,1,2,3,4,5'],
-            'pilihan'       => ['required', 'array', 'min:2', 'max:6'],
-            'kunci_jawaban' => ['required'],
+            'pilihan'       => ['required', 'array'],
+            'pilihan.a'     => ['required', 'string'],
+            'pilihan.b'     => ['required', 'string'],
+            'pilihan.c'     => ['required', 'string'],
+            'pilihan.d'     => ['required', 'string'],
+            'kunci_jawaban' => ['required', 'in:a,b,c,d,A,B,C,D'],
             'bobot'         => ['nullable', 'numeric', 'min:1'],
             'gambar'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
@@ -436,8 +447,6 @@ class QuizController extends Controller
             return $this->errorResponse("Tingkat {$kesulitan} {$levelFormatted} sudah mencapai batas maksimal " . Quiz::MAX_SOAL . " soal.", 422);
         }
 
-        $gambarPath = $this->quizService->handleSoalImageUpload($request);
-
         $pilihanFormatted = [
             'a' => trim((string) $request->input('pilihan.a', '')),
             'b' => trim((string) $request->input('pilihan.b', '')),
@@ -453,12 +462,9 @@ class QuizController extends Controller
             return $this->errorResponse('Pilihan jawaban tidak boleh ada yang sama.', 422);
         }
 
-        $kunci = $validated['kunci_jawaban'];
-        if (is_array($kunci)) {
-            $kunci = strtolower(trim((string) ($kunci[0] ?? 'a')));
-        } else {
-            $kunci = strtolower(trim((string) $kunci));
-        }
+        $gambarPath = $this->quizService->handleSoalImageUpload($request);
+
+        $kunci = strtolower(trim((string) $validated['kunci_jawaban']));
 
         $groupQuizzes = $this->quizService->getGroupQuizzes($quiz);
         $primarySoal = null;
@@ -524,8 +530,12 @@ class QuizController extends Controller
             'tipe_soal'     => ['required', 'in:single_choice,multiple_choice,essay,matching'],
             'kesulitan'     => ['nullable', 'string', 'in:Mudah,Sedang,Sulit'],
             'level'         => ['nullable', 'string', 'in:Level 1,Level 2,Level 3,Level 4,Level 5,1,2,3,4,5'],
-            'pilihan'       => ['required', 'array', 'min:2', 'max:6'],
-            'kunci_jawaban' => ['required'],
+            'pilihan'       => ['required', 'array'],
+            'pilihan.a'     => ['required', 'string'],
+            'pilihan.b'     => ['required', 'string'],
+            'pilihan.c'     => ['required', 'string'],
+            'pilihan.d'     => ['required', 'string'],
+            'kunci_jawaban' => ['required', 'in:a,b,c,d,A,B,C,D'],
             'bobot'         => ['nullable', 'numeric', 'min:1'],
             'gambar'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'hapus_gambar'  => ['nullable', 'boolean'],
@@ -543,12 +553,18 @@ class QuizController extends Controller
         $oldUrutan = $soal->urutan;
         $oldPertanyaan = $soal->pertanyaan;
 
-        if ($request->hasFile('gambar')) {
-            $gambarPath = $request->file('gambar')->store('soals', 'public');
-        } elseif ($request->boolean('hapus_gambar')) {
-            $gambarPath = null;
-        } else {
-            $gambarPath = $oldImage;
+        $targetKesulitan = !empty($validated['kesulitan']) ? $validated['kesulitan'] : $oldKesulitan;
+        $targetLevel = !empty($validated['level'])
+            ? ('Level ' . $this->quizService->parseLevelNumber($validated['level']))
+            : $oldLevel;
+
+        if ($targetKesulitan !== $oldKesulitan || $targetLevel !== $oldLevel) {
+            if (!in_array($targetKesulitan, $quiz->kesulitan_aktif_array)) {
+                return $this->errorResponse("Arc tingkat kesulitan {$targetKesulitan} tidak aktif pada kuis ini.", 422);
+            }
+            if (!$quiz->canAddSoalFor($targetKesulitan, $targetLevel)) {
+                return $this->errorResponse("Tingkat {$targetKesulitan} {$targetLevel} sudah mencapai batas maksimal " . Quiz::MAX_SOAL . " soal.", 422);
+            }
         }
 
         $pilihanFormatted = [
@@ -566,12 +582,15 @@ class QuizController extends Controller
             return $this->errorResponse('Pilihan jawaban (A, B, C, dan D) tidak boleh ada yang sama agar tidak ambigu.', 422);
         }
 
-        $kunci = $validated['kunci_jawaban'];
-        if (is_array($kunci)) {
-            $kunci = strtolower(trim((string) ($kunci[0] ?? 'a')));
+        if ($request->hasFile('gambar')) {
+            $gambarPath = $request->file('gambar')->store('soals', 'public');
+        } elseif ($request->boolean('hapus_gambar')) {
+            $gambarPath = null;
         } else {
-            $kunci = strtolower(trim((string) $kunci));
+            $gambarPath = $oldImage;
         }
+
+        $kunci = strtolower(trim((string) $validated['kunci_jawaban']));
 
         $updateData = [
             'pertanyaan'    => $validated['pertanyaan'],
@@ -580,16 +599,9 @@ class QuizController extends Controller
             'kunci_jawaban' => $kunci,
             'bobot'         => $validated['bobot'] ?? $soal->bobot,
             'gambar'        => $gambarPath,
+            'kesulitan'     => $targetKesulitan,
+            'level'         => $targetLevel,
         ];
-
-        if (!empty($validated['kesulitan'])) {
-            $updateData['kesulitan'] = $validated['kesulitan'];
-        }
-
-        if (!empty($validated['level'])) {
-            $levelNum = $this->quizService->parseLevelNumber($validated['level']);
-            $updateData['level'] = 'Level ' . $levelNum;
-        }
 
         $groupQuizzes = $this->quizService->getGroupQuizzes($quiz);
 
@@ -753,17 +765,58 @@ class QuizController extends Controller
             ];
         });
 
-        // Jika klien meminta mode petualangan (with_planets=1), sertakan planets
+        // Jika klien meminta mode petualangan (with_planets=1), sertakan planets (+ zonas/mission jika planet/mapel dipilih)
         if ($request->boolean('with_planets')) {
             $dbMapels = Mapel::forSiswa($siswa)
                 ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId))
                 ->get();
             $planets = $this->adventureService->buildPlanetsCollection($allQuizzes, $dbMapels);
 
-            return $this->successResponse([
+            $payload = [
                 'quizzes' => $quizzes,
                 'planets' => $planets,
-            ]);
+            ];
+
+            $selectedPlanetSlug = $request->input('planet');
+            $selectedMapelId = $request->input('mapel_id');
+            if ($selectedPlanetSlug || $selectedMapelId) {
+                $selectedPlanet = $selectedPlanetSlug
+                    ? $planets->firstWhere('slug', $selectedPlanetSlug)
+                    : $planets->first(fn ($p) => (int) ($p->mapel_id ?? 0) === (int) $selectedMapelId);
+
+                if ($selectedPlanet) {
+                    $planetQuizzes = $allQuizzes->filter(function ($q) use ($selectedPlanet) {
+                        $mapelId = $q->pengampuKelas?->guruMapel?->mapel_id
+                            ?? $q->pengampuKelases->first()?->guruMapel?->mapel_id;
+                        return (int) $mapelId === (int) ($selectedPlanet->mapel_id ?? 0);
+                    })->values();
+
+                    $zonas = $this->adventureService->buildPlanetZonas($planetQuizzes, $siswa);
+                    $completedCount = $zonas->where('status', 'selesai')->count();
+                    $progresSektor = $zonas->isNotEmpty()
+                        ? (int) round(($completedCount / $zonas->count()) * 100)
+                        : 0;
+
+                    $energi = (int) SiswaPower::where('siswa_id', $siswa->id)
+                        ->whereHas('power', fn ($q) => $q->where('is_active', true))
+                        ->sum('jumlah');
+
+                    $totalXpSiswa = (int) round((float) Nilai::where('siswa_id', $siswa->id)
+                        ->whereNotNull('quiz_id')
+                        ->where('status', 'selesai')
+                        ->sum('nilai'));
+
+                    $payload['selected_planet'] = $selectedPlanet;
+                    $payload['zonas'] = $zonas;
+                    $payload['progres_sektor'] = $progresSektor;
+                    $payload['energi'] = $energi;
+                    $payload['xp'] = $totalXpSiswa;
+                    $payload['xp_formatted'] = number_format($totalXpSiswa, 0, ',', '.');
+                    $payload['tips'] = $selectedPlanet->tips ?? null;
+                }
+            }
+
+            return $this->successResponse($payload);
         }
 
         return $this->successResponse($quizzes);
@@ -1135,7 +1188,7 @@ class QuizController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'jawaban' => ['required', 'array'],
+            'jawaban' => ['nullable', 'array'],
             'durasi'  => ['nullable'],
             'arc'     => ['nullable', 'string'],
             'level'   => ['nullable'],
@@ -1241,6 +1294,10 @@ class QuizController extends Controller
                     );
                 } else {
                     $jumlahSalah++;
+                    $power = $existingAns?->power;
+                    $bobotSoal = (float) ($soal->bobot ?: 10);
+                    $poinDiperoleh = Menjawab::hitungPoin($bobotSoal, false, $power);
+
                     Menjawab::updateOrCreate(
                         [
                             'soal_id'  => $soal->id,
@@ -1250,7 +1307,7 @@ class QuizController extends Controller
                             'jawaban_dipilih' => '-',
                             'benar'           => false,
                             'power_id'        => $existingAns?->power_id,
-                            'poin_diperoleh'  => 0,
+                            'poin_diperoleh'  => $poinDiperoleh,
                             'koin_diklaim'    => true,
                         ]
                     );
@@ -1262,8 +1319,9 @@ class QuizController extends Controller
             }
         });
 
+        $durasiCacheKey = "quiz_durasi:{$quiz->id}:{$siswa->id}";
         $durasiDetik = $this->quizService->parseDurationToSeconds($request->input('durasi', 0));
-        $prevDurasi = (int) ($existing?->durasi ?? 0);
+        $prevDurasi = max((int) ($existing?->durasi ?? 0), (int) Cache::get($durasiCacheKey, 0));
         $totalDurasi = $prevDurasi + $durasiDetik;
 
         $journeyAfter = $this->adventureService->buildQuizAdventureJourney($quiz, $siswa);
@@ -1301,7 +1359,23 @@ class QuizController extends Controller
         }
 
         $totalPoinSiswa = max(0.0, $skorDidapatRaw);
-        $nilaiAkhir = $totalBobot > 0 ? min(100, round(($totalPoinSiswa / $totalBobot) * 100, 2)) : 0;
+        $nilaiAkhir = $totalBobot > 0 ? min(100, round(($totalPoinSiswa / $totalBobot) * 100, 2)) : 100;
+
+        // Hitung skor khusus level yang baru diselesaikan (untuk respons intermediate level)
+        $levelBobot = (float) $soalsToProcess->sum(fn ($s) => (float) ($s->bobot ?: 10));
+        $levelSkorRaw = 0.0;
+        foreach ($soalsToProcess as $soal) {
+            $bobot = (float) ($soal->bobot ?: 10);
+            $ans = $menjawabSemua->get($soal->id);
+            if ($ans) {
+                if ($ans->power_id !== null || (float) $ans->poin_diperoleh != 0.0 || !$ans->benar) {
+                    $levelSkorRaw += (float) $ans->poin_diperoleh;
+                } else {
+                    $levelSkorRaw += $bobot;
+                }
+            }
+        }
+        $nilaiLevel = $levelBobot > 0 ? min(100, round((max(0.0, $levelSkorRaw) / $levelBobot) * 100, 2)) : 100;
 
         $nilaiRecord = null;
         if ($isFullQuizSubmit) {
@@ -1316,18 +1390,26 @@ class QuizController extends Controller
                     'status' => 'selesai',
                 ]
             );
+            Cache::forget($durasiCacheKey);
 
             if (!$existing || $existing->status !== 'selesai') {
                 $this->quizService->notifyGuruQuizCompleted($quiz, $siswa, $user->name, [
                     'nilai' => $nilaiRecord->nilai,
                 ]);
             }
+        } else {
+            Cache::put($durasiCacheKey, $totalDurasi, now()->addDays(7));
         }
+
+        $nilaiResponse = $isFullQuizSubmit
+            ? ($nilaiRecord ? $nilaiRecord->nilai : $nilaiAkhir)
+            : $nilaiLevel;
 
         return $this->successResponse([
             'is_quiz_completed' => $isFullQuizSubmit,
-            'nilai'             => $nilaiRecord ? $nilaiRecord->nilai : $nilaiAkhir,
-            'bintang'           => Quiz::hitungBintang((float) ($nilaiRecord ? $nilaiRecord->nilai : $nilaiAkhir)),
+            'nilai'             => $nilaiResponse,
+            'nilai_kumulatif'   => $nilaiAkhir,
+            'bintang'           => Quiz::hitungBintang((float) $nilaiResponse),
             'total_soal'        => $soalsToProcess->count(),
             'jumlah_benar'      => $jumlahBenar,
             'jumlah_salah'      => $jumlahSalah,

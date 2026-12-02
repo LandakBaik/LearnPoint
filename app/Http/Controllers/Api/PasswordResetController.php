@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\OtpDeliveryException;
 use App\Http\Controllers\Controller;
 use App\Models\PasswordOtp;
+use App\Models\Siswa;
 use App\Models\User;
 use App\Services\PasswordOtpService;
 use Illuminate\Http\Request;
@@ -16,13 +17,13 @@ class PasswordResetController extends Controller
 {
     public function requestOtp(Request $request, PasswordOtpService $otpService)
     {
-        $nis = trim((string) $request->input('nis', ''));
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('nis', '')));
 
-        $validator = Validator::make(['nis' => $nis], [
-            'nis' => ['required', 'string', 'max:30'],
+        $validator = Validator::make(['identifier' => $identifier], [
+            'identifier' => ['required', 'string', 'max:255'],
         ], [
-            'nis.required' => 'NIS siswa wajib diisi.',
-            'nis.max' => 'NIS maksimal 30 karakter.',
+            'identifier.required' => 'NIS siswa atau email Google tertaut wajib diisi.',
+            'identifier.max' => 'Input maksimal 255 karakter.',
         ]);
 
         if ($validator->fails()) {
@@ -36,17 +37,14 @@ class PasswordResetController extends Controller
             return $this->errorResponse("Terlalu banyak permintaan. Coba lagi dalam {$seconds} detik.", 429);
         }
 
-        $user = User::with('siswa')
-            ->where('username', $nis)
-            ->where('role', 'siswa')
-            ->first();
+        $user = $this->findSiswaUser($identifier);
 
         if (! $user || ! $user->siswa) {
             RateLimiter::hit($ipKey, 600);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Akun siswa dengan NIS tersebut tidak ditemukan. Silakan hubungi admin sekolah untuk bantuan.',
+                'message' => 'Akun siswa dengan NIS atau email tersebut tidak ditemukan. Silakan hubungi admin sekolah untuk bantuan.',
                 'data' => [
                     'contact_admin' => true,
                     'reason' => 'not_found',
@@ -104,14 +102,14 @@ class PasswordResetController extends Controller
 
     public function verifyOtp(Request $request)
     {
-        $nis = trim((string) $request->input('nis', ''));
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('nis', '')));
         $otpInput = trim((string) $request->input('otp', ''));
 
-        $validator = Validator::make(['nis' => $nis, 'otp' => $otpInput], [
-            'nis' => ['required', 'string', 'max:30'],
+        $validator = Validator::make(['identifier' => $identifier, 'otp' => $otpInput], [
+            'identifier' => ['required', 'string', 'max:255'],
             'otp' => ['required', 'digits:6'],
         ], [
-            'nis.required' => 'NIS siswa wajib diisi.',
+            'identifier.required' => 'NIS siswa atau email Google tertaut wajib diisi.',
             'otp.required' => 'Kode OTP wajib diisi.',
             'otp.digits' => 'Kode OTP harus terdiri dari 6 digit angka.',
         ]);
@@ -120,10 +118,7 @@ class PasswordResetController extends Controller
             return $this->validationErrorResponse($validator->errors());
         }
 
-        $user = User::with('siswa')
-            ->where('username', $nis)
-            ->where('role', 'siswa')
-            ->first();
+        $user = $this->findSiswaUser($identifier);
 
         $otp = $user?->siswa
             ? PasswordOtp::where('siswa_id', $user->siswa->id)
@@ -151,20 +146,20 @@ class PasswordResetController extends Controller
 
     public function reset(Request $request)
     {
-        $nis = trim((string) $request->input('nis', ''));
+        $identifier = trim((string) ($request->input('identifier') ?? $request->input('nis', '')));
         $otpInput = trim((string) $request->input('otp', ''));
 
         $validator = Validator::make([
-            'nis' => $nis,
+            'identifier' => $identifier,
             'otp' => $otpInput,
             'password' => $request->input('password'),
             'password_confirmation' => $request->input('password_confirmation'),
         ], [
-            'nis' => ['required', 'string', 'max:30'],
+            'identifier' => ['required', 'string', 'max:255'],
             'otp' => ['required', 'digits:6'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ], [
-            'nis.required' => 'NIS siswa wajib diisi.',
+            'identifier.required' => 'NIS siswa atau email Google tertaut wajib diisi.',
             'otp.required' => 'Kode OTP wajib diisi.',
             'otp.digits' => 'Kode OTP harus terdiri dari 6 digit angka.',
             'password.required' => 'Kata sandi baru wajib diisi.',
@@ -176,10 +171,7 @@ class PasswordResetController extends Controller
             return $this->validationErrorResponse($validator->errors());
         }
 
-        $user = User::with('siswa')
-            ->where('username', $nis)
-            ->where('role', 'siswa')
-            ->first();
+        $user = $this->findSiswaUser($identifier);
 
         $otp = $user?->siswa
             ? PasswordOtp::where('siswa_id', $user->siswa->id)
@@ -209,5 +201,32 @@ class PasswordResetController extends Controller
         RateLimiter::clear('password-otp-cooldown:'.$user->username);
 
         return $this->successResponse(null, 'Kata sandi berhasil diubah. Silakan masuk kembali menggunakan kata sandi baru.');
+    }
+
+    private function findSiswaUser(string $identifier): ?User
+    {
+        if (str_contains($identifier, '@')) {
+            $normalizedEmail = mb_strtolower($identifier);
+            $siswa = Siswa::where('email_google', $normalizedEmail)
+                ->whereNotNull('email_google_verified_at')
+                ->first();
+
+            if ($siswa) {
+                return User::with('siswa')
+                    ->where('siswa_id', $siswa->id)
+                    ->where('role', 'siswa')
+                    ->first();
+            }
+
+            return User::with('siswa')
+                ->where('email', $normalizedEmail)
+                ->where('role', 'siswa')
+                ->first();
+        }
+
+        return User::with('siswa')
+            ->where('username', $identifier)
+            ->where('role', 'siswa')
+            ->first();
     }
 }

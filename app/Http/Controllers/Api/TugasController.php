@@ -31,8 +31,8 @@ class TugasController extends Controller
         }
 
         $query = Tugas::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas', 'soals'])
-            ->whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId);
+            ->whereHas('pengampuKelas', function ($q) use ($guruId) {
+                $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
             })
             ->withCount([
                 'soals',
@@ -44,6 +44,12 @@ class TugasController extends Controller
 
         if ($request->filled('search')) {
             $query->where('judul', 'like', '%' . $request->search . '%');
+        }
+
+        if ($request->filled('tingkatan')) {
+            $query->whereHas('pengampuKelas.kelas', function ($q) use ($request) {
+                $q->where('tingkatan', $request->tingkatan);
+            });
         }
 
         if ($request->filled('kelas_id')) {
@@ -62,7 +68,28 @@ class TugasController extends Controller
             $query->where('tipe', $request->tipe);
         }
 
-        $tugases = $query->latest()->get()->map(function ($item) {
+        if ($request->filled('status')) {
+            match ($request->input('status')) {
+                'aktif' => $query->where('deadline', '>=', now()),
+                'selesai' => $query->where('deadline', '<', now()),
+                'deadline_terdekat' => $query->where('deadline', '>=', now())->where('deadline', '<=', now()->addHours(24)),
+                'perlu_dinilai' => $query->whereHas('nilais', fn ($q) => $q->whereNull('nilai')),
+                default => null,
+            };
+        }
+
+        match ($request->input('sort', 'terbaru')) {
+            'terlama' => $query->oldest(),
+            'deadline' => $query->orderBy('deadline', 'asc'),
+            'judul_asc' => $query->orderBy('judul', 'asc'),
+            'judul_desc' => $query->orderBy('judul', 'desc'),
+            default => $query->latest(),
+        };
+
+        $tugasesRaw = $query->get();
+        $tugasIds = $tugasesRaw->pluck('id');
+
+        $tugases = $tugasesRaw->map(function ($item) {
             $deadlineCarbon = $item->deadline ? Carbon::parse($item->deadline) : null;
             return [
                 'id'                         => $item->id,
@@ -92,11 +119,9 @@ class TugasController extends Controller
         $totalSelesai = $totalTugas - $totalAktif;
         $deadlineTerdekat = $tugases->where('is_deadline_near', true)->count();
 
-        $perluDinilai = Nilai::whereNull('nilai')
-            ->whereHas('tugas.pengampuKelas.guruMapel', function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId);
-            })
-            ->count();
+        $perluDinilai = $tugasIds->isNotEmpty()
+            ? Nilai::whereNull('nilai')->whereIn('tugas_id', $tugasIds)->count()
+            : 0;
 
         return $this->successResponse([
             'statistics' => [
@@ -124,6 +149,7 @@ class TugasController extends Controller
             'guruMapel.mapel',
             'kelas'
         ])
+            ->currentPeriod()
             ->whereHas('guruMapel', function ($q) use ($guruId) {
                 $q->where('guru_id', $guruId);
             })
@@ -172,14 +198,6 @@ class TugasController extends Controller
         $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
         $targetAgama = $mapel?->target_agama;
 
-        $siswas = $kelas
-            ? $kelas->siswas()
-            ->wherePivot('academic_period_id', $periodId)
-            ->when(filled($targetAgama), fn($q) => $q->where('siswas.agama', $targetAgama))
-            ->orderBy('siswas.nama_siswa')
-            ->get()
-            : collect();
-
         $pengumpulansRaw = Nilai::with('siswa')
             ->where('tugas_id', $tugas->id)
             ->orderByDesc('id')
@@ -188,6 +206,28 @@ class TugasController extends Controller
         $pengumpulanBySiswa = $pengumpulansRaw
             ->unique('siswa_id')
             ->keyBy('siswa_id');
+
+        $siswaIdsWithNilai = $pengumpulanBySiswa->keys()->all();
+        $excludedStatuses = ((int) $periodId === (int) AcademicPeriod::currentId())
+            ? ['nonaktif', 'lulus', 'pindah']
+            : ['nonaktif', 'pindah'];
+
+        $siswas = $kelas
+            ? $kelas->siswas()
+            ->wherePivot('academic_period_id', $periodId)
+            ->when(filled($targetAgama), fn($q) => $q->where('siswas.agama', $targetAgama))
+            ->where(function ($q) use ($excludedStatuses, $siswaIdsWithNilai) {
+                $q->where(function ($activeQ) use ($excludedStatuses) {
+                    $activeQ->whereNull('siswas.status')
+                        ->orWhereNotIn('siswas.status', $excludedStatuses);
+                });
+                if (! empty($siswaIdsWithNilai)) {
+                    $q->orWhereIn('siswas.id', $siswaIdsWithNilai);
+                }
+            })
+            ->orderBy('siswas.nama_siswa')
+            ->get()
+            : collect();
 
         $deadline = $tugas->deadline ? Carbon::parse($tugas->deadline) : null;
 
@@ -398,11 +438,12 @@ class TugasController extends Controller
         $rules = [
             'judul'               => ['required', 'string', 'max:200'],
             'deskripsi'           => ['nullable', 'string'],
-            'deadline'            => $isUpdate ? ['required', 'date'] : ['required', 'date'],
+            'deadline'            => $isUpdate ? ['required', 'date'] : ['required', 'date', 'after:now'],
             'tipe'                => ['required', 'in:upload,pilihan_ganda'],
             'pengampu_kelas_id'   => ['nullable'],
             'pengampu_kelas_ids'  => ['nullable', 'array', 'min:1'],
             'file_tugas_input'    => ['nullable', 'file', 'mimes:pdf,docx,jpg,jpeg,png', 'max:10240'],
+            'lampiran_tugas'      => ['nullable', 'file', 'mimes:pdf,docx,jpg,jpeg,png', 'max:10240'],
             'soal'                => ['required_if:tipe,pilihan_ganda', 'array', 'min:1'],
             'soal.*.id'           => ['nullable', 'integer'],
             'soal.*.pertanyaan'   => ['required_if:tipe,pilihan_ganda', 'string'],
@@ -461,18 +502,35 @@ class TugasController extends Controller
     }
 
     /**
+     * Unggah gambar soal sekali saja agar dapat dipakai bersama pada tugas multi-kelas.
+     */
+    private function uploadGambarSoalSekali(Request $request): array
+    {
+        $paths = [];
+        foreach ($request->input('soal', []) as $originalKey => $item) {
+            $gambarBaru = $request->file("soal.$originalKey.gambar");
+            if ($gambarBaru) {
+                $paths[$originalKey] = $gambarBaru->store('gambar_soal', 'public');
+            }
+        }
+
+        return $paths;
+    }
+
+    /**
      * Helper menyimpan butir soal pilihan ganda tugas.
      */
-    private function simpanSoal(Tugas $tugas, Request $request): void
+    private function simpanSoal(Tugas $tugas, Request $request, array $gambarTerupload = []): void
     {
         if ($tugas->tipe !== 'pilihan_ganda') {
             $soalsLama = Soal::where('tugas_id', $tugas->id)->get();
-            foreach ($soalsLama as $soalLama) {
-                if ($soalLama->gambar && Storage::disk('public')->exists($soalLama->gambar)) {
-                    Storage::disk('public')->delete($soalLama->gambar);
+            $gambarLamaList = $soalsLama->pluck('gambar')->filter()->unique()->values();
+            Soal::where('tugas_id', $tugas->id)->delete();
+            foreach ($gambarLamaList as $gambarPath) {
+                if (! Soal::where('gambar', $gambarPath)->exists() && Storage::disk('public')->exists($gambarPath)) {
+                    Storage::disk('public')->delete($gambarPath);
                 }
             }
-            Soal::where('tugas_id', $tugas->id)->delete();
             return;
         }
 
@@ -502,10 +560,15 @@ class TugasController extends Controller
                 : null;
 
             $gambarPath = $soal?->gambar;
-            $gambarBaru = $request->file("soal.$originalKey.gambar");
-
-            if ($gambarBaru) {
-                $gambarPath = $gambarBaru->store('gambar_soal', 'public');
+            $hasGambarBaru = array_key_exists($originalKey, $gambarTerupload);
+            if ($hasGambarBaru) {
+                $gambarPath = $gambarTerupload[$originalKey];
+            } else {
+                $gambarBaru = $request->file("soal.$originalKey.gambar");
+                if ($gambarBaru) {
+                    $gambarPath = $gambarBaru->store('gambar_soal', 'public');
+                    $hasGambarBaru = true;
+                }
             }
 
             $payload = [
@@ -524,7 +587,13 @@ class TugasController extends Controller
             if ($soal) {
                 $gambarLama = $soal->gambar;
                 $soal->update($payload);
-                if ($gambarBaru && $gambarLama && $gambarLama !== $gambarPath && Storage::disk('public')->exists($gambarLama)) {
+                if (
+                    $hasGambarBaru
+                    && $gambarLama
+                    && $gambarLama !== $gambarPath
+                    && ! Soal::where('gambar', $gambarLama)->exists()
+                    && Storage::disk('public')->exists($gambarLama)
+                ) {
                     Storage::disk('public')->delete($gambarLama);
                 }
             } else {
@@ -539,10 +608,11 @@ class TugasController extends Controller
             ->get();
 
         foreach ($soalYangDihapus as $soal) {
-            if ($soal->gambar && Storage::disk('public')->exists($soal->gambar)) {
-                Storage::disk('public')->delete($soal->gambar);
-            }
+            $gambarPath = $soal->gambar;
             $soal->delete();
+            if ($gambarPath && ! Soal::where('gambar', $gambarPath)->exists() && Storage::disk('public')->exists($gambarPath)) {
+                Storage::disk('public')->delete($gambarPath);
+            }
         }
     }
 
@@ -570,6 +640,7 @@ class TugasController extends Controller
 
         $pengampuIds = array_values(array_unique(array_map('intval', (array) $rawPengampu)));
         $pengampus = PengampuKelas::with('guruMapel.mapel')
+            ->currentPeriod()
             ->whereIn('id', $pengampuIds)
             ->whereHas('guruMapel', function ($q) use ($guruId) {
                 $q->where('guru_id', $guruId);
@@ -577,7 +648,7 @@ class TugasController extends Controller
             ->get();
 
         if ($pengampus->count() !== count($pengampuIds)) {
-            return $this->forbiddenResponse('Kelas/Mapel tidak valid atau bukan wewenang Anda.');
+            return $this->forbiddenResponse('Kelas/Mapel tidak valid atau bukan wewenang Anda pada periode akademik aktif.');
         }
 
         if ($pengampus->pluck('guru_mapel_id')->unique()->count() > 1) {
@@ -586,13 +657,18 @@ class TugasController extends Controller
             ]);
         }
 
+        $uploadedAttachment = $request->file('file_tugas_input') ?? $request->file('lampiran_tugas');
         $filePath = null;
-        if ($request->input('tipe') === 'upload' && $request->hasFile('file_tugas_input')) {
-            $filePath = $request->file('file_tugas_input')->store('lampiran_tugas', 'local');
+        if ($request->input('tipe') === 'upload' && $uploadedAttachment) {
+            $filePath = $uploadedAttachment->store('lampiran_tugas', 'local');
         }
 
+        $gambarSoalTerupload = $request->input('tipe') === 'pilihan_ganda'
+            ? $this->uploadGambarSoalSekali($request)
+            : [];
+
         try {
-            $hasilTugas = DB::transaction(function () use ($request, $filePath, $pengampus) {
+            $hasilTugas = DB::transaction(function () use ($request, $filePath, $pengampus, $gambarSoalTerupload) {
                 $hasil = collect();
                 foreach ($pengampus as $pengampu) {
                     $tugas = Tugas::create([
@@ -604,7 +680,7 @@ class TugasController extends Controller
                         'pengampu_kelas_id' => $pengampu->id,
                     ]);
 
-                    $this->simpanSoal($tugas, $request);
+                    $this->simpanSoal($tugas, $request, $gambarSoalTerupload);
 
                     $hasil->push([
                         'tugas'    => $tugas->load('soals'),
@@ -616,6 +692,11 @@ class TugasController extends Controller
         } catch (\Throwable $e) {
             if ($filePath && Storage::disk('local')->exists($filePath)) {
                 Storage::disk('local')->delete($filePath);
+            }
+            foreach ($gambarSoalTerupload as $gambarPath) {
+                if ($gambarPath && Storage::disk('public')->exists($gambarPath)) {
+                    Storage::disk('public')->delete($gambarPath);
+                }
             }
             throw $e;
         }
@@ -680,21 +761,34 @@ class TugasController extends Controller
 
         $pengampuKelasId = (int) ($request->input('pengampu_kelas_id') ?? $tugas->pengampu_kelas_id);
         $pengampu = PengampuKelas::where('id', $pengampuKelasId)
+            ->where(function ($q) use ($tugas) {
+                $q->currentPeriod()->orWhere('pengampu_kelas.id', $tugas->pengampu_kelas_id);
+            })
             ->whereHas('guruMapel', fn($q) => $q->where('guru_id', $guruId))
             ->first();
 
         if (!$pengampu) {
-            return $this->forbiddenResponse('Kelas atau mata pelajaran bukan wewenang Anda.');
+            return $this->forbiddenResponse('Kelas atau mata pelajaran bukan wewenang Anda pada periode akademik aktif.');
         }
 
         $fileLama = $tugas->file_lampiran;
         $fileBaru = null;
+        $uploadedAttachment = $request->file('file_tugas_input') ?? $request->file('lampiran_tugas');
+        $hapusLampiran = $request->boolean('hapus_lampiran');
 
-        if ($request->input('tipe') === 'upload' && $request->hasFile('file_tugas_input')) {
-            $fileBaru = $request->file('file_tugas_input')->store('lampiran_tugas', 'local');
+        if ($request->input('tipe') === 'upload' && $uploadedAttachment) {
+            $fileBaru = $uploadedAttachment->store('lampiran_tugas', 'local');
         }
 
-        $filePath = $fileBaru ?? ($request->input('tipe') === 'upload' ? $fileLama : null);
+        if ($request->input('tipe') !== 'upload') {
+            $filePath = null;
+        } elseif ($fileBaru) {
+            $filePath = $fileBaru;
+        } elseif ($hapusLampiran) {
+            $filePath = null;
+        } else {
+            $filePath = $fileLama;
+        }
 
         try {
             DB::transaction(function () use ($request, $tugas, $filePath, $pengampuKelasId) {
@@ -848,7 +942,9 @@ class TugasController extends Controller
     {
         $siswa = $request->user()?->siswa;
 
-        $kelas = $siswa?->kelas;
+        $activePeriod = AcademicPeriod::current();
+        $kelas = $siswa?->kelas
+            ?? $siswa?->anggotaKelases()?->where('academic_period_id', $activePeriod?->id)->first()?->kelas;
 
         $kelasId = $kelas?->id;
 
@@ -865,7 +961,7 @@ class TugasController extends Controller
         ])
             ->withCount('soals')
             ->whereHas('pengampuKelas', function ($query) use ($kelasId, $siswa) {
-                $query->where('kelas_id', $kelasId)->forSiswa($siswa);
+                $query->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa);
             })
             ->latest()
             ->get()

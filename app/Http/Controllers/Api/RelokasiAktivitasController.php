@@ -27,6 +27,7 @@ class RelokasiAktivitasController extends Controller
         }
 
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
             ->get()
             ->sortBy(fn ($pk) => ($pk->guruMapel?->mapel?->nama_mapel ?? '') . ' ' . ($pk->kelas?->nama_kelas ?? ''))
@@ -34,7 +35,9 @@ class RelokasiAktivitasController extends Controller
 
         $tugases = Tugas::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
             ->withCount(['soals', 'nilais'])
-            ->whereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('guru_id', $guruId))
+            ->whereHas('pengampuKelas', function ($q) use ($guruId) {
+                $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })
             ->latest()
             ->get()
             ->map(fn (Tugas $t) => [
@@ -59,8 +62,11 @@ class RelokasiAktivitasController extends Controller
         $quizzes = Quiz::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
             ->withCount(['soals', 'nilais'])
             ->where(function ($outer) use ($guruId) {
-                $outer->whereHas('pengampuKelases.guruMapel', fn ($q) => $q->where('guru_id', $guruId))
-                    ->orWhereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('guru_id', $guruId));
+                $outer->whereHas('pengampuKelases', function ($q) use ($guruId) {
+                    $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                })->orWhereHas('pengampuKelas', function ($q) use ($guruId) {
+                    $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                });
             })
             ->latest()
             ->get()
@@ -85,7 +91,9 @@ class RelokasiAktivitasController extends Controller
 
         $ujians = Ujian::with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
             ->withCount(['soals', 'seleksiUjians'])
-            ->whereHas('pengampuKelas.guruMapel', fn ($q) => $q->where('guru_id', $guruId))
+            ->whereHas('pengampuKelas', function ($q) use ($guruId) {
+                $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })
             ->latest()
             ->get()
             ->map(fn (Ujian $u) => [
@@ -107,35 +115,34 @@ class RelokasiAktivitasController extends Controller
                 'timestamp'         => $u->created_at?->timestamp ?? 0,
             ]);
 
-        $materis = Materi::with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
-            ->where(function ($q) use ($guruId) {
-                $q->where('guru_id', $guruId)
-                    ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                    ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        $materis = Materi::with([
+            'guruMapel.mapel',
+            'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+        ])
+            ->whereHas('pengampuKelases', function ($q) use ($guruId) {
+                $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
             })
             ->latest()
             ->get()
-            ->map(function (Materi $m) {
-                $firstPk = $m->pengampuKelases->first();
-                $kelasNames = $m->pengampuKelases->map(fn ($pk) => $pk->kelas?->nama_kelas)->filter()->unique()->implode(', ');
-                return [
-                    'uid'               => 'materi-' . $m->id,
+            ->flatMap(function (Materi $m) {
+                return $m->pengampuKelases->map(fn ($pk) => [
+                    'uid'               => 'materi-' . $m->id . '-pk-' . $pk->id,
                     'id'                => $m->id,
                     'jenis'             => 'materi',
                     'jenis_label'       => 'Materi Pembelajaran',
                     'badge_color'       => 'blue',
                     'judul'             => $m->judul,
-                    'pengampu_kelas_id' => $firstPk?->id,
-                    'mapel_id'          => $m->guruMapel?->mapel_id ?? $firstPk?->guruMapel?->mapel_id,
-                    'mapel_nama'        => $m->guruMapel?->mapel?->nama_mapel ?? $firstPk?->guruMapel?->mapel?->nama_mapel ?? '-',
-                    'kelas_id'          => $firstPk?->kelas_id,
-                    'kelas_nama'        => $kelasNames !== '' ? $kelasNames : '-',
-                    'tingkatan'         => $firstPk?->kelas?->tingkatan ?? '-',
+                    'pengampu_kelas_id' => $pk->id,
+                    'mapel_id'          => $pk->guruMapel?->mapel_id ?? $m->guruMapel?->mapel_id,
+                    'mapel_nama'        => $pk->guruMapel?->mapel?->nama_mapel ?? $m->guruMapel?->mapel?->nama_mapel ?? '-',
+                    'kelas_id'          => $pk->kelas_id,
+                    'kelas_nama'        => $pk->kelas?->nama_kelas ?? '-',
+                    'tingkatan'         => $pk->kelas?->tingkatan ?? '-',
                     'soal_count'        => 0,
                     'submission_count'  => 0,
                     'created_at'        => $m->created_at?->format('d M Y, H:i'),
                     'timestamp'         => $m->created_at?->timestamp ?? 0,
-                ];
+                ]);
             });
 
         $allActivities = collect()
@@ -184,6 +191,7 @@ class RelokasiAktivitasController extends Controller
         $validator = Validator::make($request->all(), [
             'jenis'                    => ['required', 'in:tugas,quiz,ujian,materi'],
             'aktivitas_id'             => ['required', 'integer'],
+            'source_pengampu_kelas_id' => ['nullable', 'integer', 'exists:pengampu_kelas,id'],
             'target_pengampu_kelas_id' => ['required', 'exists:pengampu_kelas,id'],
             'aksi'                     => ['required', 'in:pindah_aman,pindah_reset,salin'],
         ]);
@@ -194,10 +202,11 @@ class RelokasiAktivitasController extends Controller
 
         $validated = $validator->validated();
         $targetPk = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->find($validated['target_pengampu_kelas_id']);
 
         if (!$targetPk) {
-            return $this->notFoundResponse('Kelas pengampu tujuan tidak ditemukan.');
+            return $this->notFoundResponse('Kelas pengampu tujuan tidak ditemukan pada periode akademik aktif.');
         }
 
         try {
@@ -206,7 +215,8 @@ class RelokasiAktivitasController extends Controller
                 (int) $validated['aktivitas_id'],
                 $targetPk,
                 $validated['aksi'],
-                (int) $guruId
+                (int) $guruId,
+                isset($validated['source_pengampu_kelas_id']) ? (int) $validated['source_pengampu_kelas_id'] : null
             );
 
             return $this->successResponse($result, $result['message']);

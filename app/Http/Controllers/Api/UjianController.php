@@ -43,13 +43,18 @@ class UjianController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
+        // Sinkronisasi status seluruh ujian milik guru pada periode aktif terlebih dahulu
+        Ujian::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        })->whereIn('status', ['scheduled', 'published'])->get()->each(fn ($u) => $u->sinkronisasiStatus());
+
         $query = Ujian::with([
             'pengampuKelas.guruMapel.mapel',
             'pengampuKelas.kelas',
         ])
         ->withCount(['soals', 'seleksiUjians'])
-        ->whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId);
+        ->whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
         });
 
         if ($request->filled('search')) {
@@ -66,13 +71,11 @@ class UjianController extends Controller
 
         if ($request->has('is_archived')) {
             $query->where('is_archived', $request->boolean('is_archived'));
+        } else {
+            $query->where(fn ($q) => $q->where('is_archived', false)->orWhereNull('is_archived'));
         }
 
         $ujians = $query->latest()->paginate((int) $request->query('per_page', 15));
-
-        foreach ($ujians as $u) {
-            $u->sinkronisasiStatus();
-        }
 
         return $this->successResponse($ujians);
     }
@@ -87,8 +90,8 @@ class UjianController extends Controller
             return $this->notFoundResponse('Profil guru tidak ditemukan.');
         }
 
-        $ujians = Ujian::whereHas('pengampuKelas.guruMapel', function ($query) use ($guruId) {
-            $query->where('guru_id', $guruId);
+        $ujians = Ujian::whereHas('pengampuKelas', function ($query) use ($guruId) {
+            $query->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
         })->get();
 
         $ujians->each(fn ($ujian) => $ujian->sinkronisasiStatus());
@@ -130,8 +133,12 @@ class UjianController extends Controller
     public function guruOptions(Request $request)
     {
         $guruId = $request->user()?->guru?->id ?? $request->user()?->guru_id;
+        if (!$guruId) {
+            return $this->notFoundResponse('Profil guru tidak ditemukan.');
+        }
 
         $pengampuKelases = PengampuKelas::with(['guruMapel.mapel', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', function ($q) use ($guruId) {
                 $q->where('guru_id', $guruId);
             })
@@ -273,6 +280,7 @@ class UjianController extends Controller
 
         $pengampuIds = array_values(array_unique(array_map('intval', (array) $rawPengampu)));
         $pengampuKelases = PengampuKelas::with('guruMapel.mapel')
+            ->currentPeriod()
             ->whereIn('id', $pengampuIds)
             ->whereHas('guruMapel', function ($q) use ($guruId) {
                 $q->where('guru_id', $guruId);
@@ -280,7 +288,13 @@ class UjianController extends Controller
             ->get();
 
         if ($pengampuKelases->count() !== count($pengampuIds)) {
-            return $this->forbiddenResponse('Kelas pengampu tidak valid.');
+            return $this->forbiddenResponse('Kelas pengampu tidak valid atau bukan milik periode akademik aktif.');
+        }
+
+        if ($pengampuKelases->pluck('guruMapel.mapel_id')->filter()->unique()->count() > 1) {
+            return $this->validationErrorResponse([
+                'pengampu_kelas_ids' => ['Semua kelas target dalam satu ujian harus berasal dari mata pelajaran yang sama.'],
+            ]);
         }
 
         $action = $request->input('action', 'draft');
@@ -420,6 +434,66 @@ class UjianController extends Controller
             return $this->forbiddenResponse('Ujian yang sedang dipublikasikan/berlangsung tidak dapat diedit secara langsung.');
         }
 
+        // Cabang khusus Mode Edit Bobot (ujian unpublished / completed)
+        if ($ujian->hanyaBisaEditBobot()) {
+            $bobotValidator = Validator::make($request->all(), [
+                'tampilkan_nilai'    => ['nullable', 'boolean'],
+                'soals'              => ['required', 'array', 'min:1'],
+                'soals.*.kesulitan'  => ['nullable', 'in:0,1,2,3'],
+                'soals.*.bobot'      => ['required', 'numeric', 'min:0'],
+            ]);
+
+            if ($bobotValidator->fails()) {
+                return $this->validationErrorResponse($bobotValidator->errors());
+            }
+
+            $totalBobotAktif = collect($request->input('soals', []))->sum(function ($item) {
+                $kesulitan = isset($item['kesulitan']) ? (int) $item['kesulitan'] : 1;
+                return $kesulitan === 0 ? 0 : (float) ($item['bobot'] ?? 0);
+            });
+
+            if (abs($totalBobotAktif - 100) > 0.01) {
+                return $this->validationErrorResponse([
+                    'soals' => ['Total bobot soal aktif harus tepat 100.'],
+                ]);
+            }
+
+            $grupUjians = $ujian->id_grup_ujian
+                ? Ujian::with('soals')->where('id_grup_ujian', $ujian->id_grup_ujian)->get()
+                : collect([$ujian->load('soals')]);
+
+            DB::transaction(function () use ($request, $grupUjians) {
+                foreach ($grupUjians as $anggotaUjian) {
+                    if ($request->has('tampilkan_nilai')) {
+                        $anggotaUjian->update(['tampilkan_nilai' => $request->boolean('tampilkan_nilai')]);
+                    }
+
+                    $existingSoals = $anggotaUjian->soals()->orderBy('urutan')->orderBy('id')->get()->values();
+                    foreach ($request->input('soals', []) as $idx => $data) {
+                        $existing = $existingSoals->get($idx);
+                        if (!$existing) {
+                            continue;
+                        }
+                        $kesulitan = isset($data['kesulitan']) ? (int) $data['kesulitan'] : ($existing->kesulitan ?? 1);
+                        $bobot = $kesulitan === 0 ? 0 : (float) $data['bobot'];
+                        $existing->update([
+                            'kesulitan' => $kesulitan,
+                            'bobot'     => $bobot,
+                        ]);
+                    }
+
+                    $sesiSelesaiList = SeleksiUjian::where('ujian_id', $anggotaUjian->id)
+                        ->where(fn ($q) => $q->where('status', 'selesai')->orWhereNotNull('waktu_selesai'))
+                        ->get();
+                    foreach ($sesiSelesaiList as $sesiSiswa) {
+                        $this->rekalkulasiNilaiSiswa($anggotaUjian->id, $sesiSiswa->siswa_id);
+                    }
+                }
+            });
+
+            return $this->successResponse($ujian->fresh('soals'), 'Bobot soal dan nilai peserta berhasil diperbarui.');
+        }
+
         $validator = Validator::make($request->all(), [
             'judul'                 => ['required', 'string', 'max:200'],
             'deskripsi'             => ['nullable', 'string', 'max:1000'],
@@ -449,6 +523,9 @@ class UjianController extends Controller
 
         if (!empty($validated['pengampu_kelas_id'])) {
             $ownedPengampu = PengampuKelas::where('id', (int) $validated['pengampu_kelas_id'])
+                ->where(function ($q) use ($ujian) {
+                    $q->currentPeriod()->orWhere('pengampu_kelas.id', $ujian->pengampu_kelas_id);
+                })
                 ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
                 ->exists();
             if (!$ownedPengampu) {
@@ -456,84 +533,85 @@ class UjianController extends Controller
             }
         }
 
-        DB::transaction(function () use ($request, $validated, $ujian) {
-            $updatePayload = [
-                'judul'        => $validated['judul'],
-                'deskripsi'    => $validated['deskripsi'] ?? null,
-                'kisi_kisi'    => $validated['kisi_kisi'] ?? null,
-                'durasi_menit' => $validated['durasi_menit'],
-                'kkm'          => $validated['kkm'],
-                'waktu_mulai'  => $validated['waktu_mulai'] ?? $ujian->waktu_mulai,
-                'deadline'     => $validated['deadline'] ?? $ujian->deadline,
-            ];
+        $grupUjians = $ujian->id_grup_ujian
+            ? Ujian::where('id_grup_ujian', $ujian->id_grup_ujian)->get()
+            : collect([$ujian]);
 
-            if ($request->has('tampilkan_nilai')) {
-                $updatePayload['tampilkan_nilai'] = $request->boolean('tampilkan_nilai');
+        $uploadedImages = [];
+        if ($request->filled('soals') && is_array($request->input('soals'))) {
+            foreach ($request->input('soals', []) as $idx => $data) {
+                if ($request->hasFile("soals.$idx.gambar")) {
+                    $uploadedImages[$idx] = $request->file("soals.$idx.gambar")->store('soal-images', 'public');
+                }
             }
+        }
 
-            if (!empty($validated['pengampu_kelas_id'])) {
-                $updatePayload['pengampu_kelas_id'] = $validated['pengampu_kelas_id'];
-            }
+        DB::transaction(function () use ($request, $validated, $ujian, $grupUjians, $uploadedImages) {
+            foreach ($grupUjians as $anggotaUjian) {
+                $updatePayload = [
+                    'judul'        => $validated['judul'],
+                    'deskripsi'    => $validated['deskripsi'] ?? null,
+                    'kisi_kisi'    => $validated['kisi_kisi'] ?? null,
+                    'durasi_menit' => $validated['durasi_menit'],
+                    'kkm'          => $validated['kkm'],
+                    'waktu_mulai'  => $validated['waktu_mulai'] ?? $anggotaUjian->waktu_mulai,
+                    'deadline'     => $validated['deadline'] ?? $anggotaUjian->deadline,
+                ];
 
-            $ujian->update($updatePayload);
-
-            // Jika payload menyertakan array soals, perbarui soal in-place
-            if ($request->filled('soals') && is_array($request->input('soals'))) {
-                $existingSoals = $ujian->soals()->orderBy('urutan')->orderBy('id')->get()->values();
-                $usedSoalIds = [];
-
-                foreach ($request->input('soals', []) as $idx => $data) {
-                    $existing = $existingSoals->get($idx);
-                    $gambar = $existing?->gambar;
-
-                    if ($request->hasFile("soals.$idx.gambar")) {
-                        $gambar = $request->file("soals.$idx.gambar")->store('soal-images', 'public');
-                    }
-
-                    $pilihan = is_array($data['pilihan'] ?? null) ? $data['pilihan'] : ($existing?->pilihan ?? []);
-                    $kunci = $data['kunci_jawaban'] ?? ($existing?->kunci_jawaban ?? []);
-                    if (!is_array($kunci)) {
-                        $kunci = $kunci !== null && $kunci !== '' ? [$kunci] : [];
-                    }
-                    if (($data['tipe_soal'] ?? '') !== 'essay') {
-                        $kunci = $this->normalizeKunciPilihan($kunci);
-                    }
-
-                    $kesulitan = isset($data['kesulitan']) ? (int) $data['kesulitan'] : ($existing?->kesulitan ?? 1);
-                    $bobot = $kesulitan === 0 ? 0 : (float) ($data['bobot'] ?? $existing?->bobot ?? 10);
-
-                    $soalItem = [
-                        'pertanyaan'    => $data['pertanyaan'],
-                        'tipe_soal'     => $data['tipe_soal'],
-                        'pilihan'       => $pilihan,
-                        'kunci_jawaban' => $kunci,
-                        'gambar'        => $gambar,
-                        'kesulitan'     => $kesulitan,
-                        'bobot'         => $bobot,
-                        'urutan'        => (int) ($data['urutan'] ?? ($idx + 1)),
-                        'quiz_id'       => null,
-                        'tugas_id'      => null,
-                    ];
-
-                    if ($existing) {
-                        $existing->update($soalItem);
-                        $usedSoalIds[] = $existing->id;
-                    } else {
-                        $created = $ujian->soals()->create($soalItem);
-                        $usedSoalIds[] = $created->id;
-                    }
+                if ($request->has('tampilkan_nilai')) {
+                    $updatePayload['tampilkan_nilai'] = $request->boolean('tampilkan_nilai');
                 }
 
-                if (!$ujian->hanyaBisaEditBobot()) {
-                    $ujian->soals()->whereNotIn('id', $usedSoalIds)->delete();
-                } else {
-                    // Rekalkulasi nilai siswa yang sudah selesai jika mengedit bobot
-                    $sesiSelesaiList = SeleksiUjian::where('ujian_id', $ujian->id)
-                        ->where(fn ($q) => $q->where('status', 'selesai')->orWhereNotNull('waktu_selesai'))
-                        ->get();
-                    foreach ($sesiSelesaiList as $sesiSiswa) {
-                        $this->rekalkulasiNilaiSiswa($ujian->id, $sesiSiswa->siswa_id);
+                if ($anggotaUjian->id === $ujian->id && !empty($validated['pengampu_kelas_id']) && $grupUjians->count() === 1) {
+                    $updatePayload['pengampu_kelas_id'] = $validated['pengampu_kelas_id'];
+                }
+
+                $anggotaUjian->update($updatePayload);
+
+                // Jika payload menyertakan array soals, perbarui soal in-place untuk seluruh grup
+                if ($request->filled('soals') && is_array($request->input('soals'))) {
+                    $existingSoals = $anggotaUjian->soals()->orderBy('urutan')->orderBy('id')->get()->values();
+                    $usedSoalIds = [];
+
+                    foreach ($request->input('soals', []) as $idx => $data) {
+                        $existing = $existingSoals->get($idx);
+                        $gambar = $uploadedImages[$idx] ?? $existing?->gambar;
+
+                        $pilihan = is_array($data['pilihan'] ?? null) ? $data['pilihan'] : ($existing?->pilihan ?? []);
+                        $kunci = $data['kunci_jawaban'] ?? ($existing?->kunci_jawaban ?? []);
+                        if (!is_array($kunci)) {
+                            $kunci = $kunci !== null && $kunci !== '' ? [$kunci] : [];
+                        }
+                        if (($data['tipe_soal'] ?? '') !== 'essay') {
+                            $kunci = $this->normalizeKunciPilihan($kunci);
+                        }
+
+                        $kesulitan = isset($data['kesulitan']) ? (int) $data['kesulitan'] : ($existing?->kesulitan ?? 1);
+                        $bobot = $kesulitan === 0 ? 0 : (float) ($data['bobot'] ?? $existing?->bobot ?? 10);
+
+                        $soalItem = [
+                            'pertanyaan'    => $data['pertanyaan'],
+                            'tipe_soal'     => $data['tipe_soal'],
+                            'pilihan'       => $pilihan,
+                            'kunci_jawaban' => $kunci,
+                            'gambar'        => $gambar,
+                            'kesulitan'     => $kesulitan,
+                            'bobot'         => $bobot,
+                            'urutan'        => (int) ($data['urutan'] ?? ($idx + 1)),
+                            'quiz_id'       => null,
+                            'tugas_id'      => null,
+                        ];
+
+                        if ($existing) {
+                            $existing->update($soalItem);
+                            $usedSoalIds[] = $existing->id;
+                        } else {
+                            $created = $anggotaUjian->soals()->create($soalItem);
+                            $usedSoalIds[] = $created->id;
+                        }
                     }
+
+                    $anggotaUjian->soals()->whereNotIn('id', $usedSoalIds)->delete();
                 }
             }
         });
@@ -562,7 +640,7 @@ class UjianController extends Controller
             $adaPengerjaan = Menjawab::whereIn('soal_id', $soalIds)->exists();
         }
 
-        if ($adaPengerjaan && !$request->boolean('force')) {
+        if ($adaPengerjaan) {
             return $this->errorResponse('Ujian tidak dapat dihapus karena sudah memiliki data pengerjaan siswa.', 422);
         }
 
@@ -971,37 +1049,36 @@ class UjianController extends Controller
         }
 
         DB::transaction(function () use ($ujian, $seleksi) {
-            $siswaId = $seleksi->siswa_id;
-            $ujianSiswa = Ujian::with('soals')->find($seleksi->ujian_id) ?? $ujian->load('soals');
-            $soals = $ujianSiswa->soals;
-            $soalIds = $soals->pluck('id');
-
-            $jawabanSiswa = Menjawab::where('siswa_id', $siswaId)
-                ->whereIn('soal_id', $soalIds)
-                ->get()
-                ->keyBy('soal_id');
-
-            $totalBobot = $soals->sum('bobot') ?: 100;
-            $skorDiperoleh = 0;
-
-            foreach ($soals as $soal) {
-                $skorDiperoleh += $this->hitungSkorSatuSoal($soal, $jawabanSiswa->get($soal->id))['skor'];
+            $lockedSeleksi = SeleksiUjian::whereKey($seleksi->id)->lockForUpdate()->first();
+            if (!$lockedSeleksi || $lockedSeleksi->status === 'selesai') {
+                return;
             }
 
-            $nilaiAkhir = $totalBobot > 0 ? min(100, round(($skorDiperoleh / $totalBobot) * 100, 2)) : 0;
-            $waktuAwal = $seleksi->waktu_mulai ?? $seleksi->created_at ?? now();
+            $siswaId = $lockedSeleksi->siswa_id;
+            $ujianSiswa = Ujian::with('soals')->find($lockedSeleksi->ujian_id) ?? $ujian->load('soals');
+            $soals = $ujianSiswa->soals;
+
+            // Pastikan soal essay aktif punya placeholder Menjawab agar muncul di daftar koreksi essay
+            foreach ($soals->where('tipe_soal', 'essay')->filter(fn ($s) => (int) ($s->kesulitan ?? 1) > 0 && (float) ($s->bobot ?? 0) > 0) as $soalEssay) {
+                Menjawab::firstOrCreate(
+                    ['soal_id' => $soalEssay->id, 'siswa_id' => $siswaId],
+                    ['jawaban_dipilih' => '', 'benar' => false, 'skor_essay' => null]
+                );
+            }
+
+            $waktuAwal = $lockedSeleksi->waktu_mulai ?? $lockedSeleksi->created_at ?? now();
             $durasiDetik = (int) Carbon::parse($waktuAwal)->diffInSeconds(now());
 
-            $seleksi->update([
+            $lockedSeleksi->update([
                 'status'        => 'selesai',
                 'waktu_selesai' => now(),
-                'nilai_awal'    => $nilaiAkhir,
-                'nilai_akhir'   => $nilaiAkhir,
             ]);
+
+            $nilaiAkhir = $this->rekalkulasiNilaiSiswa($ujianSiswa->id, $siswaId);
 
             Nilai::updateOrCreate(
                 [
-                    'seleksi_ujian_id' => $seleksi->id,
+                    'seleksi_ujian_id' => $lockedSeleksi->id,
                     'siswa_id'         => $siswaId,
                 ],
                 [
@@ -1049,7 +1126,6 @@ class UjianController extends Controller
                 'waktu_selesai'     => null,
                 'nilai_awal'        => 0,
                 'nilai_akhir'       => 0,
-                'pelanggaran_count' => 0,
             ]);
         });
 
@@ -1143,7 +1219,10 @@ class UjianController extends Controller
                 $tokenSesi = $existingToken ?: ('S' . $nomorSesi . '-' . strtoupper(Str::random(4)));
 
                 if (!empty($jamSesiMap[$nomorSesi])) {
-                    $waktuMulaiSesi = Carbon::parse($tanggalDasar . ' ' . $jamSesiMap[$nomorSesi]);
+                    $rawJam = trim((string) $jamSesiMap[$nomorSesi]);
+                    $waktuMulaiSesi = preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $rawJam)
+                        ? Carbon::parse($tanggalDasar . ' ' . $rawJam)
+                        : Carbon::parse($rawJam);
                 } else {
                     $baseStart = $ujian->waktu_mulai ?? now();
                     $waktuMulaiSesi = Carbon::parse($baseStart)->copy()->addMinutes(((int) $nomorSesi - 1) * (int) $ujian->durasi_menit);
@@ -1183,10 +1262,27 @@ class UjianController extends Controller
         $kelasIds = $grupUjians->pluck('pengampuKelas.kelas_id')->filter()->unique();
 
         $mapelUjian = $ujian->pengampuKelas?->guruMapel?->mapel;
+        $periodId = $ujian->pengampuKelas?->academic_period_id ?? \App\Models\AcademicPeriod::currentId();
+        $sesiMap = SeleksiUjian::whereIn('ujian_id', $ujianIds)->get()->keyBy('siswa_id');
+        $siswaIdsWithSesi = $sesiMap->keys()->all();
+        $excludedStatuses = ((int) $periodId === (int) \App\Models\AcademicPeriod::currentId())
+            ? ['nonaktif', 'lulus', 'pindah']
+            : ['nonaktif', 'pindah'];
+
         $semuaSiswa = Siswa::with(['user', 'anggotaKelases.kelas'])
             ->forMapel($mapelUjian)
-            ->whereHas('anggotaKelases', function ($sub) use ($kelasIds) {
-                $sub->whereIn('kelas_id', $kelasIds);
+            ->whereHas('anggotaKelases', function ($sub) use ($kelasIds, $periodId) {
+                $sub->whereIn('kelas_id', $kelasIds)
+                    ->when($periodId, fn ($q) => $q->where('academic_period_id', $periodId));
+            })
+            ->where(function ($q) use ($excludedStatuses, $siswaIdsWithSesi) {
+                $q->where(function ($activeQ) use ($excludedStatuses) {
+                    $activeQ->whereNull('siswas.status')
+                        ->orWhereNotIn('siswas.status', $excludedStatuses);
+                });
+                if (!empty($siswaIdsWithSesi)) {
+                    $q->orWhereIn('siswas.id', $siswaIdsWithSesi);
+                }
             })
             ->get()
             ->unique('id');
@@ -1196,7 +1292,6 @@ class UjianController extends Controller
             $semuaSiswa = $semuaSiswa->whereIn('id', $pesertaKhususIds)->values();
         }
 
-        $sesiMap = SeleksiUjian::whereIn('ujian_id', $ujianIds)->get()->keyBy('siswa_id');
         $soalIds = Soal::whereIn('ujian_id', $ujianIds)->pluck('id');
         $jawabanAll = Menjawab::whereIn('soal_id', $soalIds)->get()->groupBy('siswa_id');
 
@@ -1556,7 +1651,10 @@ class UjianController extends Controller
             ->get()
             ->keyBy('siswa_id');
 
-        $siswaList = Siswa::with('anggotaKelases')->whereIn('id', $siswaIdsTerpilih)->get();
+        $periodId = $ujian->pengampuKelas?->academic_period_id ?? \App\Models\AcademicPeriod::currentId();
+        $siswaList = Siswa::with([
+            'anggotaKelases' => fn ($q) => $q->when($periodId, fn ($sq) => $sq->where('academic_period_id', $periodId)),
+        ])->whereIn('id', $siswaIdsTerpilih)->get();
 
         $pesertaPerUjianInduk = [];
         foreach ($siswaList as $siswa) {
@@ -1659,6 +1757,7 @@ class UjianController extends Controller
         }
 
         $pengampuList = PengampuKelas::with(['guruMapel.mapel', 'guruMapel.guru.user', 'kelas'])
+            ->currentPeriod()
             ->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guruId))
             ->get()
             ->filter(fn ($item) => $item->guruMapel?->mapel && $item->kelas)
@@ -1740,6 +1839,7 @@ class UjianController extends Controller
             $mapelPengampu = $selectedPengampu->guruMapel?->mapel;
             $daftarSiswa = Siswa::with(['user'])
                 ->forMapel($mapelPengampu)
+                ->where(fn ($q) => $q->whereNull('siswas.status')->orWhereNotIn('siswas.status', ['nonaktif', 'lulus', 'pindah']))
                 ->whereHas('anggotaKelases', function ($q) use ($selectedPengampu, $selectedTahunAjaran, $selectedSemester) {
                     $q->where('kelas_id', $selectedPengampu->kelas_id)
                         ->whereHas('academicPeriod', function ($ap) use ($selectedTahunAjaran, $selectedSemester) {
@@ -1755,7 +1855,11 @@ class UjianController extends Controller
             if ($daftarSiswa->isEmpty()) {
                 $daftarSiswa = Siswa::with(['user'])
                     ->forMapel($mapelPengampu)
-                    ->whereHas('anggotaKelases', fn ($q) => $q->where('kelas_id', $selectedPengampu->kelas_id))
+                    ->where(fn ($q) => $q->whereNull('siswas.status')->orWhereNotIn('siswas.status', ['nonaktif', 'lulus', 'pindah']))
+                    ->whereHas('anggotaKelases', function ($q) use ($selectedPengampu) {
+                        $q->where('kelas_id', $selectedPengampu->kelas_id)
+                            ->when($selectedPengampu->academic_period_id, fn ($sq) => $sq->where('academic_period_id', $selectedPengampu->academic_period_id));
+                    })
                     ->get()
                     ->unique('id')
                     ->sortBy(fn ($s) => strtolower($s->user?->name ?? $s->nama_siswa ?? ''))
@@ -1784,7 +1888,9 @@ class UjianController extends Controller
                     $sesi = $sesiRegulerAll->where('ujian_id', $ujianItem->id)->where('siswa_id', $siswa->id)->first();
                     $sudahSelesai = $sesi && ($sesi->status === 'selesai' || !is_null($sesi->waktu_selesai));
 
-                    $soalEssays = $ujianItem->soals->where('tipe_soal', 'essay');
+                    $soalEssays = $ujianItem->soals
+                        ->where('tipe_soal', 'essay')
+                        ->filter(fn ($s) => (int) ($s->kesulitan ?? 1) > 0 && (float) ($s->bobot ?? 0) > 0);
                     $essayBelumDinilai = false;
                     if ($sudahSelesai && $soalEssays->isNotEmpty()) {
                         foreach ($soalEssays as $se) {
@@ -1855,7 +1961,9 @@ class UjianController extends Controller
                 $kkmDetail = (float) ($selectedUjian->kkm ?? 75);
                 $soalsDetail = $selectedUjian->soals;
                 $soalPG = $soalsDetail->whereIn('tipe_soal', ['single_choice', 'multiple_choice']);
-                $soalEssay = $soalsDetail->where('tipe_soal', 'essay');
+                $soalEssay = $soalsDetail
+                    ->where('tipe_soal', 'essay')
+                    ->filter(fn ($s) => (int) ($s->kesulitan ?? 1) > 0 && (float) ($s->bobot ?? 0) > 0);
 
                 $anakRemidiIds = $ujianAnakList->where('parent_ujian_id', $selectedUjian->id)->where('jenis_ujian', 'remidi')->pluck('id');
                 $anakSusulanIds = $ujianAnakList->where('parent_ujian_id', $selectedUjian->id)->where('jenis_ujian', 'susulan')->pluck('id');
@@ -2258,7 +2366,8 @@ class UjianController extends Controller
 
         if ($sesi && ($sesi->status === 'selesai' || !is_null($sesi->waktu_selesai))) {
             return $this->errorResponse('Ujian Anda telah selesai.', 400, [
-                'nilai_akhir' => $sesi->nilai_akhir,
+                'tampilkan_nilai' => (bool) $ujian->tampilkan_nilai,
+                'nilai_akhir'     => $ujian->tampilkan_nilai ? $sesi->nilai_akhir : null,
             ]);
         }
 
@@ -2268,13 +2377,17 @@ class UjianController extends Controller
 
         $verifiedToken = Cache::get("token_ujian_verified_{$siswa->id}_{$ujian->id}")
             ?? (session()->isStarted() ? session('token_ujian_verified_' . $ujian->id) : null);
-        if (!empty($ujian->token) && $verifiedToken !== null && strtoupper(trim((string) $verifiedToken)) !== strtoupper(trim((string) $ujian->token))) {
-            return $this->forbiddenResponse('Token sesi ujian telah diperbarui. Silakan validasi ulang token terbaru.');
+        if (!empty($ujian->token) && ($verifiedToken === null || strtoupper(trim((string) $verifiedToken)) !== strtoupper(trim((string) $ujian->token)))) {
+            return $this->forbiddenResponse('Token sesi ujian belum terverifikasi atau telah diperbarui. Silakan validasi ulang token terbaru.');
         }
 
         $waktuMulaiSesi = Carbon::parse($ujian->waktu_mulai_sesi ?? $ujian->waktu_mulai ?? $sesi->waktu_mulai ?? now());
         $batasAkhirSesi = $waktuMulaiSesi->copy()->addMinutes((int) $ujian->durasi_menit);
         $sisaDetik = max(0, (int) now()->diffInSeconds($batasAkhirSesi, false));
+
+        if ($sisaDetik <= 0) {
+            return $this->siswaSubmit($request, $ujian);
+        }
 
         $soalsRaw = $ujian->soals()->orderBy('urutan', 'asc')->orderBy('id', 'asc')->get()->values();
         $idSiswaAcak = (int) $siswa->id;
@@ -2487,7 +2600,12 @@ class UjianController extends Controller
      */
     public function siswaCatatPelanggaran(Request $request, Ujian $ujian)
     {
-        $siswaId = $request->user()?->siswa?->id;
+        $siswa = $request->user()?->siswa;
+        if ($denied = $this->authorizeUjianSiswaApi($ujian, $siswa)) {
+            return $denied;
+        }
+
+        $siswaId = $siswa->id;
 
         $sesi = SeleksiUjian::where('ujian_id', $ujian->id)
             ->where('siswa_id', $siswaId)
@@ -2598,24 +2716,33 @@ class UjianController extends Controller
             return $this->forbiddenResponse('Ujian sedang tidak aktif.');
         }
 
-        // Jika klien mengirim batch jawaban sekaligus saat submit
-        if ($request->filled('jawaban') && is_array($request->input('jawaban'))) {
-            $soalsMap = $ujian->soals()->get()->keyBy('id');
-            foreach ($request->input('jawaban') as $soalId => $rawJwb) {
-                $soal = $soalsMap->get((int) $soalId);
-                if (!$soal) {
-                    continue;
-                }
-                $jwbStr = is_array($rawJwb) ? implode(',', $rawJwb) : (string) $rawJwb;
-                $hasil = $this->hitungSkorSatuSoal($soal, new Menjawab(['jawaban_dipilih' => $jwbStr]));
-                Menjawab::updateOrCreate(
-                    ['soal_id' => $soal->id, 'siswa_id' => $siswaId],
-                    ['jawaban_dipilih' => $jwbStr, 'benar' => $hasil['is_benar']]
-                );
-            }
-        }
+        $batchJawaban = ($request->filled('jawaban') && is_array($request->input('jawaban')))
+            ? $request->input('jawaban')
+            : null;
 
-        $result = DB::transaction(function () use ($ujian, $siswa, $siswaId, $sesi) {
+        $result = DB::transaction(function () use ($ujian, $siswa, $siswaId, $sesi, $batchJawaban) {
+            if ($batchJawaban !== null) {
+                $soalsMap = $ujian->soals()->get()->keyBy('id');
+                foreach ($batchJawaban as $soalId => $rawJwb) {
+                    $soal = $soalsMap->get((int) $soalId);
+                    if (!$soal) {
+                        continue;
+                    }
+                    if ($soal->tipe_soal === 'multiple_choice') {
+                        $jwbArr = is_array($rawJwb) ? $rawJwb : explode(',', (string) $rawJwb);
+                        $jwbArr = $this->normalizeKunciPilihan($jwbArr);
+                        $jwbStr = implode(',', $jwbArr);
+                    } else {
+                        $jwbStr = is_array($rawJwb) ? implode(',', $rawJwb) : (string) $rawJwb;
+                    }
+                    $hasil = $this->hitungSkorSatuSoal($soal, new Menjawab(['jawaban_dipilih' => $jwbStr]));
+                    Menjawab::updateOrCreate(
+                        ['soal_id' => $soal->id, 'siswa_id' => $siswaId],
+                        ['jawaban_dipilih' => $jwbStr, 'benar' => $hasil['is_benar']]
+                    );
+                }
+            }
+
             $soals = $ujian->soals;
             $soalIds = $soals->pluck('id');
 
@@ -2716,10 +2843,11 @@ class UjianController extends Controller
             );
 
             return [
-                'seleksi_id'   => $sesi->id,
-                'nilai'        => $nilaiRecord->nilai,
-                'durasi_detik' => $durasiDetik,
-                'status'       => 'selesai',
+                'seleksi_id'      => $sesi->id,
+                'tampilkan_nilai' => (bool) $ujian->tampilkan_nilai,
+                'nilai'           => $ujian->tampilkan_nilai ? $nilaiRecord->nilai : null,
+                'durasi_detik'    => $durasiDetik,
+                'status'          => 'selesai',
             ];
         });
 

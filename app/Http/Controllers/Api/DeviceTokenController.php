@@ -14,7 +14,13 @@ class DeviceTokenController extends Controller
      */
     public function store(Request $request)
     {
-        $validator = Validator::make($request->all(), [
+        $fcmToken = trim((string) $request->input('fcm_token', ''));
+
+        $validator = Validator::make([
+            'fcm_token'   => $fcmToken,
+            'platform'    => $request->input('platform'),
+            'device_name' => $request->input('device_name'),
+        ], [
             'fcm_token'   => ['required', 'string', 'min:10', 'max:512'],
             'platform'    => ['nullable', 'string', 'in:android,ios,web'],
             'device_name' => ['nullable', 'string', 'max:150'],
@@ -25,10 +31,14 @@ class DeviceTokenController extends Controller
         }
 
         $user = $request->user();
+
+        // Hapus token FCM lama milik user lain selain token aktif terbaru agar tidak menumpuk saat rotasi token
+        $user->deviceTokens()->where('fcm_token', '!=', $fcmToken)->delete();
+
         $deviceToken = UserDeviceToken::registerForUser(
             $user->id,
-            $request->input('fcm_token'),
-            $request->input('platform', 'android'),
+            $fcmToken,
+            (string) $request->input('platform', 'android'),
             $request->input('device_name')
         );
 

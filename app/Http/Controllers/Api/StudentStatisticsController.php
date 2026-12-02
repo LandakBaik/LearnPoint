@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AcademicPeriod;
 use App\Services\RekapNilaiService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class StudentStatisticsController extends Controller
 {
@@ -18,18 +19,27 @@ class StudentStatisticsController extends Controller
      */
     public function index(Request $request, RekapNilaiService $rekapNilaiService)
     {
-        $request->validate([
-            'academic_period_id' => ['nullable', 'integer', 'exists:academic_periods,id'],
-        ]);
+        $periodInput = $request->input('academic_period_id', $request->input('period_id'));
+        $validator = Validator::make(
+            ['academic_period_id' => $periodInput],
+            ['academic_period_id' => ['nullable', 'integer', 'exists:academic_periods,id']]
+        );
+
+        if ($validator->fails()) {
+            return $this->validationErrorResponse($validator->errors());
+        }
 
         $siswa = $request->user()->siswa;
         if (!$siswa) {
             return $this->notFoundResponse('Profil Siswa tidak ditemukan untuk akun ini.');
         }
 
+        $activePeriod = AcademicPeriod::current();
         $periodIds = $siswa->anggotaKelases()
             ->whereNotNull('academic_period_id')
             ->pluck('academic_period_id')
+            ->push($activePeriod?->id)
+            ->filter()
             ->unique()
             ->values();
 
@@ -38,8 +48,7 @@ class StudentStatisticsController extends Controller
             ->orderByRaw("CASE WHEN semester = 'genap' THEN 2 ELSE 1 END DESC")
             ->get();
 
-        $requestedPeriodId = $request->integer('academic_period_id');
-        $activePeriod = AcademicPeriod::current();
+        $requestedPeriodId = $periodInput ? (int) $periodInput : 0;
         $selectedPeriod = $requestedPeriodId
             ? $periods->firstWhere('id', $requestedPeriodId)
             : ($periods->firstWhere('id', $activePeriod?->id) ?? $periods->first());

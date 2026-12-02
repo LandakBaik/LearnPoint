@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicPeriod;
 use App\Models\Guru;
 use App\Models\Kelas;
 use App\Models\Mapel;
 use App\Models\Materi;
 use App\Models\Nilai;
 use App\Models\Quiz;
-use App\Models\SeleksiUjian;
 use App\Models\Siswa;
 use App\Models\Tugas;
 use App\Models\Ujian;
@@ -32,39 +32,51 @@ class DashboardController extends Controller
         }
 
         $guruId = $guru->id;
+        $activePeriod = AcademicPeriod::current();
 
-        $totalSiswa = Siswa::count();
+        $totalSiswa = Siswa::where(function ($q) {
+            $q->where('status', 'aktif')->orWhereNull('status');
+        })->count();
         $totalKelas = Kelas::count();
         $totalMapel = Mapel::count();
 
-        $totalKelasDiajar = $guru->pengampuKelases()->distinct('kelas_id')->count('kelas_id');
+        $totalKelasDiajar = $guru->pengampuKelases()->currentPeriod()->distinct('kelas_id')->count('kelas_id');
         if ($totalKelasDiajar === 0 && $guru->kelas) {
             $totalKelasDiajar = 1;
         }
 
-        $totalMapelDiampu = $guru->guruMapels()->count();
+        $totalMapelDiampu = $guru->guruMapels()
+            ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())
+            ->count();
 
         $totalMateri = Materi::where(function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId)
-                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            $q->whereHas('pengampuKelases', function ($pk) use ($guruId) {
+                $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })->orWhere(function ($draft) use ($guruId) {
+                $draft->whereDoesntHave('pengampuKelases')
+                    ->where(function ($owner) use ($guruId) {
+                        $owner->where('guru_id', $guruId)
+                            ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                    });
+            });
         })->count();
 
-        $totalTugas = Tugas::whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId);
+        $totalTugas = Tugas::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
         })->count();
 
-        $totalKuis = Quiz::whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId);
+        $totalKuis = Quiz::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
         })->count();
 
-        $totalUjian = Ujian::whereHas('pengampuKelas.guruMapel', function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId);
+        $totalUjian = Ujian::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
         })->count();
 
-        // Data Mata Pelajaran dan Kelas yang Diampu
+        // Data Mata Pelajaran dan Kelas yang Diampu pada Periode Aktif
         $guruMapels = $guru->guruMapels()
-            ->with(['mapel', 'pengampuKelases.kelas'])
+            ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())
+            ->with(['mapel', 'pengampuKelases' => fn ($q) => $q->currentPeriod()->with('kelas')])
             ->get()
             ->map(function ($gm) {
                 return [
@@ -83,11 +95,15 @@ class DashboardController extends Controller
                 ];
             });
 
-        // Pengumpulan Tugas yang Belum Dinilai (Perlu Tindakan)
-        $perluDinilaiTugases = Nilai::with(['siswa', 'tugas.pengampuKelas.kelas', 'tugas.pengampuKelas.guruMapel.mapel'])
-            ->whereNull('nilai')
+        // Pengumpulan Tugas yang Belum Dinilai (Perlu Tindakan) pada Periode Aktif
+        $perluDinilaiQuery = Nilai::whereNull('nilai')
             ->whereNotNull('tugas_id')
-            ->whereHas('tugas.pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
+            ->whereHas('tugas.pengampuKelas', function ($q) use ($guruId) {
+                $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            });
+
+        $perluDinilaiTugases = (clone $perluDinilaiQuery)
+            ->with(['siswa', 'tugas.pengampuKelas.kelas', 'tugas.pengampuKelas.guruMapel.mapel'])
             ->latest()
             ->take(5)
             ->get()
@@ -108,18 +124,24 @@ class DashboardController extends Controller
                 ];
             });
 
-        $perluDinilaiCount = Nilai::whereNull('nilai')
-            ->whereNotNull('tugas_id')
-            ->whereHas('tugas.pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
-            ->count();
+        $perluDinilaiCount = (clone $perluDinilaiQuery)->count();
 
-        // Aktivitas Pembelajaran Terbaru Milik Guru
+        // Aktivitas Pembelajaran Terbaru Milik Guru (Periode Aktif)
         $materis = Materi::where(function ($q) use ($guruId) {
-            $q->where('guru_id', $guruId)
-                ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId))
-                ->orWhereHas('pengampuKelases.guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            $q->whereHas('pengampuKelases', function ($pk) use ($guruId) {
+                $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+            })->orWhere(function ($draft) use ($guruId) {
+                $draft->whereDoesntHave('pengampuKelases')
+                    ->where(function ($owner) use ($guruId) {
+                        $owner->where('guru_id', $guruId)
+                            ->orWhereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+                    });
+            });
         })
-            ->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel', 'pengampuKelases.kelas'])
+            ->with([
+                'guruMapel.mapel',
+                'pengampuKelases' => fn ($q) => $q->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+            ])
             ->latest()
             ->take(4)
             ->get()
@@ -147,7 +169,9 @@ class DashboardController extends Controller
             })
             ->values();
 
-        $tugases = Tugas::whereHas('pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
+        $tugases = Tugas::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        })
             ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
             ->latest()
             ->take(4)
@@ -163,7 +187,9 @@ class DashboardController extends Controller
                 'status'   => Carbon::parse($t->deadline)->isFuture() ? 'Berlangsung' : 'Selesai',
             ]);
 
-        $quizzes = Quiz::whereHas('pengampuKelas.guruMapel', fn($q) => $q->where('guru_id', $guruId))
+        $quizzes = Quiz::whereHas('pengampuKelas', function ($q) use ($guruId) {
+            $q->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guruId));
+        })
             ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
             ->latest()
             ->take(4)
@@ -196,11 +222,15 @@ class DashboardController extends Controller
                 'id'                 => $guru->id,
                 'nama'               => $guru->nama,
                 'nip'                => $guru->nip,
-                'status_kepegawaian' => $guru->status_kepegawaian ?? \App\Models\Guru::STATUS_PEGAWAI_TETAP,
+                'status_kepegawaian' => $guru->status_kepegawaian ?? Guru::STATUS_PEGAWAI_TETAP,
                 'jenis_kelamin'      => $guru->jenis_kelamin,
                 'nomor_telepon'      => $guru->nomor_telepon,
-                'alamat'             => $guru->alamat,
                 'jadwal_url'         => $guru->jadwal_url,
+            ],
+            'akademik' => [
+                'id'           => $activePeriod?->id,
+                'tahun_ajaran' => $activePeriod?->tahun_ajaran,
+                'semester'     => $activePeriod ? ucfirst($activePeriod->semester) : null,
             ],
             'statistics' => [
                 'total_siswa'        => $totalSiswa,
@@ -242,15 +272,11 @@ class DashboardController extends Controller
         $tahunAjaran = $anggotaKelas?->academicPeriod?->tahun_ajaran ?? $activePeriod->tahun_ajaran;
         $semester = ucfirst($anggotaKelas?->academicPeriod?->semester ?? $activePeriod->semester);
 
-        $daftarMapel = collect();
-        if ($kelasId) {
-            $daftarMapel = Mapel::forSiswa($siswa)
-                ->whereHas('pengampuKelases', fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId))
-                ->with(['pengampuKelases' => fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->with(['guruMapel.guru'])])
-                ->get();
-        }
-
-        $totalMapel = $daftarMapel->count();
+        $totalMapel = $kelasId
+            ? Mapel::forSiswa($siswa)
+                ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId))
+                ->count()
+            : 0;
         $siswaId = $siswa->id;
 
         // Hitung badge counts
@@ -275,7 +301,7 @@ class DashboardController extends Controller
             })
             ->count() : 0;
 
-        $unreadNotifCount = $user->notifikasi()->where('is_read', false)->count();
+        $unreadNotifCount = $user->unreadNotifikasiCount();
 
         // Tugas terbaru yang belum diselesaikan
         $tugasTerbaru = null;
@@ -290,6 +316,7 @@ class DashboardController extends Controller
             if (!$tugas) {
                 $tugas = Tugas::whereHas('pengampuKelas', fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
                     ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.guruMapel.guru'])
+                    ->whereDoesntHave('nilais', fn($q) => $q->where('siswa_id', $siswaId))
                     ->latest()
                     ->first();
             }
@@ -389,10 +416,11 @@ class DashboardController extends Controller
             'color'      => $item['color'],
         ], $statistik['list_nilai_mapel']);
 
-        // Daftar Guru Pengampu Kelas
+        // Daftar Guru Pengampu Kelas (Periode Aktif)
         $guruPengampus = collect();
         if ($kelas) {
             $guruPengampus = $kelas->pengampuKelases()
+                ->currentPeriod($activePeriod->id)
                 ->forSiswa($siswa)
                 ->with(['guruMapel.guru', 'guruMapel.mapel'])
                 ->get()

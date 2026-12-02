@@ -32,6 +32,12 @@ class ProfileController extends Controller
             $user->siswa->load(['anggotaKelases.kelas', 'kelas.guru']);
             $cooldownEndsAt = $otpService->changeCooldownEndsAt($user->siswa);
             $cooldownSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
+            $pendingOtp = $otpService->activePending($user->siswa, ['email_link', 'email_change']);
+            $resendCooldownKey = 'email-link-cooldown:'.$user->siswa->id;
+            $resendCooldownSeconds = RateLimiter::tooManyAttempts($resendCooldownKey, 1)
+                ? RateLimiter::availableIn($resendCooldownKey)
+                : 0;
+
             $googleEmailPolicy = [
                 'can_change' => $cooldownSeconds === 0,
                 'change_cooldown_seconds' => $cooldownSeconds,
@@ -39,6 +45,14 @@ class ProfileController extends Controller
                 'change_cooldown_label' => $cooldownSeconds > 0
                     ? $otpService->formatCooldownRemaining($cooldownSeconds)
                     : null,
+                'resend_cooldown_seconds' => $resendCooldownSeconds,
+                'pending_otp' => $pendingOtp ? [
+                    'purpose' => $pendingOtp->purpose,
+                    'is_change' => $pendingOtp->purpose === 'email_change',
+                    'destination' => $otpService->mask($pendingOtp->destination),
+                    'destination_email' => $pendingOtp->destination,
+                    'expires_at' => $pendingOtp->expires_at?->toIso8601String(),
+                ] : null,
             ];
         }
 
@@ -65,7 +79,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if ($user->isSiswa()) {
-            return $this->errorResponse('Siswa hanya dapat menautkan email Google melalui menu Tautkan Email.', 403);
+            return $this->errorResponse('Siswa hanya dapat memperbarui kata sandi melalui menu Ubah Kata Sandi atau menautkan email Google melalui menu Tautkan Email.', 403);
         }
 
         if (! $user->isGuru()) {
