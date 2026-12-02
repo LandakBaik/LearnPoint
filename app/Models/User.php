@@ -130,11 +130,6 @@ class User extends Authenticatable
         $this->cachedHeaderNotifikasis = null;
     }
 
-    public function absensi()
-    {
-        return $this->hasMany(Absensi::class, 'user_id');
-    }
-
     public function isSiswa(): bool
     {
         return $this->role === 'siswa';

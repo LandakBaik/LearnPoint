@@ -389,11 +389,6 @@ class Siswa extends Model
         return $this->belongsTo(AcademicPeriod::class, 'graduated_at_period_id');
     }
 
-    public function absensis()
-    {
-        return $this->hasMany(Absensi::class, 'siswa_id');
-    }
-
     public function menjawabs()
     {
         return $this->hasMany(Menjawab::class, 'siswa_id');
