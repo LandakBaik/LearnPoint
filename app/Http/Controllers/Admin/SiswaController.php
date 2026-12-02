@@ -68,9 +68,12 @@ class SiswaController extends Controller
             }
         }
 
-        // Filter siswa yang sudah punya kelas (dari clickable stat card)
+        // Filter siswa yang sudah punya kelas pada periode aktif (dari clickable stat card)
         if ($request->filled('has_class') && $request->has_class == '1') {
             $query->has('kelas');
+            if (!$request->filled('status')) {
+                $query->where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'));
+            }
         }
 
         // Search
@@ -83,10 +86,11 @@ class SiswaController extends Controller
             });
         }
 
-        $totalSiswa = Siswa::count();
-        $countLakiLaki = Siswa::whereIn('jenis_kelamin', ['L', 'Laki-laki'])->count();
-        $countPerempuan = Siswa::whereIn('jenis_kelamin', ['P', 'Perempuan'])->count();
-        $countHasClass = Siswa::has('kelas')->count();
+        $activeSiswaScope = fn ($q) => $q->where('status', 'aktif')->orWhereNull('status');
+        $totalSiswa = Siswa::where($activeSiswaScope)->count();
+        $countLakiLaki = Siswa::where($activeSiswaScope)->whereIn('jenis_kelamin', ['L', 'Laki-laki'])->count();
+        $countPerempuan = Siswa::where($activeSiswaScope)->whereIn('jenis_kelamin', ['P', 'Perempuan'])->count();
+        $countHasClass = Siswa::where($activeSiswaScope)->has('kelas')->count();
 
         $siswa = $query->latest()->paginate(10)->withQueryString();
         $kelases = Kelas::all();
@@ -116,6 +120,9 @@ class SiswaController extends Controller
         if (! $request->filled('wali_murid_id') && ! $request->filled('wali_baru_nama') && $request->filled('wali_murid')) {
             $request->merge(['wali_baru_nama' => $request->input('wali_murid'), 'wali_baru_nomor_hp' => $request->input('nohp_wali')]);
         }
+        if (! $request->has('angkatan')) {
+            $request->merge(['angkatan' => AcademicPeriod::defaultAngkatan()]);
+        }
         $minAngkatan = Siswa::MIN_ANGKATAN;
         $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan());
         $effectiveAngkatan = $request->filled('angkatan') && is_numeric($request->input('angkatan'))
@@ -127,7 +134,7 @@ class SiswaController extends Controller
         $validated = $request->validate([
             'nama_siswa'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nis'           => 'required|numeric|digits_between:4,10|unique:siswas,nis',
-            'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
+            'angkatan'      => ['required', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
             'alamat'        => 'nullable|string',
             'tanggal_lahir' => [
@@ -149,12 +156,13 @@ class SiswaController extends Controller
             'agama' => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
             'wali_murid_id' => ['nullable', 'exists:wali_murids,id', 'required_without:wali_baru_nama'],
             'wali_baru_nama' => ['nullable', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u", 'required_without:wali_murid_id'],
-            'wali_baru_nomor_hp' => ['nullable', 'regex:/^[0-9]{10,13}$/'],
+            'wali_baru_nomor_hp' => ['nullable', 'regex:/^[0-9]{10,13}$/', 'required_without:wali_murid_id'],
             'kelas_id' => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required' => 'Nama lengkap siswa wajib diisi.',
             'nama_siswa.max' => 'Nama lengkap siswa maksimal 100 karakter.',
             'nama_siswa.regex' => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
+            'angkatan.required' => 'Angkatan (tahun masuk) wajib diisi.',
             'angkatan.date_format' => 'Angkatan harus berupa format tahun 4 digit (contoh: 2026).',
             'angkatan.min' => "Angkatan tidak boleh kurang dari tahun {$minAngkatan}.",
             'angkatan.max' => "Angkatan tidak boleh lebih dari tahun {$maxAngkatan}.",
@@ -170,6 +178,8 @@ class SiswaController extends Controller
             'jenis_kelamin.required' => 'Jenis kelamin wajib dipilih.',
             'wali_murid_id.required_without' => 'Pilih wali yang tersedia atau tambahkan wali baru.',
             'wali_baru_nama.required_without' => 'Nama wali baru wajib diisi jika belum memilih wali.',
+            'wali_baru_nomor_hp.required_without' => 'Nomor HP wali baru wajib diisi jika belum memilih wali.',
+            'wali_baru_nomor_hp.regex' => 'Nomor HP wali harus terdiri dari 10 hingga 13 digit angka.',
         ]);
 
         if (! empty($validated['kelas_id']) && AcademicPeriod::isCurrentLocked()) {
@@ -192,13 +202,14 @@ class SiswaController extends Controller
         DB::transaction(function () use ($validated, $statusSiswa, $activePeriod, $autoEmail) {
             $wali = ! empty($validated['wali_murid_id'])
                 ? WaliMurid::lockForUpdate()->findOrFail($validated['wali_murid_id'])
-                : (filled($validated['wali_baru_nomor_hp'] ?? null)
-                    ? WaliMurid::firstOrCreate(['nomor_hp' => $validated['wali_baru_nomor_hp']], ['nama' => $validated['wali_baru_nama']])
-                    : WaliMurid::create(['nama' => $validated['wali_baru_nama'], 'nomor_hp' => null]));
+                : WaliMurid::firstOrCreate(
+                    ['nomor_hp' => $validated['wali_baru_nomor_hp']],
+                    ['nama' => $validated['wali_baru_nama']]
+                );
             $siswa = Siswa::create([
                 'nama_siswa' => $validated['nama_siswa'],
                 'nis' => $validated['nis'],
-                'angkatan' => $validated['angkatan'] ?? AcademicPeriod::defaultAngkatan(),
+                'angkatan' => (int) $validated['angkatan'],
                 'alamat' => $validated['alamat'],
                 'tanggal_lahir' => $validated['tanggal_lahir'],
                 'jenis_kelamin' => $validated['jenis_kelamin'],
@@ -262,6 +273,9 @@ class SiswaController extends Controller
         if (! $request->filled('wali_murid_id') && ! $request->filled('wali_baru_nama') && $request->filled('wali_murid')) {
             $request->merge(['wali_baru_nama' => $request->input('wali_murid'), 'wali_baru_nomor_hp' => $request->input('nohp_wali')]);
         }
+        if (! $request->has('angkatan')) {
+            $request->merge(['angkatan' => $siswa->angkatan ?? AcademicPeriod::defaultAngkatan()]);
+        }
         $minAngkatan = Siswa::MIN_ANGKATAN;
         $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan(), (int) ($siswa->angkatan ?? 0));
         $effectiveAngkatan = $request->filled('angkatan') && is_numeric($request->input('angkatan'))
@@ -273,7 +287,7 @@ class SiswaController extends Controller
         $validated = $request->validate([
             'nama_siswa'    => ['required', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u"],
             'nis'           => ['required', 'numeric', 'digits_between:4,10', Rule::unique('siswas')->ignore($siswa->id)],
-            'angkatan'      => ['nullable', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
+            'angkatan'      => ['required', 'date_format:Y', 'integer', "min:{$minAngkatan}", "max:{$maxAngkatan}"],
             'status'        => ['nullable', Rule::in(array_keys(Siswa::STATUS_OPTIONS))],
             'alamat'        => 'nullable|string',
             'tanggal_lahir' => [
@@ -295,12 +309,13 @@ class SiswaController extends Controller
             'agama' => ['nullable', Rule::in(Siswa::AGAMA_OPTIONS)],
             'wali_murid_id' => ['nullable', 'exists:wali_murids,id', 'required_without:wali_baru_nama'],
             'wali_baru_nama' => ['nullable', 'string', 'max:100', "regex:/^[a-zA-Z\s\.,'\-]+$/u", 'required_without:wali_murid_id'],
-            'wali_baru_nomor_hp' => ['nullable', 'regex:/^[0-9]{10,13}$/'],
+            'wali_baru_nomor_hp' => ['nullable', 'regex:/^[0-9]{10,13}$/', 'required_without:wali_murid_id'],
             'kelas_id' => 'nullable|exists:kelases,id',
         ], [
             'nama_siswa.required' => 'Nama lengkap siswa wajib diisi.',
             'nama_siswa.max' => 'Nama lengkap siswa maksimal 100 karakter.',
             'nama_siswa.regex' => 'Nama hanya boleh berisi huruf, spasi, titik (.), koma (,), tanda petik (\'), dan tanda hubung (-).',
+            'angkatan.required' => 'Angkatan (tahun masuk) wajib diisi.',
             'angkatan.date_format' => 'Angkatan harus berupa format tahun 4 digit (contoh: 2026).',
             'angkatan.min' => "Angkatan tidak boleh kurang dari tahun {$minAngkatan}.",
             'angkatan.max' => "Angkatan tidak boleh lebih dari tahun {$maxAngkatan}.",
@@ -316,6 +331,8 @@ class SiswaController extends Controller
             'jenis_kelamin.required' => 'Jenis kelamin wajib dipilih.',
             'wali_murid_id.required_without' => 'Pilih wali yang tersedia atau tambahkan wali baru.',
             'wali_baru_nama.required_without' => 'Nama wali baru wajib diisi jika belum memilih wali.',
+            'wali_baru_nomor_hp.required_without' => 'Nomor HP wali baru wajib diisi jika belum memilih wali.',
+            'wali_baru_nomor_hp.regex' => 'Nomor HP wali harus terdiri dari 10 hingga 13 digit angka.',
         ]);
 
         $activePeriod = AcademicPeriod::current();
@@ -338,14 +355,13 @@ class SiswaController extends Controller
             $updatePayload = array_diff_key($validated, ['kelas_id' => true]);
             $wali = ! empty($validated['wali_murid_id'])
                 ? WaliMurid::lockForUpdate()->findOrFail($validated['wali_murid_id'])
-                : (filled($validated['wali_baru_nomor_hp'] ?? null)
-                    ? WaliMurid::firstOrCreate(['nomor_hp' => $validated['wali_baru_nomor_hp']], ['nama' => $validated['wali_baru_nama']])
-                    : WaliMurid::create(['nama' => $validated['wali_baru_nama'], 'nomor_hp' => null]));
+                : WaliMurid::firstOrCreate(
+                    ['nomor_hp' => $validated['wali_baru_nomor_hp']],
+                    ['nama' => $validated['wali_baru_nama']]
+                );
             $updatePayload['wali_murid_id'] = $wali->id;
+            $updatePayload['angkatan'] = (int) $validated['angkatan'];
             unset($updatePayload['wali_baru_nama'], $updatePayload['wali_baru_nomor_hp']);
-            if (empty($updatePayload['angkatan'])) {
-                unset($updatePayload['angkatan']);
-            }
             if (empty($updatePayload['status'])) {
                 unset($updatePayload['status']);
             }
@@ -508,10 +524,10 @@ class SiswaController extends Controller
         $minAngkatan = Siswa::MIN_ANGKATAN;
         $maxAngkatan = max(Siswa::maxAngkatan(), AcademicPeriod::defaultAngkatan());
 
-        if ($nameIdx === false || $nisIdx === false) {
+        if ($nameIdx === false || $nisIdx === false || $nohpIdx === false) {
             fclose($handle);
 
-            return back()->with('error', 'Format header CSV harus minimal memiliki kolom: nama_siswa, nis');
+            return back()->with('error', 'Format header CSV harus minimal memiliki kolom: nama_siswa, nis, nohp_wali');
         }
 
         $allKelases = Kelas::all(['id', 'nama_kelas']);
@@ -620,8 +636,9 @@ class SiswaController extends Controller
             }
 
             $rawNohp = $nohpIdx !== false ? trim($row[$nohpIdx] ?? '') : '';
+            $nohp = null;
             if ($rawNohp === '') {
-                $nohp = null;
+                $rowErrors[] = 'Nomor HP wali wajib diisi.';
             } else {
                 $nohp = preg_replace('/[^0-9]/', '', $rawNohp);
                 if (strlen($nohp) < 10 || strlen($nohp) > 15) {
@@ -722,15 +739,10 @@ class SiswaController extends Controller
         $activePeriod = AcademicPeriod::current();
         DB::transaction(function () use ($rowsToImport, $activePeriod) {
             foreach ($rowsToImport as $data) {
-                $wali = filled($data['nohp_wali'] ?? null)
-                    ? WaliMurid::firstOrCreate(
-                        ['nomor_hp' => $data['nohp_wali']],
-                        ['nama' => $data['wali_murid']]
-                    )
-                    : WaliMurid::create([
-                        'nama' => $data['wali_murid'],
-                        'nomor_hp' => null,
-                    ]);
+                $wali = WaliMurid::firstOrCreate(
+                    ['nomor_hp' => $data['nohp_wali']],
+                    ['nama' => $data['wali_murid']]
+                );
                 $siswaData = array_diff_key($data, ['kelas_id' => true, 'wali_murid' => true, 'nohp_wali' => true]);
                 $siswaData['wali_murid_id'] = $wali->id;
                 $siswa = Siswa::create($siswaData);

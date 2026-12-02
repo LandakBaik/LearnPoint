@@ -257,25 +257,34 @@ class SiswaCrudImportTest extends TestCase
         $this->assertDatabaseMissing('siswas', ['nis' => '20181002']);
     }
 
-    public function test_siswa_csv_import_without_guardian_phone_creates_distinct_guardians(): void
+    public function test_angkatan_and_guardian_phone_are_required_and_not_null(): void
     {
         $operator = $this->operator();
+
+        // 1. Import CSV tanpa nomor HP wali wajib ditolak
         $csv = implode("\n", [
             'nama_siswa,nis,alamat,tanggal_lahir,jenis_kelamin,wali_murid,nohp_wali,kelas',
             'Siswa Satu,20249001,Jl. A,2012-05-10,L,Bapak Satu,,',
-            'Siswa Dua,20249002,Jl. B,2012-06-12,P,Ibu Dua,,',
         ]);
 
         $response = $this->actingAs($operator)->post(route('siswa.import-csv'), [
             'csv_file' => UploadedFile::fake()->createWithContent('tanpa-nohp.csv', $csv),
         ]);
 
-        $response->assertRedirect(route('siswa.index'));
-        $s1 = Siswa::where('nis', '20249001')->firstOrFail();
-        $s2 = Siswa::where('nis', '20249002')->firstOrFail();
+        $response->assertSessionHas('csv_errors');
+        $this->assertDatabaseMissing('siswas', ['nis' => '20249001']);
 
-        $this->assertNotEquals($s1->wali_murid_id, $s2->wali_murid_id);
-        $this->assertSame('Bapak Satu', $s1->wali_murid);
-        $this->assertSame('Ibu Dua', $s2->wali_murid);
+        // 2. Form tambah siswa menolak angkatan kosong maupun nomor HP wali baru kosong
+        $storeInvalid = $this->actingAs($operator)->post(route('siswa.store'), [
+            'nama_siswa' => 'Siswa Tanpa Angkatan Dan HP',
+            'nis' => '20249002',
+            'angkatan' => '',
+            'jenis_kelamin' => 'L',
+            'wali_baru_nama' => 'Bapak Dua',
+            'wali_baru_nomor_hp' => '',
+        ]);
+
+        $storeInvalid->assertSessionHasErrors(['angkatan', 'wali_baru_nomor_hp']);
+        $this->assertDatabaseMissing('siswas', ['nis' => '20249002']);
     }
 }

@@ -89,7 +89,7 @@
                 </div>
 
                 <div>
-                    <label for="angkatan" class="block text-sm font-bold text-gray-700 mb-1">Angkatan (Tahun Masuk)</label>
+                    <label for="angkatan" class="block text-sm font-bold text-gray-700 mb-1">Angkatan (Tahun Masuk) <span class="text-rose-500">*</span></label>
                     <div class="relative">
                         <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
@@ -97,6 +97,7 @@
                         <select
                             id="angkatan"
                             name="angkatan"
+                            required
                             class="w-full pl-10 pr-4 py-2.5 rounded-xl border @error('angkatan') border-rose-400 bg-rose-50/30 @else border-gray-200 bg-gray-50/50 @enderror text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-gray-800"
                         >
                             @for($yr = $maxYear; $yr >= $minYear; $yr--)
@@ -228,7 +229,7 @@
                     @enderror
                 </div>
                 <div>
-                    <label for="wali_baru_nomor_hp" class="block text-sm font-bold text-gray-700 mb-1">Nomor HP / WhatsApp Wali Baru <span class="text-xs font-normal text-gray-400">(Opsional, 10–13 digit)</span></label>
+                    <label for="wali_baru_nomor_hp" class="block text-sm font-bold text-gray-700 mb-1">Nomor HP / WhatsApp Wali Baru <span class="text-rose-500">*</span> <span class="text-xs font-normal text-gray-400">(Wajib jika mengganti ke wali baru, 10–13 digit)</span></label>
                     <input
                         type="text"
                         id="wali_baru_nomor_hp"

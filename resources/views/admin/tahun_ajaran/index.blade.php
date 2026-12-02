@@ -23,28 +23,41 @@
         $defaultMapping[$k->id] = $matchedId;
     }
 
-    $defaultPromoteTa = $suggestedNext['semester'] === 'ganjil'
-        ? $suggestedNext['tahun_ajaran']
-        : (explode('/', $activePeriod->tahun_ajaran)[1] ?? date('Y')) . '/' . (((int) (explode('/', $activePeriod->tahun_ajaran)[1] ?? date('Y'))) + 1);
+    $activeMeta = $periodsMeta[$activePeriod->id] ?? [];
+    $initialGenapTarget = $activeMeta['genap_target'] ?? [
+        'tanggal_mulai' => '',
+        'tanggal_selesai' => '',
+        'existing_count' => 0,
+    ];
+    $initialPromoteTarget = $activeMeta['promote_target'] ?? [
+        'tahun_ajaran' => '',
+        'tanggal_mulai_ganjil' => '',
+        'tanggal_selesai_ganjil' => '',
+        'tanggal_mulai_genap' => '',
+        'tanggal_selesai_genap' => '',
+        'existing_count' => 0,
+    ];
 @endphp
 
 <div class="space-y-6 max-w-7xl mx-auto" x-data="academicPeriodManager()">
 
-    <!-- Header & Action Button -->
+    <!-- Header & Quick Navigation -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Tahun Ajaran &amp; Kenaikan Kelas</h1>
-            <p class="text-sm text-slate-500 mt-1">Kelola periode akademik aktif, koreksi data periode, pergantian semester, dan kenaikan kelas siswa.</p>
+            <p class="text-sm text-slate-500 mt-1">
+                Kelola siklus periode akademik terpadu: pergantian semester (Ganjil &rarr; Genap) serta pembuatan paket Tahun Ajaran baru &amp; kenaikan kelas.
+            </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <button type="button"
-                    @click="createModalOpen = true"
-                    class="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all cursor-pointer">
+            <a href="#panel-transisi"
+               @click="tab = '{{ $activePeriod->semester === 'ganjil' ? 'semester' : 'kenaikan' }}'"
+               class="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 transition-all cursor-pointer">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
                 </svg>
-                <span>Tambah Periode</span>
-            </button>
+                <span>{{ $activePeriod->semester === 'ganjil' ? 'Pindah ke Semester Genap' : 'Buat Tahun Ajaran Baru & Kenaikan Kelas' }}</span>
+            </a>
         </div>
     </div>
 
@@ -68,7 +81,16 @@
         </div>
     @endif
 
-    <!-- Validation Error Banner -->
+    <!-- Client Validation Notice -->
+    <div x-show="clientError" style="display: none;" class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2 font-semibold">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span x-text="clientError"></span>
+        </div>
+        <button type="button" @click="clientError = ''" class="text-rose-500 hover:text-rose-700 font-bold">&times;</button>
+    </div>
+
+    <!-- Server Validation Error Banner -->
     @if($errors->any())
         <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm space-y-1">
             <div class="font-bold flex items-center gap-2">
@@ -98,13 +120,13 @@
 
         <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs hover:shadow-xs transition-all">
             <div class="flex items-center justify-between mb-3">
-                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Periode</span>
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Tahun Ajaran</span>
                 <div class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                 </div>
             </div>
-            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $totalPeriods }}</div>
-            <div class="text-[11px] font-medium text-slate-500 mt-1">Tercatat di sistem</div>
+            <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{{ $totalAcademicYears ?? 1 }}</div>
+            <div class="text-[11px] font-medium text-slate-500 mt-1">{{ $totalPeriods }} semester tercatat</div>
         </div>
 
         <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs hover:shadow-xs transition-all">
@@ -134,10 +156,10 @@
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
-                <h2 class="text-base font-bold text-slate-900">Daftar Periode Akademik</h2>
-                <p class="text-xs text-slate-500">Anda dapat mengedit nama/tanggal periode jika terjadi salah input, atau beralih ke periode lain.</p>
+                <h2 class="text-base font-bold text-slate-900">Daftar Paket Tahun Ajaran &amp; Semester</h2>
+                <p class="text-xs text-slate-500">Setiap Tahun Ajaran terdiri dari paket Semester Ganjil dan Genap. Anda dapat menyesuaikan rentang tanggal atau mengunci arsip.</p>
             </div>
-            <span class="text-xs font-medium text-slate-500">Saran berikutnya: <strong class="text-blue-600">{{ $suggestedNext['label'] }}</strong></span>
+            <span class="text-xs font-medium text-slate-500">Tahap berikutnya: <strong class="text-blue-600">{{ $suggestedNext['label'] }}</strong></span>
         </div>
 
         <div class="overflow-x-auto">
@@ -156,12 +178,20 @@
                     @foreach($periods as $p)
                         @php
                             $isPast = !$p->is_active && ($p->sort_rank < $activePeriod->sort_rank);
-                            $canDelete = !$p->is_active && !$p->is_locked && $p->anggota_kelases_count === 0 && $p->pengampu_kelases_count === 0 && $p->kelas_periods_count === 0;
+                            $guruJadwalCount = (int) ($p->guru_mapel_periods_count ?? 0);
+                            $waliJadwalTotal = (int) $p->kelas_periods_count + $guruJadwalCount;
+                            $canDelete = !$p->is_active && !$p->is_locked && $p->anggota_kelases_count === 0 && $p->pengampu_kelases_count === 0 && $waliJadwalTotal === 0;
+                            $pMeta = $periodsMeta[$p->id] ?? [];
+                            $restorableCount = (int) ($pMeta['restorable_alumni_count'] ?? 0);
                         @endphp
                         <tr class="transition-colors {{ $p->is_active ? 'bg-blue-50/30' : 'hover:bg-slate-50/60' }}">
                             <td class="py-3.5 px-5 font-bold text-slate-900">{{ $p->tahun_ajaran }}</td>
-                            <td class="py-3.5 px-4 capitalize font-semibold text-slate-700">{{ $p->semester }}</td>
-                            <td class="py-3.5 px-4 text-xs text-slate-500">
+                            <td class="py-3.5 px-4">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold capitalize {{ $p->semester === 'ganjil' ? 'bg-indigo-50 text-indigo-700' : 'bg-sky-50 text-sky-700' }}">
+                                    {{ $p->semester }}
+                                </span>
+                            </td>
+                            <td class="py-3.5 px-4 text-xs text-slate-600 font-medium">
                                 {{ $p->tanggal_mulai ? $p->tanggal_mulai->format('d M Y') : '-' }}
                                 &ndash;
                                 {{ $p->tanggal_selesai ? $p->tanggal_selesai->format('d M Y') : '-' }}
@@ -203,13 +233,14 @@
                                                 @click='openEditModal({
                                                     id: {{ $p->id }},
                                                     action: "{{ route("admin.tahun-ajaran.update", $p) }}",
+                                                    label: @json($p->label),
                                                     tahun_ajaran: @json($p->tahun_ajaran),
                                                     semester: @json($p->semester),
                                                     tanggal_mulai: @json($p->tanggal_mulai?->format("Y-m-d")),
                                                     tanggal_selesai: @json($p->tanggal_selesai?->format("Y-m-d"))
                                                 })'
                                                 class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
-                                            Edit
+                                            Edit Tanggal
                                         </button>
                                     @endif
 
@@ -225,21 +256,34 @@
                                     </form>
 
                                     @if(!$p->is_active)
-                                        <form method="POST" action="{{ route('admin.tahun-ajaran.activate', $p) }}"
-                                              onsubmit="return confirm('{{ $isPast ? 'PERHATIAN: Periode ini adalah Arsip. Mengaktifkan kembali periode ini akan mengembalikan konteks kelas aktif ke periode ini (catatan: siswa yang sudah berstatus Lulus tidak otomatis kembali Aktif). Lanjutkan?' : 'Aktifkan periode ' . $p->label . ' sekarang?' }}');"
-                                              class="inline">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit"
-                                                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer {{ $isPast ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200' : 'bg-blue-600 hover:bg-blue-700 text-white' }}">
-                                                {{ $isPast ? 'Pulihkan' : 'Aktifkan' }}
+                                        @if($isPast)
+                                            <button type="button"
+                                                    @click='openRestoreModal({
+                                                        action: "{{ route("admin.tahun-ajaran.activate", $p) }}",
+                                                        label: @json($p->label),
+                                                        is_locked: {{ $p->is_locked ? 'true' : 'false' }},
+                                                        restorable_count: {{ $restorableCount }}
+                                                    })'
+                                                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200">
+                                                Pulihkan
                                             </button>
-                                        </form>
+                                        @else
+                                            <form method="POST" action="{{ route('admin.tahun-ajaran.activate', $p) }}"
+                                                  onsubmit="return confirm('Aktifkan periode {{ $p->label }} sekarang?');"
+                                                  class="inline">
+                                                @csrf
+                                                @method('PATCH')
+                                                <button type="submit"
+                                                        class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer bg-blue-600 hover:bg-blue-700 text-white">
+                                                    Aktifkan
+                                                </button>
+                                            </form>
+                                        @endif
                                     @endif
 
                                     @if($canDelete)
                                         <form method="POST" action="{{ route('admin.tahun-ajaran.destroy', $p) }}"
-                                              onsubmit="return confirm('Hapus periode {{ $p->label }}?');"
+                                              onsubmit="return confirm('Hapus periode kosong {{ $p->label }}?');"
                                               class="inline">
                                             @csrf
                                             @method('DELETE')
@@ -257,31 +301,33 @@
         </div>
     </div>
 
-    <!-- Transisi Akademik: Pergantian Semester vs Kenaikan Kelas -->
-    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 sm:p-6 space-y-5">
+    <!-- Panel Utama Transisi Akademik: Pergantian Semester vs Tahun Ajaran Baru & Kenaikan Kelas -->
+    <div id="panel-transisi" class="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 sm:p-6 space-y-5 scroll-mt-6">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" @click="tab = 'semester'"
+                <button type="button" @click="tab = 'semester'; clientError = ''"
                     :class="tab === 'semester' ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'"
                     class="px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer">
                     1. Pergantian Semester (Ganjil &rarr; Genap)
                 </button>
-                <button type="button" @click="tab = 'kenaikan'"
+                <button type="button" @click="tab = 'kenaikan'; clientError = ''"
                     :class="tab === 'kenaikan' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'"
                     class="px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer">
-                    2. Kenaikan Kelas &amp; Kelulusan (Tahun Ajaran Baru)
+                    2. Tahun Ajaran Baru &amp; Kenaikan Kelas (Genap &rarr; TA Baru)
                 </button>
             </div>
             <span class="text-[11px] font-medium text-slate-500">
-                Periode tujuan harus lebih baru dari periode asal.
+                Alur terpadu pembuatan Tahun Ajaran sepaket &amp; penempatan rombel siswa.
             </span>
         </div>
 
-        <!-- Tab 1: Pergantian Semester -->
+        <!-- ======================================================= -->
+        <!-- TAB 1: PERGANTIAN SEMESTER (WAJIB GANJIL -> GENAP)      -->
+        <!-- ======================================================= -->
         <div x-show="tab === 'semester'" class="space-y-4">
             <div class="p-4 rounded-xl bg-blue-50/70 border border-blue-100 text-xs text-blue-900 leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    Gunakan fitur ini saat berpindah dari semester <strong>Ganjil ke Genap</strong> di tahun ajaran yang sama. Seluruh siswa aktif pada kelas asal akan disalin ke periode semester baru tanpa menghapus histori semester sebelumnya.
+                    Gunakan alur ini di pertengahan tahun saat berpindah dari <strong>Semester Ganjil ke Semester Genap</strong> pada Tahun Ajaran yang sama. Siswa aktif tetap berada di kelasnya masing-masing tanpa menghapus histori semester Ganjil.
                 </div>
                 <div class="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-blue-200/80 text-[11px] font-semibold text-blue-800">
                     <span>Sumber:</span>
@@ -291,63 +337,139 @@
                 </div>
             </div>
 
+            <!-- Proteksi jika periode asal yang dipilih ternyata sudah Semester Genap -->
+            <template x-if="semesterSourceMeta.semester !== 'ganjil'">
+                <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <strong class="block font-bold mb-0.5">Periode asal yang dipilih sudah berada di Semester Genap (<span x-text="semesterSourceMeta.label"></span>).</strong>
+                        Setelah Semester Genap berakhir, perpindahan berikutnya adalah membuat <strong>Paket Tahun Ajaran Baru &amp; Kenaikan Kelas</strong>.
+                    </div>
+                    <button type="button"
+                            @click="promoteSourceId = semesterSourceId; onPromoteSourceChange(); tab = 'kenaikan'"
+                            class="shrink-0 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+                        Buka Tab Kenaikan Kelas &rarr;
+                    </button>
+                </div>
+            </template>
+
             <form x-ref="semesterForm" method="POST" action="{{ route('admin.tahun-ajaran.copy-semester') }}" class="space-y-4">
                 @csrf
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <input type="hidden" name="tahun_ajaran" :value="semesterSourceMeta.tahun_ajaran">
+                <input type="hidden" name="semester" value="genap">
+                <input type="hidden" name="copy_wali_kelas" :value="semesterCopyWaliKelas ? '1' : '0'">
+                <input type="hidden" name="copy_jadwal" :value="semesterCopyJadwal ? '1' : '0'">
+                <input type="hidden" name="activate_target" :value="semesterActivateTarget ? '1' : '0'">
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Dari Periode Asal</label>
-                        <select name="source_period_id" x-model="semesterSourceId" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Dari Periode Asal (Ganjil)</label>
+                        <select name="source_period_id" x-model="semesterSourceId" @change="onSemesterSourceChange()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
                             @foreach($periods as $p)
                                 <option value="{{ $p->id }}">{{ $p->label }}</option>
                             @endforeach
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran Tujuan</label>
-                        <input type="text" name="tahun_ajaran" x-model="semesterTargetTa" placeholder="2026/2027" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Periode Tujuan (Otomatis)</label>
+                        <div class="w-full px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50/50 text-sm font-bold text-blue-900 flex items-center justify-between">
+                            <span x-text="semesterSourceMeta.tahun_ajaran + ' • Genap'"></span>
+                            <span x-show="semesterSourceMeta.genap_target?.exists" class="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">Terdaftar</span>
+                        </div>
                     </div>
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Semester Tujuan</label>
-                        <select name="semester" x-model="semesterTargetSem" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
-                            <option value="genap">Genap</option>
-                            <option value="ganjil">Ganjil</option>
-                        </select>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Mulai Genap <span class="text-rose-500">*</span></label>
+                        <input type="date" name="tanggal_mulai" x-model="semesterMulai" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Selesai Genap <span class="text-rose-500">*</span></label>
+                        <input type="date" name="tanggal_selesai" x-model="semesterSelesai" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm">
                     </div>
                 </div>
 
-                <!-- Opsi Semester -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <!-- Notice jika Semester Genap tujuan sudah memiliki data siswa -->
+                <template x-if="(semesterSourceMeta.genap_target?.existing_count || 0) > 0">
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                        <div>
+                            <strong>Perhatian:</strong> Periode <strong x-text="semesterSourceMeta.tahun_ajaran + ' • Genap'"></strong> sudah memiliki <strong x-text="semesterSourceMeta.genap_target.existing_count"></strong> data siswa. Secara bawaan hanya siswa yang belum tercatat yang akan ditambahkan.
+                        </div>
+                        <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                            <input type="checkbox" name="overwrite_memberships" value="1" x-model="semesterOverwrite" class="rounded border-amber-400 text-amber-600">
+                            <span>Perbarui / sinkronkan ulang kelas siswa yang sudah ada mengikuti Semester Ganjil asal</span>
+                        </label>
+                    </div>
+                </template>
+
+                <!-- Opsi Penyalinan & Eksekusi (Default Dicentang) -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
                     <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer">
                         <input type="checkbox" name="copy_pengampu" value="1" x-model="semesterCopyPengampu" class="mt-0.5 rounded border-slate-300 text-blue-600">
                         <span class="text-xs">
-                            <span class="font-bold text-slate-800 block">Salin Penugasan Guru Pengampu Mapel</span>
-                            <span class="text-slate-500">Pengampu kelas yang sudah terisi di periode tujuan akan dilewati secara otomatis tanpa bentrok.</span>
+                            <span class="font-bold text-slate-800 block">Salin Guru Pengampu Mapel</span>
+                            <span class="text-slate-500">Menyalin penugasan guru mata pelajaran per kelas ke semester Genap.</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer">
+                        <input type="checkbox" x-model="semesterCopyWaliKelas" class="mt-0.5 rounded border-slate-300 text-blue-600">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Salin Penugasan Wali Kelas</span>
+                            <span class="text-slate-500">Mempertahankan wali kelas Semester Ganjil pada Semester Genap.</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer">
+                        <input type="checkbox" x-model="semesterCopyJadwal" class="mt-0.5 rounded border-slate-300 text-blue-600">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Salin Foto Jadwal Kelas &amp; Guru</span>
+                            <span class="text-slate-500">Menyalin foto jadwal ke Semester Genap (tetap aman diganti belakangan).</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-blue-200/80 bg-blue-50/30 hover:bg-blue-50/60 transition cursor-pointer">
+                        <input type="checkbox" x-model="semesterActivateTarget" class="mt-0.5 rounded border-blue-300 text-blue-600">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Langsung Aktifkan Semester Genap</span>
+                            <span class="text-slate-500">Lepas centang jika hanya ingin menyiapkan data lebih awal tanpa pindah periode aktif.</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer"
+                           :class="!semesterActivateTarget ? 'opacity-50 pointer-events-none' : ''">
+                        <input type="checkbox" name="lock_source" value="1" x-model="semesterLockSource" :disabled="!semesterActivateTarget" class="mt-0.5 rounded border-slate-300 text-slate-700">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Kunci Semester Ganjil (Tutup Buku)</span>
+                            <span class="text-slate-500">Otomatis mengunci Semester Ganjil sebagai Arsip Read-Only setelah pindah.</span>
                         </span>
                     </label>
 
                     <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-200/80 bg-amber-50/40 hover:bg-amber-50/70 transition cursor-pointer">
                         <input type="checkbox" name="reset_gamification" value="1" x-model="semesterResetGamification" class="mt-0.5 rounded border-amber-400 text-amber-600">
                         <span class="text-xs">
-                            <span class="font-bold text-slate-800 block">Reset Gamifikasi Periode Baru (Opsional)</span>
-                            <span class="text-slate-600">Reset Koin, Pity Gacha, dan stok Power siswa aktif ke stok awal. Koleksi Banner tetap tersimpan.</span>
+                            <span class="font-bold text-slate-800 block">Reset Gamifikasi Periode Baru</span>
+                            <span class="text-slate-600">Reset Koin, Pity Gacha &amp; stok Power siswa ke stok awal (Banner tetap aman).</span>
                         </span>
                     </label>
                 </div>
 
                 <div class="flex justify-end pt-2">
-                    <button type="button" @click="semesterConfirmOpen = true"
-                        class="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
-                        Tinjau &amp; Salin Semester
+                    <button type="button"
+                        :disabled="semesterSourceMeta.semester !== 'ganjil'"
+                        @click="validateAndOpenSemesterConfirm()"
+                        :class="semesterSourceMeta.semester !== 'ganjil' ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer'"
+                        class="py-2.5 px-5 rounded-xl text-xs font-bold shadow-sm transition">
+                        Tinjau &amp; Salin ke Semester Genap
                     </button>
                 </div>
             </form>
         </div>
 
-        <!-- Tab 2: Kenaikan Kelas -->
+        <!-- ========================================================================= -->
+        <!-- TAB 2: TAHUN AJARAN BARU (SEPAKET GANJIL+GENAP) & KENAIKAN KELAS          -->
+        <!-- ========================================================================= -->
         <div x-show="tab === 'kenaikan'" style="display: none;" class="space-y-5">
             <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-100 text-xs text-emerald-900 leading-relaxed flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    Gunakan fitur ini saat pergantian <strong>Tahun Ajaran Baru</strong> (misal <code>2026/2027 Genap &rarr; 2027/2028 Ganjil</code>). Petakan setiap kelas ke tingkat berikutnya atau pilih <strong>Lulus / Alumni</strong> untuk kelas akhir. Siswa yang dicentang <em>Tinggal Kelas</em> akan tetap di kelas asalnya (termasuk siswa kelas 9 yang tidak lulus).
+                    Gunakan alur ini setelah menyelesaikan <strong>Semester Genap</strong> untuk mendaftarkan <strong>Paket Tahun Ajaran Baru (Ganjil &amp; Genap sekaligus)</strong> serta memproses kenaikan kelas dan kelulusan siswa kelas 9.
                 </div>
                 <div class="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-emerald-200/80 text-[11px] font-semibold text-emerald-800">
                     <span>Sumber:</span>
@@ -355,35 +477,98 @@
                 </div>
             </div>
 
+            <!-- Proteksi tegas jika periode asal masih Semester Ganjil -->
+            <template x-if="promoteSourceMeta.semester !== 'genap'">
+                <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <strong class="block font-bold mb-0.5">Kenaikan kelas tidak dapat dilakukan dari Semester Ganjil (<span x-text="promoteSourceMeta.label"></span>).</strong>
+                        Selesaikan terlebih dahulu perpindahan ke <strong>Semester Genap</strong>, atau pilih periode asal yang sudah berada di Semester Genap.
+                    </div>
+                    <button type="button"
+                            @click="semesterSourceId = promoteSourceId; onSemesterSourceChange(); tab = 'semester'"
+                            class="shrink-0 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer">
+                        &larr; Ke Pergantian Semester
+                    </button>
+                </div>
+            </template>
+
             <form x-ref="promoteForm" method="POST" action="{{ route('admin.tahun-ajaran.promote') }}" class="space-y-5">
                 @csrf
+                <input type="hidden" name="semester" value="ganjil">
+                <input type="hidden" name="activate_target" :value="promoteActivateTarget ? '1' : '0'">
 
                 <!-- Hidden inputs agar seluruh siswa tinggal kelas yang dipilih tetap terkirim meski sedang difilter -->
                 <template x-for="sid in stayStudentIds" :key="'stay-hidden-' + sid">
                     <input type="hidden" name="stay_student_ids[]" :value="sid">
                 </template>
 
-                <!-- Step 1: Periode Asal & Tujuan -->
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Dari Periode Asal</label>
-                        <select name="source_period_id" x-model="promoteSourceId" @change="onPromoteSourceChange()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
-                            @foreach($periods as $p)
-                                <option value="{{ $p->id }}">{{ $p->label }}</option>
-                            @endforeach
-                        </select>
+                <!-- Step 1: Periode Asal & Paket Tahun Ajaran Baru (Sepaket Ganjil + Genap) -->
+                <div class="rounded-xl border border-slate-200 p-4 space-y-4 bg-slate-50/40">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Dari Periode Asal (Wajib Semester Genap)</label>
+                            <select name="source_period_id" x-model="promoteSourceId" @change="onPromoteSourceChange()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm">
+                                @foreach($periods as $p)
+                                    <option value="{{ $p->id }}">{{ $p->label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran Baru (Otomatis 1 Tahun Berikutnya)</label>
+                            <input type="text" name="tahun_ajaran" x-model="promoteTargetTa" readonly
+                                   class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-sm font-bold text-emerald-900">
+                        </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran Tujuan</label>
-                        <input type="text" name="tahun_ajaran" x-model="promoteTargetTa" placeholder="2027/2028" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
+
+                    <!-- Wajib Isi Rentang Tanggal Sepaket (Ganjil & Genap) -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+                        <div class="p-3.5 rounded-xl bg-white border border-indigo-200/80 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-indigo-900">1. Rentang Semester Ganjil <span class="text-rose-500">*</span></span>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">Tujuan Penempatan Siswa</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Mulai Ganjil</label>
+                                    <input type="date" name="tanggal_mulai_ganjil" x-model="promoteMulaiGanjil" required class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Selesai Ganjil</label>
+                                    <input type="date" name="tanggal_selesai_ganjil" x-model="promoteSelesaiGanjil" required class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-3.5 rounded-xl bg-white border border-sky-200/80 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-sky-900">2. Rentang Semester Genap <span class="text-rose-500">*</span></span>
+                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-bold">Pasangan Paket TA Baru</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Mulai Genap</label>
+                                    <input type="date" name="tanggal_mulai_genap" x-model="promoteMulaiGenap" required class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal Selesai Genap</label>
+                                    <input type="date" name="tanggal_selesai_genap" x-model="promoteSelesaiGenap" required class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Semester Tujuan</label>
-                        <select name="semester" x-model="promoteTargetSem" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm">
-                            <option value="ganjil">Ganjil</option>
-                            <option value="genap">Genap</option>
-                        </select>
-                    </div>
+
+                    <!-- Notice jika Tahun Ajaran tujuan sudah pernah dibuat & punya data siswa -->
+                    <template x-if="(promoteSourceMeta.promote_target?.existing_count || 0) > 0">
+                        <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                            <div>
+                                <strong>Perhatian:</strong> Periode <strong x-text="promoteTargetTa + ' • Ganjil'"></strong> sudah memiliki <strong x-text="promoteSourceMeta.promote_target.existing_count"></strong> penempatan siswa. Centang opsi di bawah jika Anda ingin mengoreksi pemetaan kelas yang salah sebelumnya.
+                            </div>
+                            <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                                <input type="checkbox" name="overwrite_memberships" value="1" x-model="promoteOverwrite" class="rounded border-amber-400 text-amber-600">
+                                <span>Perbarui / Koreksi Penempatan Kelas Siswa yang Sudah Ada di Periode Tujuan</span>
+                            </label>
+                        </div>
+                    </template>
                 </div>
 
                 <!-- Step 2: Pemetaan Kelas -->
@@ -450,7 +635,7 @@
                     </div>
                 </div>
 
-                <!-- Step 3: Pengecualian Siswa Tinggal Kelas (dengan Search & Filter Kelas) -->
+                <!-- Step 3: Pengecualian Siswa Tinggal Kelas -->
                 <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -458,7 +643,7 @@
                                 Pengecualian Siswa Tinggal Kelas / Tidak Lulus (Opsional)
                             </h3>
                             <p class="text-[11px] text-slate-500">
-                                Siswa yang dicentang akan tetap di kelas asalnya pada tahun ajaran baru, termasuk jika kelasnya dipetakan ke <em>Lulus</em>.
+                                Siswa yang dicentang akan tetap berada di kelas asalnya pada Tahun Ajaran baru, termasuk jika kelasnya dipetakan ke <em>Lulus</em>.
                             </p>
                         </div>
                         <div class="flex items-center gap-2">
@@ -518,13 +703,13 @@
                     </template>
                 </div>
 
-                <!-- Step 4: Opsi Tambahan Tahun Ajaran Baru -->
+                <!-- Step 4: Opsi Penyalinan & Aktivasi Tahun Ajaran Baru (Default Dicentang) -->
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer">
                         <input type="checkbox" name="copy_pengampu" value="1" x-model="promoteCopyPengampu" class="mt-0.5 rounded border-slate-300 text-emerald-600">
                         <span class="text-xs">
                             <span class="font-bold text-slate-800 block">Salin Template Pengampu Mapel</span>
-                            <span class="text-slate-500">Menyalin penugasan guru &amp; mapel per kelas ke tahun ajaran baru.</span>
+                            <span class="text-slate-500">Menyalin penugasan guru &amp; mapel per kelas ke Semester Ganjil baru.</span>
                         </span>
                     </label>
 
@@ -532,7 +717,32 @@
                         <input type="checkbox" name="copy_wali_kelas" value="1" x-model="promoteCopyWaliKelas" class="mt-0.5 rounded border-slate-300 text-emerald-600">
                         <span class="text-xs">
                             <span class="font-bold text-slate-800 block">Salin Penugasan Wali Kelas</span>
-                            <span class="text-slate-500">Menyalin wali kelas ke tahun baru tanpa menimpa histori periode lama (jadwal tetap baru).</span>
+                            <span class="text-slate-500">Menyalin wali kelas ke tahun baru tanpa menimpa histori periode lama.</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer">
+                        <input type="checkbox" name="copy_jadwal" value="1" x-model="promoteCopyJadwal" class="mt-0.5 rounded border-slate-300 text-emerald-600">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Salin Foto Jadwal Kelas &amp; Guru</span>
+                            <span class="text-slate-500">Menyalin foto jadwal sebagai awalan tahun baru (aman diganti kapan saja).</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-emerald-200/80 bg-emerald-50/30 hover:bg-emerald-50/60 transition cursor-pointer">
+                        <input type="checkbox" x-model="promoteActivateTarget" class="mt-0.5 rounded border-emerald-400 text-emerald-600">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Langsung Aktifkan Tahun Ajaran Baru</span>
+                            <span class="text-slate-500">Jika tidak dicentang (Mode Persiapan), akun kelas 9 belum dinonaktifkan sampai periode baru diaktifkan.</span>
+                        </span>
+                    </label>
+
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-slate-200 bg-slate-50/40 hover:bg-slate-50 transition cursor-pointer"
+                           :class="!promoteActivateTarget ? 'opacity-50 pointer-events-none' : ''">
+                        <input type="checkbox" name="lock_source" value="1" x-model="promoteLockSource" :disabled="!promoteActivateTarget" class="mt-0.5 rounded border-slate-300 text-slate-700">
+                        <span class="text-xs">
+                            <span class="font-bold text-slate-800 block">Kunci Semester Genap Asal (Tutup Buku)</span>
+                            <span class="text-slate-500">Otomatis mengunci periode lama menjadi Arsip Read-Only setelah pindah.</span>
                         </span>
                     </label>
 
@@ -560,9 +770,12 @@
                             </span>
                         </template>
                     </div>
-                    <button type="button" @click="promoteConfirmOpen = true"
-                        class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer shrink-0">
-                        Tinjau &amp; Proses Kenaikan Kelas
+                    <button type="button"
+                        :disabled="promoteSourceMeta.semester !== 'genap'"
+                        @click="validateAndOpenPromoteConfirm()"
+                        :class="promoteSourceMeta.semester !== 'genap' ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'"
+                        class="px-5 py-2.5 rounded-xl text-xs font-bold shadow-sm transition shrink-0">
+                        Tinjau &amp; Proses Tahun Ajaran Baru
                     </button>
                 </div>
             </form>
@@ -579,33 +792,40 @@
             <div class="space-y-3 text-xs text-slate-600">
                 <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100 space-y-1">
                     <div class="flex justify-between"><span>Periode Asal:</span><strong class="text-slate-900" x-text="semesterSourceMeta.label"></strong></div>
-                    <div class="flex justify-between"><span>Periode Tujuan:</span><strong class="text-blue-700 capitalize" x-text="semesterTargetTa + ' • ' + semesterTargetSem"></strong></div>
+                    <div class="flex justify-between"><span>Periode Tujuan:</span><strong class="text-blue-700" x-text="semesterSourceMeta.tahun_ajaran + ' • Genap'"></strong></div>
+                    <div class="flex justify-between"><span>Rentang Genap:</span><strong class="text-slate-800" x-text="semesterMulai + ' s/d ' + semesterSelesai"></strong></div>
                 </div>
                 <ul class="space-y-1.5 list-disc list-inside">
-                    <li><strong class="text-slate-800" x-text="semesterSourceMeta.active_students"></strong> siswa aktif akan disalin ke semester tujuan.</li>
-                    <li>Salin Guru Pengampu: <strong x-text="semesterCopyPengampu ? 'Ya (' + semesterSourceMeta.pengampu_count + ' data)' : 'Tidak'"></strong>.</li>
-                    <li>Reset Gamifikasi: <strong :class="semesterResetGamification ? 'text-amber-700' : 'text-slate-800'" x-text="semesterResetGamification ? 'Ya (Koin, Pity & Power ke default)' : 'Tidak (lanjut)'"></strong>.</li>
+                    <li><strong class="text-slate-800" x-text="semesterSourceMeta.active_students"></strong> siswa aktif disalin ke Semester Genap.</li>
+                    <li>Salin Guru Pengampu: <strong x-text="semesterCopyPengampu ? 'Ya (' + semesterSourceMeta.pengampu_count + ' data)' : 'Tidak'"></strong></li>
+                    <li>Salin Wali Kelas &amp; Jadwal: <strong x-text="(semesterCopyWaliKelas ? 'Wali Kelas' : 'Tanpa Wali') + ' • ' + (semesterCopyJadwal ? 'Beserta Jadwal' : 'Tanpa Jadwal')"></strong></li>
+                    <li>Mode Eksekusi: <strong x-text="semesterActivateTarget ? 'Langsung Aktifkan' : 'Mode Persiapan (Belum Diaktifkan)'"></strong></li>
+                    <li>Reset Gamifikasi: <strong :class="semesterResetGamification ? 'text-amber-700' : 'text-slate-800'" x-text="semesterResetGamification ? 'Ya (Koin, Pity & Power ke default)' : 'Tidak (lanjut)'"></strong></li>
                 </ul>
-                <p class="text-[11px] text-slate-500">Histori nilai, tugas, ujian, dan anggota kelas pada periode sebelumnya tetap tersimpan aman.</p>
+                <p class="text-[11px] text-slate-500">Histori nilai, tugas, ujian, dan anggota kelas pada Semester Ganjil tetap tersimpan aman.</p>
             </div>
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" @click="semesterConfirmOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
-                <button type="button" @click="$refs.semesterForm.submit()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Ya, Salin &amp; Aktifkan</button>
+                <button type="button" @click="$refs.semesterForm.submit()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">
+                    <span x-text="semesterActivateTarget ? 'Ya, Salin & Aktifkan' : 'Ya, Simpan Persiapan'"></span>
+                </button>
             </div>
         </div>
     </div>
 
-    <!-- Modal Preview & Konfirmasi Kenaikan Kelas -->
+    <!-- Modal Preview & Konfirmasi Tahun Ajaran Baru & Kenaikan Kelas -->
     <div x-show="promoteConfirmOpen" style="display: none;" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" @click.self="promoteConfirmOpen = false">
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 class="text-base font-bold text-slate-900">Ringkasan Kenaikan Kelas &amp; Kelulusan</h3>
+                <h3 class="text-base font-bold text-slate-900">Ringkasan Paket Tahun Ajaran Baru &amp; Kenaikan Kelas</h3>
                 <button type="button" @click="promoteConfirmOpen = false" class="text-slate-400 hover:text-slate-700">&times;</button>
             </div>
             <div class="space-y-3.5 text-xs text-slate-600">
                 <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                     <div class="flex justify-between"><span>Periode Asal:</span><strong class="text-slate-900" x-text="promoteSourceMeta.label"></strong></div>
-                    <div class="flex justify-between"><span>Periode Tujuan:</span><strong class="text-emerald-700 capitalize" x-text="promoteTargetTa + ' • ' + promoteTargetSem"></strong></div>
+                    <div class="flex justify-between"><span>Paket Tahun Ajaran Baru:</span><strong class="text-emerald-700" x-text="promoteTargetTa + ' (Ganjil & Genap)'"></strong></div>
+                    <div class="flex justify-between"><span>Semester Ganjil:</span><strong class="text-slate-800" x-text="promoteMulaiGanjil + ' s/d ' + promoteSelesaiGanjil"></strong></div>
+                    <div class="flex justify-between"><span>Semester Genap:</span><strong class="text-slate-800" x-text="promoteMulaiGenap + ' s/d ' + promoteSelesaiGenap"></strong></div>
                 </div>
 
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
@@ -629,109 +849,101 @@
 
                 <template x-if="promoteSummary.skipped > 0">
                     <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] leading-relaxed">
-                        <strong>Peringatan:</strong> Ada <strong x-text="promoteSummary.skipped"></strong> siswa aktif di kelas yang belum dipetakan. Mereka tidak akan memiliki kelas di periode baru sampai ditempatkan manual.
+                        <strong>Peringatan:</strong> Ada <strong x-text="promoteSummary.skipped"></strong> siswa aktif di kelas yang belum dipetakan. Mereka tidak akan memiliki kelas di tahun baru sampai ditempatkan manual.
                     </div>
                 </template>
 
                 <template x-if="promoteSummary.graduated > 0">
                     <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-indigo-900 text-[11px] leading-relaxed">
-                        Siswa yang berstatus <strong>Lulus / Alumni</strong> akan otomatis dinonaktifkan dari akses login pembelajaran aktif, namun histori nilainya tetap tersimpan di arsip.
+                        <span x-show="promoteActivateTarget">Siswa berstatus <strong>Lulus / Alumni</strong> akan otomatis dinonaktifkan dari akses login pembelajaran aktif, namun histori nilainya tetap tersimpan di arsip.</span>
+                        <span x-show="!promoteActivateTarget">Karena <strong>Mode Persiapan</strong> dipilih, siswa kelas 9 baru akan dinonaktifkan otomatis saat periode <strong x-text="promoteTargetTa + ' • Ganjil'"></strong> diaktifkan.</span>
                     </div>
                 </template>
 
                 <ul class="space-y-1 list-disc list-inside text-[11px]">
-                    <li>Salin Template Pengampu Mapel: <strong x-text="promoteCopyPengampu ? 'Ya' : 'Tidak'"></strong></li>
-                    <li>Salin Penugasan Wali Kelas: <strong x-text="promoteCopyWaliKelas ? 'Ya' : 'Tidak'"></strong></li>
-                    <li>Reset Gamifikasi Periode Baru: <strong :class="promoteResetGamification ? 'text-amber-700' : 'text-slate-800'" x-text="promoteResetGamification ? 'Ya (Koin, Pity & Power ke default)' : 'Tidak (lanjut)'"></strong></li>
+                    <li>Salin Pengampu Mapel: <strong x-text="promoteCopyPengampu ? 'Ya' : 'Tidak (kosongkan di tahun baru)'"></strong></li>
+                    <li>Salin Wali Kelas &amp; Jadwal: <strong x-text="(promoteCopyWaliKelas ? 'Wali Kelas' : 'Tanpa Wali') + ' • ' + (promoteCopyJadwal ? 'Beserta Jadwal' : 'Tanpa Jadwal')"></strong></li>
+                    <li>Mode Eksekusi: <strong x-text="promoteActivateTarget ? 'Langsung Aktifkan Semester Ganjil Baru' : 'Simpan sebagai Persiapan (Mendatang)'"></strong></li>
+                    <li>Reset Gamifikasi: <strong :class="promoteResetGamification ? 'text-amber-700' : 'text-slate-800'" x-text="promoteResetGamification ? 'Ya (Koin, Pity & Power ke default)' : 'Tidak (lanjut)'"></strong></li>
                 </ul>
             </div>
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" @click="promoteConfirmOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">Periksa Kembali</button>
-                <button type="button" @click="$refs.promoteForm.submit()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Ya, Proses Kenaikan Kelas</button>
+                <button type="button" @click="$refs.promoteForm.submit()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                    <span x-text="promoteActivateTarget ? 'Ya, Buat & Aktifkan Tahun Baru' : 'Ya, Simpan Persiapan Tahun Baru'"></span>
+                </button>
             </div>
         </div>
     </div>
 
-    <!-- Modal Tambah Periode -->
-    <div x-show="createModalOpen" style="display: none;" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" @click.self="createModalOpen = false">
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 class="text-base font-bold text-slate-900">Tambah Periode Akademik</h3>
-                <button type="button" @click="createModalOpen = false" class="text-slate-400 hover:text-slate-700">&times;</button>
-            </div>
-            <form method="POST" action="{{ route('admin.tahun-ajaran.store') }}" class="space-y-3.5">
-                @csrf
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran</label>
-                    <input type="text" name="tahun_ajaran" value="{{ old('tahun_ajaran', $suggestedNext['tahun_ajaran']) }}" placeholder="2026/2027" required
-                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <p class="text-[11px] text-slate-400 mt-1">Format YYYY/YYYY berurutan (contoh: 2026/2027).</p>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Semester</label>
-                    <select name="semester" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <option value="ganjil" {{ old('semester', $suggestedNext['semester']) === 'ganjil' ? 'selected' : '' }}>Ganjil</option>
-                        <option value="genap" {{ old('semester', $suggestedNext['semester']) === 'genap' ? 'selected' : '' }}>Genap</option>
-                    </select>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Mulai</label>
-                        <input type="date" name="tanggal_mulai" value="{{ old('tanggal_mulai') }}" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Selesai</label>
-                        <input type="date" name="tanggal_selesai" value="{{ old('tanggal_selesai') }}" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
-                    </div>
-                </div>
-                <label class="flex items-center gap-2 text-xs text-slate-600 pt-1 cursor-pointer">
-                    <input type="checkbox" name="activate" value="1" class="rounded border-slate-300 text-blue-600">
-                    <span>Langsung aktifkan setelah dibuat</span>
-                </label>
-                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <button type="button" @click="createModalOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
-                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Simpan</button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Modal Edit Periode -->
+    <!-- Modal Edit Rentang Tanggal Periode -->
     <div x-show="editModalOpen" style="display: none;" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" @click.self="editModalOpen = false">
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 class="text-base font-bold text-slate-900">Edit Periode Akademik</h3>
+                <h3 class="text-base font-bold text-slate-900">Edit Rentang Tanggal Periode</h3>
                 <button type="button" @click="editModalOpen = false" class="text-slate-400 hover:text-slate-700">&times;</button>
             </div>
             <form method="POST" :action="editForm.action" class="space-y-3.5">
                 @csrf
                 @method('PUT')
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran</label>
-                    <input type="text" name="tahun_ajaran" x-model="editForm.tahun_ajaran" required
-                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <p class="text-[11px] text-slate-400 mt-1">Format YYYY/YYYY berurutan (contoh: 2026/2027).</p>
+                <input type="hidden" name="tahun_ajaran" :value="editForm.tahun_ajaran">
+                <input type="hidden" name="semester" :value="editForm.semester">
+
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                    <span class="text-slate-500 font-medium">Periode Akademik</span>
+                    <strong class="text-slate-900 text-sm" x-text="editForm.label"></strong>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Semester</label>
-                    <select name="semester" x-model="editForm.semester" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <option value="ganjil">Ganjil</option>
-                        <option value="genap">Genap</option>
-                    </select>
-                </div>
+
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Mulai</label>
-                        <input type="date" name="tanggal_mulai" x-model="editForm.tanggal_mulai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Mulai <span class="text-rose-500">*</span></label>
+                        <input type="date" name="tanggal_mulai" x-model="editForm.tanggal_mulai" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
                     </div>
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Selesai</label>
-                        <input type="date" name="tanggal_selesai" x-model="editForm.tanggal_selesai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 text-xs">
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Selesai <span class="text-rose-500">*</span></label>
+                        <input type="date" name="tanggal_selesai" x-model="editForm.tanggal_selesai" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs">
                     </div>
                 </div>
+                <p class="text-[11px] text-slate-500">
+                    Tanggal Semester Ganjil dan Semester Genap pada Tahun Ajaran yang sama harus berurutan dan tidak boleh saling tumpang tindih.
+                </p>
                 <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                     <button type="button" @click="editModalOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
-                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Simpan Perubahan</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">Simpan Tanggal</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Pulihkan Periode Arsip -->
+    <div x-show="restoreModalOpen" style="display: none;" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4" @click.self="restoreModalOpen = false">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base font-bold text-slate-900">Pulihkan Konteks Periode Arsip</h3>
+                <button type="button" @click="restoreModalOpen = false" class="text-slate-400 hover:text-slate-700">&times;</button>
+            </div>
+            <form method="POST" :action="restoreForm.action" class="space-y-4">
+                @csrf
+                @method('PATCH')
+
+                <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                    Anda akan mengembalikan periode aktif ke <strong x-text="restoreForm.label"></strong>.
+                    <span x-show="restoreForm.is_locked" class="block mt-1 font-semibold">Catatan: Periode ini sedang terkunci (Mode Arsip Read-Only).</span>
+                </div>
+
+                <template x-if="restoreForm.restorable_count > 0">
+                    <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 cursor-pointer text-xs">
+                        <input type="checkbox" name="restore_graduated" value="1" x-model="restoreForm.restore_graduated" class="mt-0.5 rounded border-indigo-300 text-indigo-600">
+                        <span>
+                            <strong class="block text-indigo-950">Pulihkan juga <span x-text="restoreForm.restorable_count"></span> siswa yang diluluskan setelah periode ini</strong>
+                            <span class="text-indigo-800/80">Centang jika Anda membatalkan kenaikan kelas dan ingin mengembalikan status aktif beserta akses login siswa tersebut.</span>
+                        </span>
+                    </label>
+                </template>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" @click="restoreModalOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer">Ya, Pulihkan Periode</button>
                 </div>
             </form>
         </div>
@@ -748,24 +960,37 @@
 
         return {
             tab: '{{ $activePeriod->semester === 'ganjil' ? 'semester' : 'kenaikan' }}',
-            createModalOpen: false,
+            clientError: '',
             editModalOpen: false,
+            restoreModalOpen: false,
             semesterConfirmOpen: false,
             promoteConfirmOpen: false,
 
-            // Tab 1: Pergantian Semester
+            // Tab 1: Pergantian Semester (Default semua opsi salin = true)
             semesterSourceId: '{{ $activePeriod->id }}',
-            semesterTargetTa: @json($activePeriod->tahun_ajaran),
-            semesterTargetSem: '{{ $activePeriod->semester === 'ganjil' ? 'genap' : 'ganjil' }}',
+            semesterMulai: @json($initialGenapTarget['tanggal_mulai'] ?? ''),
+            semesterSelesai: @json($initialGenapTarget['tanggal_selesai'] ?? ''),
             semesterCopyPengampu: true,
+            semesterCopyWaliKelas: true,
+            semesterCopyJadwal: true,
+            semesterActivateTarget: true,
+            semesterLockSource: false,
+            semesterOverwrite: false,
             semesterResetGamification: false,
 
-            // Tab 2: Kenaikan Kelas
+            // Tab 2: Tahun Ajaran Baru & Kenaikan Kelas (Default semua opsi salin = true)
             promoteSourceId: '{{ $activePeriod->id }}',
-            promoteTargetTa: @json($defaultPromoteTa),
-            promoteTargetSem: 'ganjil',
-            promoteCopyPengampu: false,
-            promoteCopyWaliKelas: false,
+            promoteTargetTa: @json($initialPromoteTarget['tahun_ajaran'] ?? ''),
+            promoteMulaiGanjil: @json($initialPromoteTarget['tanggal_mulai_ganjil'] ?? ''),
+            promoteSelesaiGanjil: @json($initialPromoteTarget['tanggal_selesai_ganjil'] ?? ''),
+            promoteMulaiGenap: @json($initialPromoteTarget['tanggal_mulai_genap'] ?? ''),
+            promoteSelesaiGenap: @json($initialPromoteTarget['tanggal_selesai_genap'] ?? ''),
+            promoteCopyPengampu: true,
+            promoteCopyWaliKelas: true,
+            promoteCopyJadwal: true,
+            promoteActivateTarget: true,
+            promoteLockSource: false,
+            promoteOverwrite: false,
             promoteResetGamification: false,
             mapping: { ...defaultMapping },
             stayStudentIds: [],
@@ -775,18 +1000,41 @@
             editForm: {
                 id: '',
                 action: '',
+                label: '',
                 tahun_ajaran: '',
                 semester: 'ganjil',
                 tanggal_mulai: '',
                 tanggal_selesai: ''
             },
 
+            restoreForm: {
+                action: '',
+                label: '',
+                is_locked: false,
+                restorable_count: 0,
+                restore_graduated: false
+            },
+
             get semesterSourceMeta() {
-                return periodsMeta[this.semesterSourceId] || { label: '-', active_students: 0, pengampu_count: 0 };
+                return periodsMeta[this.semesterSourceId] || {
+                    label: '-',
+                    tahun_ajaran: '-',
+                    semester: 'ganjil',
+                    active_students: 0,
+                    pengampu_count: 0,
+                    genap_target: {}
+                };
             },
 
             get promoteSourceMeta() {
-                return periodsMeta[this.promoteSourceId] || { label: '-', active_students: 0, pengampu_count: 0 };
+                return periodsMeta[this.promoteSourceId] || {
+                    label: '-',
+                    tahun_ajaran: '-',
+                    semester: 'genap',
+                    active_students: 0,
+                    pengampu_count: 0,
+                    promote_target: {}
+                };
             },
 
             get currentPromoteStudents() {
@@ -853,22 +1101,97 @@
                 }
             },
 
+            onSemesterSourceChange() {
+                this.clientError = '';
+                this.semesterOverwrite = false;
+                const genap = this.semesterSourceMeta.genap_target || {};
+                this.semesterMulai = genap.tanggal_mulai || '';
+                this.semesterSelesai = genap.tanggal_selesai || '';
+            },
+
             onPromoteSourceChange() {
+                this.clientError = '';
                 this.stayStudentIds = [];
                 this.staySearch = '';
                 this.stayKelasFilter = '';
+                this.promoteOverwrite = false;
+
+                const pt = this.promoteSourceMeta.promote_target || {};
+                this.promoteTargetTa = pt.tahun_ajaran || '';
+                this.promoteMulaiGanjil = pt.tanggal_mulai_ganjil || '';
+                this.promoteSelesaiGanjil = pt.tanggal_selesai_ganjil || '';
+                this.promoteMulaiGenap = pt.tanggal_mulai_genap || '';
+                this.promoteSelesaiGenap = pt.tanggal_selesai_genap || '';
+            },
+
+            validateAndOpenSemesterConfirm() {
+                this.clientError = '';
+                if (this.semesterSourceMeta.semester !== 'ganjil') {
+                    this.clientError = 'Pergantian semester hanya berlaku dari Semester Ganjil ke Semester Genap.';
+                    return;
+                }
+                if (!this.semesterMulai || !this.semesterSelesai) {
+                    this.clientError = 'Tanggal mulai dan tanggal selesai Semester Genap wajib diisi.';
+                    return;
+                }
+                if (this.semesterSelesai < this.semesterMulai) {
+                    this.clientError = 'Tanggal selesai Semester Genap tidak boleh mendahului tanggal mulainya.';
+                    return;
+                }
+                if (this.semesterSourceMeta.tanggal_selesai && this.semesterMulai <= this.semesterSourceMeta.tanggal_selesai) {
+                    this.clientError = 'Tanggal mulai Semester Genap harus setelah tanggal selesai Semester Ganjil (' + this.semesterSourceMeta.tanggal_selesai + ').';
+                    return;
+                }
+                this.semesterConfirmOpen = true;
+            },
+
+            validateAndOpenPromoteConfirm() {
+                this.clientError = '';
+                if (this.promoteSourceMeta.semester !== 'genap') {
+                    this.clientError = 'Kenaikan kelas hanya dapat dilakukan setelah menyelesaikan Semester Genap.';
+                    return;
+                }
+                if (!this.promoteMulaiGanjil || !this.promoteSelesaiGanjil || !this.promoteMulaiGenap || !this.promoteSelesaiGenap) {
+                    this.clientError = 'Keempat tanggal (Mulai & Selesai Semester Ganjil serta Mulai & Selesai Semester Genap) pada Tahun Ajaran baru wajib diisi.';
+                    return;
+                }
+                if (this.promoteSelesaiGanjil < this.promoteMulaiGanjil) {
+                    this.clientError = 'Tanggal selesai Semester Ganjil tidak boleh mendahului tanggal mulainya.';
+                    return;
+                }
+                if (this.promoteMulaiGenap <= this.promoteSelesaiGanjil) {
+                    this.clientError = 'Tanggal mulai Semester Genap harus setelah tanggal selesai Semester Ganjil.';
+                    return;
+                }
+                if (this.promoteSelesaiGenap < this.promoteMulaiGenap) {
+                    this.clientError = 'Tanggal selesai Semester Genap tidak boleh mendahului tanggal mulainya.';
+                    return;
+                }
+                this.promoteConfirmOpen = true;
             },
 
             openEditModal(item) {
                 this.editForm = {
                     id: item.id,
                     action: item.action,
+                    label: item.label,
                     tahun_ajaran: item.tahun_ajaran,
                     semester: item.semester,
                     tanggal_mulai: item.tanggal_mulai || '',
                     tanggal_selesai: item.tanggal_selesai || ''
                 };
                 this.editModalOpen = true;
+            },
+
+            openRestoreModal(item) {
+                this.restoreForm = {
+                    action: item.action,
+                    label: item.label,
+                    is_locked: Boolean(item.is_locked),
+                    restorable_count: Number(item.restorable_count || 0),
+                    restore_graduated: false
+                };
+                this.restoreModalOpen = true;
             }
         };
     }

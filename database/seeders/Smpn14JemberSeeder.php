@@ -26,7 +26,7 @@ class Smpn14JemberSeeder extends Seeder
     public function run(): void
     {
         DB::transaction(function () {
-            // 1. Pastikan Periode Akademik 2026/2027 Semester Ganjil tersedia & aktif
+            // 1. Pastikan Paket Tahun Ajaran 2026/2027 (Semester Ganjil & Genap) tersedia, dengan Ganjil aktif
             $period = AcademicPeriod::firstOrCreate(
                 [
                     'tahun_ajaran' => '2026/2027',
@@ -36,6 +36,19 @@ class Smpn14JemberSeeder extends Seeder
                     'tanggal_mulai'   => '2026-07-01',
                     'tanggal_selesai' => '2026-12-31',
                     'is_active'       => true,
+                    'is_locked'       => false,
+                ]
+            );
+
+            AcademicPeriod::firstOrCreate(
+                [
+                    'tahun_ajaran' => '2026/2027',
+                    'semester'     => 'genap',
+                ],
+                [
+                    'tanggal_mulai'   => '2027-01-01',
+                    'tanggal_selesai' => '2027-06-30',
+                    'is_active'       => false,
                     'is_locked'       => false,
                 ]
             );

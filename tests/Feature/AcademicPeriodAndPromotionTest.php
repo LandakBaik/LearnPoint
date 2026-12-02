@@ -113,7 +113,15 @@ class AcademicPeriodAndPromotionTest extends TestCase
     {
         $operator = $this->operator();
         $kelas9A = Kelas::create(['nama_kelas' => '9-A', 'tingkatan' => 9]);
-        $period = AcademicPeriod::current();
+        $ganjil = AcademicPeriod::current();
+        $ganjil->update(['is_active' => false]);
+        $period = AcademicPeriod::create([
+            'tahun_ajaran'    => '2026/2027',
+            'semester'        => 'genap',
+            'tanggal_mulai'   => '2027-01-01',
+            'tanggal_selesai' => '2027-06-30',
+            'is_active'       => true,
+        ]);
 
         $siswaLulus = Siswa::create([
             'nama_siswa'    => 'Siswa Lulus',
@@ -475,5 +483,211 @@ class AcademicPeriodAndPromotionTest extends TestCase
         $kelas8A->refresh();
         $this->assertSame($guruSame->id, $kelas8A->guru_id);
         $this->assertNull($kelas7A->guru_id);
+    }
+
+    public function test_promote_requires_genap_creates_bundled_year_and_blocks_cross_year_copy_semester(): void
+    {
+        $operator = $this->operator();
+        $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7]);
+        $kelas8A = Kelas::create(['nama_kelas' => '8-A', 'tingkatan' => 8]);
+        $ganjil = AcademicPeriod::current(); // 2026/2027 ganjil
+
+        // 1. Dilarang naik kelas langsung dari Semester Ganjil
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.promote'), [
+            'source_period_id'       => $ganjil->id,
+            'tahun_ajaran'           => '2027/2028',
+            'tanggal_mulai_ganjil'   => '2027-07-12',
+            'tanggal_selesai_ganjil' => '2027-12-18',
+            'tanggal_mulai_genap'    => '2028-01-03',
+            'tanggal_selesai_genap'  => '2028-06-20',
+            'mapping'                => [$kelas7A->id => $kelas8A->id],
+        ])->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('academic_periods', ['tahun_ajaran' => '2027/2028']);
+
+        // 2. Pindah dulu ke Semester Genap di TA yang sama
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id' => $ganjil->id,
+            'tanggal_mulai'    => '2027-01-04',
+            'tanggal_selesai'  => '2027-06-19',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $genap = AcademicPeriod::current();
+        $this->assertSame('genap', $genap->semester);
+        $this->assertSame('2027-01-04', $genap->tanggal_mulai->format('Y-m-d'));
+
+        // 3. Dilarang melompat Tahun Ajaran lewat menu Pergantian Semester
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id' => $genap->id,
+            'tahun_ajaran'     => '2027/2028',
+            'semester'         => 'ganjil',
+        ])->assertSessionHas('error');
+
+        // 4. Kenaikan kelas dari Genap otomatis membuat SEPAKET 2027/2028 (Ganjil + Genap) beserta keempat tanggalnya
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.promote'), [
+            'source_period_id'       => $genap->id,
+            'tahun_ajaran'           => '2027/2028',
+            'tanggal_mulai_ganjil'   => '2027-07-12',
+            'tanggal_selesai_ganjil' => '2027-12-18',
+            'tanggal_mulai_genap'    => '2028-01-03',
+            'tanggal_selesai_genap'  => '2028-06-20',
+            'mapping'                => [$kelas7A->id => $kelas8A->id],
+            'lock_source'            => '1',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $this->assertTrue($genap->fresh()->is_locked);
+
+        $newGanjil = AcademicPeriod::where('tahun_ajaran', '2027/2028')->where('semester', 'ganjil')->firstOrFail();
+        $newGenap = AcademicPeriod::where('tahun_ajaran', '2027/2028')->where('semester', 'genap')->firstOrFail();
+
+        $this->assertTrue($newGanjil->is_active);
+        $this->assertFalse($newGenap->is_active);
+        $this->assertSame('2027-07-12', $newGanjil->tanggal_mulai->format('Y-m-d'));
+        $this->assertSame('2028-06-20', $newGenap->tanggal_selesai->format('Y-m-d'));
+    }
+
+    public function test_staging_promotion_defers_graduation_overwrite_fixes_mapping_and_restore_recovers_alumni(): void
+    {
+        $operator = $this->operator();
+        $kelas7A = Kelas::create(['nama_kelas' => '7-A', 'tingkatan' => 7]);
+        $kelas8A = Kelas::create(['nama_kelas' => '8-A', 'tingkatan' => 8]);
+        $kelas8B = Kelas::create(['nama_kelas' => '8-B', 'tingkatan' => 8]);
+        $kelas9A = Kelas::create(['nama_kelas' => '9-A', 'tingkatan' => 9]);
+
+        $ganjil = AcademicPeriod::current();
+        $ganjil->update(['is_active' => false]);
+        $genap = AcademicPeriod::create([
+            'tahun_ajaran'    => '2026/2027',
+            'semester'        => 'genap',
+            'tanggal_mulai'   => '2027-01-01',
+            'tanggal_selesai' => '2027-06-30',
+            'is_active'       => true,
+        ]);
+
+        $siswa7 = Siswa::create([
+            'nama_siswa'    => 'Siswa Salah Mapping',
+            'nis'           => '20267771',
+            'angkatan'      => 2026,
+            'jenis_kelamin' => 'L',
+            'wali_murid'    => 'Wali Mapping',
+            'nohp_wali'     => '081277717771',
+            'status'        => 'aktif',
+        ]);
+        $siswa9 = Siswa::create([
+            'nama_siswa'    => 'Siswa Calon Alumni',
+            'nis'           => '20249991',
+            'angkatan'      => 2024,
+            'jenis_kelamin' => 'P',
+            'wali_murid'    => 'Wali Calon Alumni',
+            'nohp_wali'     => '081299919991',
+            'status'        => 'aktif',
+        ]);
+        $user9 = User::factory()->create([
+            'role'     => 'siswa',
+            'status'   => 'aktif',
+            'siswa_id' => $siswa9->id,
+        ]);
+
+        AnggotaKelas::create(['siswa_id' => $siswa7->id, 'kelas_id' => $kelas7A->id, 'academic_period_id' => $genap->id]);
+        AnggotaKelas::create(['siswa_id' => $siswa9->id, 'kelas_id' => $kelas9A->id, 'academic_period_id' => $genap->id]);
+
+        // 1. Mode Persiapan (activate_target = 0) dengan salah mapping 7A -> 8B
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.promote'), [
+            'source_period_id'       => $genap->id,
+            'tahun_ajaran'           => '2027/2028',
+            'tanggal_mulai_ganjil'   => '2027-07-01',
+            'tanggal_selesai_ganjil' => '2027-12-31',
+            'tanggal_mulai_genap'    => '2028-01-01',
+            'tanggal_selesai_genap'  => '2028-06-30',
+            'activate_target'        => '0',
+            'mapping'                => [
+                $kelas7A->id => $kelas8B->id,
+                $kelas9A->id => 'lulus',
+            ],
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        // Periode aktif masih Genap 2026/2027, dan siswa kelas 9 belum dinonaktifkan akunnya
+        $this->assertSame($genap->id, AcademicPeriod::current()->id);
+        $this->assertSame('aktif', $siswa9->fresh()->status);
+        $this->assertSame('aktif', $user9->fresh()->status);
+
+        $newGanjil = AcademicPeriod::where('tahun_ajaran', '2027/2028')->where('semester', 'ganjil')->firstOrFail();
+        $this->assertDatabaseHas('anggota_kelases', [
+            'siswa_id'           => $siswa7->id,
+            'kelas_id'           => $kelas8B->id,
+            'academic_period_id' => $newGanjil->id,
+        ]);
+
+        // 2. Koreksi salah mapping (7A -> 8A) menggunakan overwrite_memberships + langsung aktifkan
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.promote'), [
+            'source_period_id'       => $genap->id,
+            'tahun_ajaran'           => '2027/2028',
+            'tanggal_mulai_ganjil'   => '2027-07-01',
+            'tanggal_selesai_ganjil' => '2027-12-31',
+            'tanggal_mulai_genap'    => '2028-01-01',
+            'tanggal_selesai_genap'  => '2028-06-30',
+            'activate_target'        => '1',
+            'overwrite_memberships'  => '1',
+            'mapping'                => [
+                $kelas7A->id => $kelas8A->id,
+                $kelas9A->id => 'lulus',
+            ],
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $this->assertDatabaseHas('anggota_kelases', [
+            'siswa_id'           => $siswa7->id,
+            'kelas_id'           => $kelas8A->id,
+            'academic_period_id' => $newGanjil->id,
+        ]);
+        $this->assertSame('lulus', $siswa9->fresh()->status);
+        $this->assertSame('nonaktif', $user9->fresh()->status);
+
+        // 3. Pulihkan kembali ke Genap 2026/2027 beserta opsi restore_graduated = 1
+        $this->actingAs($operator)->patch(route('admin.tahun-ajaran.activate', $genap), [
+            'restore_graduated' => '1',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $this->assertSame($genap->id, AcademicPeriod::current()->id);
+        $this->assertSame('aktif', $siswa9->fresh()->status);
+        $this->assertSame('aktif', $user9->fresh()->status);
+    }
+
+    public function test_guru_mapel_jadwal_is_isolated_per_academic_period(): void
+    {
+        $operator = $this->operator();
+        $guru = Guru::create(['nip' => '198901012015011009', 'nama' => 'Pak Jadwal', 'status' => 'aktif']);
+        $mapel = Mapel::create(['nama_mapel' => 'IPA', 'kkm' => 75]);
+
+        $period1 = AcademicPeriod::current();
+        $gm = GuruMapel::create([
+            'guru_id'  => $guru->id,
+            'mapel_id' => $mapel->id,
+            'jadwal'   => 'jadwal/guru/ipa-ganjil.jpg',
+        ]);
+
+        $this->assertDatabaseHas('guru_mapel_periods', [
+            'guru_mapel_id'      => $gm->id,
+            'academic_period_id' => $period1->id,
+            'jadwal'             => 'jadwal/guru/ipa-ganjil.jpg',
+        ]);
+
+        // Pindah ke periode baru tanpa menyalin jadwal
+        $this->actingAs($operator)->post(route('admin.tahun-ajaran.copy-semester'), [
+            'source_period_id' => $period1->id,
+            'copy_jadwal'      => '0',
+        ])->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $period2 = AcademicPeriod::current();
+        $this->assertNull($gm->fresh()->jadwal);
+
+        // Pasang jadwal baru di periode 2
+        $gm->update(['jadwal' => 'jadwal/guru/ipa-genap.jpg']);
+        $this->assertSame('jadwal/guru/ipa-genap.jpg', $gm->fresh()->jadwal);
+
+        // Kembali ke periode 1 -> jadwal lama pulih
+        $this->actingAs($operator)->patch(route('admin.tahun-ajaran.activate', $period1))
+            ->assertRedirect(route('admin.tahun-ajaran.index'));
+
+        $this->assertSame('jadwal/guru/ipa-ganjil.jpg', $gm->fresh()->jadwal);
     }
 }
