@@ -64,7 +64,7 @@ class SiswaSeeder extends Seeder
                             'alamat'        => null,
                             'tanggal_lahir' => null,
                             'jenis_kelamin' => $jenisKelamin,
-                            'agama'         => null,
+                            'agama'         => "Islam",
                             'wali_murid_id' => $wali->id,
                             'angkatan'      => $angkatan,
                             'status'        => 'aktif',
