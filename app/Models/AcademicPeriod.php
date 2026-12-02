@@ -44,6 +44,28 @@ class AcademicPeriod extends Model
         return $this->hasMany(KelasPeriod::class, 'academic_period_id');
     }
 
+    public function guruMapelPeriods(): HasMany
+    {
+        return $this->hasMany(GuruMapelPeriod::class, 'academic_period_id');
+    }
+
+    public function graduatedSiswas(): HasMany
+    {
+        return $this->hasMany(Siswa::class, 'graduated_at_period_id');
+    }
+
+    /**
+     * Mengambil pasangan semester (Ganjil <-> Genap) pada Tahun Ajaran yang sama jika ada.
+     */
+    public function companionPeriod(): ?self
+    {
+        $otherSemester = $this->semester === 'ganjil' ? 'genap' : 'ganjil';
+
+        return static::where('tahun_ajaran', $this->tahun_ajaran)
+            ->where('semester', $otherSemester)
+            ->first();
+    }
+
     public static function isCurrentLocked(): bool
     {
         if (!Schema::hasTable('academic_periods') || !Schema::hasColumn('academic_periods', 'is_locked')) {

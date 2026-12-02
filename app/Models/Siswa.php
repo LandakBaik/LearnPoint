@@ -53,6 +53,7 @@ class Siswa extends Model
         'email_google',
         'email_google_verified_at',
         'status',
+        'graduated_at_period_id',
         'koin',
         'pity_gacha',
         'equipped_banner',
@@ -88,22 +89,23 @@ class Siswa extends Model
     protected static function booted(): void
     {
         static::saving(function (Siswa $siswa): void {
+            if (empty($siswa->angkatan)) {
+                $siswa->angkatan = AcademicPeriod::defaultAngkatan();
+            }
+
             if (empty($siswa->wali_murid_id) && $siswa->hasLegacyWaliInput) {
                 $namaWali = filled($siswa->legacyWaliNama)
                     ? mb_substr($siswa->legacyWaliNama, 0, 100)
                     : mb_substr('Wali dari ' . ($siswa->nama_siswa ?: 'Siswa'), 0, 100);
 
-                $wali = $siswa->legacyWaliNomorHp !== null
-                    ? WaliMurid::firstOrCreate(
+                if ($siswa->legacyWaliNomorHp !== null) {
+                    $wali = WaliMurid::firstOrCreate(
                         ['nomor_hp' => $siswa->legacyWaliNomorHp],
                         ['nama' => $namaWali]
-                    )
-                    : WaliMurid::create([
-                        'nama' => $namaWali,
-                        'nomor_hp' => null,
-                    ]);
+                    );
+                    $siswa->wali_murid_id = $wali->id;
+                }
 
-                $siswa->wali_murid_id = $wali->id;
                 $siswa->hasLegacyWaliInput = false;
             }
         });
@@ -380,6 +382,11 @@ class Siswa extends Model
             : $this->waliMurid()->first();
 
         return $wali?->nomor_hp;
+    }
+
+    public function graduatedAtPeriod()
+    {
+        return $this->belongsTo(AcademicPeriod::class, 'graduated_at_period_id');
     }
 
     public function absensis()
