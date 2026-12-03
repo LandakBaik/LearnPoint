@@ -482,6 +482,7 @@ class TugasController extends Controller
         $rules = [
             'judul'              => ['required', 'string', 'max:200'],
             'deskripsi'          => ['nullable', 'string'],
+            'waktu_mulai'        => ['nullable', 'date'], // PERUBAHAN
             'deadline'           => ['required', 'date'],
             'tipe'               => ['required', 'in:upload,pilihan_ganda'],
             'pengampu_kelas_id'  => ['nullable'],
@@ -715,6 +716,42 @@ class TugasController extends Controller
     }
 
     /**
+     * PERUBAHAN: Validasi waktu mulai dan deadline dari request.
+     */
+    private function validasiWaktuTugas(Request $request, bool $isDraft, bool $bolehEditWaktuMulai)
+    {
+        $errors = [];
+
+        $waktuMulai = $request->filled('waktu_mulai')
+            ? Carbon::parse($request->waktu_mulai)->startOfMinute()
+            : null;
+
+        $deadline = $request->filled('deadline')
+            ? Carbon::parse($request->deadline)->startOfMinute()
+            : null;
+
+        $waktuSekarang = now()->startOfMinute();
+
+        if ($bolehEditWaktuMulai && !$isDraft && !$waktuMulai) {
+            $errors['waktu_mulai'] = ['Waktu mulai wajib diisi saat mempublikasikan tugas.'];
+        }
+
+        if ($bolehEditWaktuMulai && $waktuMulai && $waktuMulai->lt($waktuSekarang)) {
+            $errors['waktu_mulai'] = ['Waktu mulai tidak boleh lebih awal dari waktu sekarang.'];
+        }
+
+        if ($deadline && $deadline->lt($waktuSekarang)) {
+            $errors['deadline'] = ['Deadline tidak boleh lebih awal dari waktu sekarang.'];
+        }
+
+        if ($waktuMulai && $deadline && $deadline->lte($waktuMulai)) {
+            $errors['deadline'] = ['Deadline harus setelah waktu mulai.'];
+        }
+
+        return [$waktuMulai, $deadline, $errors];
+    }
+
+    /**
      * Helper menyimpan butir soal pilihan ganda.
      * Format disamakan dengan Guru\TugasController.
      */
@@ -910,6 +947,28 @@ class TugasController extends Controller
             return $this->validationErrorResponse($validator->errors());
         }
 
+        // PERUBAHAN: dukungan aksi draft/publish.
+        $aksi = $request->input('aksi', 'publish');
+
+        if (!in_array($aksi, ['draft', 'publish'], true)) {
+            return $this->validationErrorResponse([
+                'aksi' => ['Aksi tugas tidak valid.'],
+            ]);
+        }
+
+        $isDraft = $aksi === 'draft';
+
+        // PERUBAHAN: validasi waktu mulai dan deadline.
+        [$waktuMulai, $deadlineCarbon, $errorWaktu] = $this->validasiWaktuTugas(
+            $request,
+            $isDraft,
+            true
+        );
+
+        if (!empty($errorWaktu)) {
+            return $this->validationErrorResponse($errorWaktu);
+        }
+
         $rawPengampu = $request->input('pengampu_kelas_ids')
             ?? $request->input('pengampu_kelas_id');
 
@@ -959,7 +1018,10 @@ class TugasController extends Controller
             $hasilTugas = DB::transaction(function () use (
                 $request,
                 $filePath,
-                $pengampus
+                $pengampus,
+                $waktuMulai,
+                $deadlineCarbon,
+                $isDraft
             ) {
                 $hasil = collect();
 
@@ -967,8 +1029,10 @@ class TugasController extends Controller
                     $tugas = Tugas::create([
                         'judul'             => $request->judul,
                         'deskripsi'         => $request->deskripsi,
-                        'deadline'          => Carbon::parse($request->deadline),
+                        'waktu_mulai'       => $waktuMulai,   // PERUBAHAN
+                        'deadline'          => $deadlineCarbon,
                         'tipe'              => $request->tipe,
+                        'status'            => $isDraft ? 'draft' : 'published', // PERUBAHAN
                         'file_lampiran'     => $filePath,
                         'pengampu_kelas_id' => $pengampu->id,
                     ]);
@@ -994,33 +1058,36 @@ class TugasController extends Controller
             throw $e;
         }
 
-        $deadlineFormatted = Carbon::parse($request->deadline)
-            ->locale('id')
-            ->isoFormat('D MMMM Y, HH:mm');
+        // PERUBAHAN: notifikasi hanya untuk tugas yang dipublikasikan.
+        if (!$isDraft) {
+            $deadlineFormatted = $deadlineCarbon
+                ->locale('id')
+                ->isoFormat('D MMMM Y, HH:mm');
 
-        foreach ($hasilTugas as $item) {
-            $tugas = $item['tugas'];
-            $pengampu = $item['pengampu'];
+            foreach ($hasilTugas as $item) {
+                $tugas = $item['tugas'];
+                $pengampu = $item['pengampu'];
 
-            $mapel = $pengampu->guruMapel?->mapel;
-            $mapelNama = $mapel?->nama_mapel ?? 'Mata Pelajaran';
+                $mapel = $pengampu->guruMapel?->mapel;
+                $mapelNama = $mapel?->nama_mapel ?? 'Mata Pelajaran';
 
-            Notifikasi::kirimKeKelas(
-                $pengampu->kelas_id,
-                "Tugas Baru: {$tugas->judul}",
-                "Guru telah menerbitkan tugas baru untuk mata pelajaran {$mapelNama}. Batas pengumpulan: {$deadlineFormatted} WIB.",
-                'tugas_baru',
-                route('siswa.tugas.show', $tugas->id),
-                $tugas->id,
-                [
-                    'resource_type' => 'tugas',
-                    'resource_id'   => $tugas->id,
-                    'tugas_id'      => $tugas->id,
-                    'mapel_id'      => $mapel?->id,
-                    'kelas_id'      => $pengampu->kelas_id,
-                ],
-                $mapel?->target_agama
-            );
+                Notifikasi::kirimKeKelas(
+                    $pengampu->kelas_id,
+                    "Tugas Baru: {$tugas->judul}",
+                    "Guru telah menerbitkan tugas baru untuk mata pelajaran {$mapelNama}. Batas pengumpulan: {$deadlineFormatted} WIB.",
+                    'tugas_baru',
+                    route('siswa.tugas.show', $tugas->id),
+                    $tugas->id,
+                    [
+                        'resource_type' => 'tugas',
+                        'resource_id'   => $tugas->id,
+                        'tugas_id'      => $tugas->id,
+                        'mapel_id'      => $mapel?->id,
+                        'kelas_id'      => $pengampu->kelas_id,
+                    ],
+                    $mapel?->target_agama
+                );
+            }
         }
 
         $firstTugas = $hasilTugas->first()['tugas'] ?? null;
@@ -1029,7 +1096,7 @@ class TugasController extends Controller
             $hasilTugas->count() === 1
                 ? $firstTugas
                 : $hasilTugas->pluck('tugas'),
-            'Tugas berhasil dibuat untuk ' . $hasilTugas->count() . ' kelas.'
+            ($isDraft ? 'Draft tugas' : 'Tugas') . ' berhasil dibuat untuk ' . $hasilTugas->count() . ' kelas.'
         );
     }
 
@@ -1059,6 +1126,38 @@ class TugasController extends Controller
         if ($validator->fails()) {
             return $this->validationErrorResponse($validator->errors());
         }
+
+        // PERUBAHAN: aksi mengikuti status tugas bila tidak dikirim.
+        $aksi = $request->input(
+            'aksi',
+            ($tugas->status ?? 'published') === 'draft' ? 'draft' : 'publish'
+        );
+
+        if (!in_array($aksi, ['draft', 'publish'], true)) {
+            return $this->validationErrorResponse([
+                'aksi' => ['Aksi tugas tidak valid.'],
+            ]);
+        }
+
+        $isDraft = $aksi === 'draft';
+
+        // PERUBAHAN: waktu mulai hanya boleh diubah sebelum tugas dimulai.
+        $bolehEditWaktuMulai = !$tugas->waktu_mulai ||
+            now()->lt(Carbon::parse($tugas->waktu_mulai));
+
+        [$waktuMulaiBaru, $deadlineCarbon, $errorWaktu] = $this->validasiWaktuTugas(
+            $request,
+            $isDraft,
+            $bolehEditWaktuMulai
+        );
+
+        if (!empty($errorWaktu)) {
+            return $this->validationErrorResponse($errorWaktu);
+        }
+
+        $waktuMulai = $bolehEditWaktuMulai
+            ? $waktuMulaiBaru
+            : $tugas->waktu_mulai;
 
         $pengampuKelasId = (int) (
             $request->input('pengampu_kelas_id')
@@ -1094,13 +1193,18 @@ class TugasController extends Controller
                 $request,
                 $tugas,
                 $filePath,
-                $pengampuKelasId
+                $pengampuKelasId,
+                $waktuMulai,
+                $deadlineCarbon,
+                $isDraft
             ) {
                 $tugas->update([
                     'judul'             => $request->judul,
                     'deskripsi'         => $request->deskripsi,
-                    'deadline'          => Carbon::parse($request->deadline),
+                    'waktu_mulai'       => $waktuMulai,    // PERUBAHAN
+                    'deadline'          => $deadlineCarbon,
                     'tipe'              => $request->tipe,
+                    'status'            => $isDraft ? 'draft' : 'published', // PERUBAHAN
                     'file_lampiran'     => $filePath,
                     'pengampu_kelas_id' => $pengampuKelasId,
                 ]);
@@ -1291,6 +1395,17 @@ class TugasController extends Controller
                     ->currentPeriod()
                     ->forSiswa($siswa);
             })
+
+            // PERUBAHAN: draft tidak ditampilkan ke siswa.
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', 'draft');
+            })
+
+            // Tugas hanya muncul jika waktu mulai sudah tiba.
+            ->whereNotNull('waktu_mulai')
+            ->where('waktu_mulai', '<=', now())
+
             ->latest()
             ->get()
             ->map(function ($tugas) {
@@ -1383,6 +1498,18 @@ class TugasController extends Controller
         }
 
         $pengumpulan = $tugas->nilais->first();
+
+        // Tugas belum bisa diakses sebelum waktu mulai.
+        // Siswa yang sudah mengumpulkan tetap bisa melihat detail tugas.
+        if (
+            (!$tugas->waktu_mulai || now()->lt($tugas->waktu_mulai)) &&
+            !$pengumpulan
+        ) {
+            return $this->forbiddenResponse(
+                'Tugas belum dimulai. Silakan akses kembali sesuai jadwal.'
+            );
+        }
+
         $soalsOrdered = $tugas->soals->sortBy('urutan')->values();
 
         $jawabanSiswa = collect();
@@ -1502,6 +1629,13 @@ class TugasController extends Controller
 
         if (!$tugas) {
             return $this->notFoundResponse('Tugas tidak ditemukan.');
+        }
+
+        // PERUBAHAN: siswa tidak boleh mengumpulkan sebelum waktu mulai.
+        if (!$tugas->waktu_mulai || now()->lt($tugas->waktu_mulai)) {
+            return $this->forbiddenResponse(
+                'Tugas belum dimulai. Kamu belum bisa mengumpulkan jawaban.'
+            );
         }
 
         $mapel = $tugas->pengampuKelas?->guruMapel?->mapel;
@@ -1639,6 +1773,7 @@ class TugasController extends Controller
                         ]);
                     }
 
+                    // 1. Validasi jawaban yang dipilih
                     $jawabanDipilih = [];
 
                     foreach ($inputJawaban as $itemJawaban) {
@@ -1655,6 +1790,7 @@ class TugasController extends Controller
 
                     $jawabanDipilih = array_values(array_unique($jawabanDipilih));
 
+                    // 2. Pastikan pilihan jawaban tersedia
                     foreach ($jawabanDipilih as $pilihanDipilih) {
                         if (
                             !in_array(
@@ -1674,9 +1810,10 @@ class TugasController extends Controller
                         }
                     }
 
+                    // 3. Ambil dan validasi kunci jawaban
                     $kunciBenar = is_array($kunci)
                         ? array_values(array_unique(array_map(
-                            'strtolower',
+                            fn($value) => strtolower(trim((string) $value)),
                             $kunci
                         )))
                         : [];
@@ -1688,21 +1825,63 @@ class TugasController extends Controller
                         );
                     }
 
+                    foreach ($kunciBenar as $kunciPilihan) {
+                        if (
+                            !in_array(
+                                $kunciPilihan,
+                                ['a', 'b', 'c', 'd', 'e'],
+                                true
+                            ) ||
+                            !isset($pilihan[$kunciPilihan]) ||
+                            $pilihan[$kunciPilihan] === null ||
+                            $pilihan[$kunciPilihan] === ''
+                        ) {
+                            return $this->errorResponse(
+                                'Kunci jawaban soal tidak valid.',
+                                422
+                            );
+                        }
+                    }
+
+                    // 4. Hitung poin berdasarkan setiap komponen pilihan
                     $bobotMaksimal = $bobotPerSoal;
-                    $poinPerJawaban = $bobotMaksimal / count($kunciBenar);
+                    $totalKomponen = count(array_filter(
+                        $pilihan,
+                        fn($value, $key) =>
+                        in_array($key, ['a', 'b', 'c', 'd', 'e'], true) &&
+                            $value !== null &&
+                            $value !== '',
+                        ARRAY_FILTER_USE_BOTH
+                    ));
+
+                    if ($totalKomponen <= 0) {
+                        return $this->errorResponse(
+                            'Komponen pilihan jawaban tidak tersedia.',
+                            422
+                        );
+                    }
+
+                    $poinPerKomponen = $bobotMaksimal / $totalKomponen;
 
                     $jumlahBenarDipilih = count(array_intersect(
                         $jawabanDipilih,
                         $kunciBenar
                     ));
 
-                    $poin = $jumlahBenarDipilih * $poinPerJawaban;
+                    $jumlahSalahDipilih = count(array_diff(
+                        $jawabanDipilih,
+                        $kunciBenar
+                    ));
+
+                    $poinBenar = $jumlahBenarDipilih * $poinPerKomponen;
+
+                    $pengurangan = $jumlahSalahDipilih * ($poinPerKomponen / 2);
+                    $poin = max(0, $poinBenar - $pengurangan);
                     $poin = min($bobotMaksimal, $poin);
 
                     $benar = count($jawabanDipilih) === count($kunciBenar)
                         && empty(array_diff($jawabanDipilih, $kunciBenar))
                         && empty(array_diff($kunciBenar, $jawabanDipilih));
-
                     $jawabanSimpan = json_encode(
                         $jawabanDipilih,
                         JSON_UNESCAPED_UNICODE
@@ -1722,7 +1901,6 @@ class TugasController extends Controller
                             ],
                         ]);
                     }
-
                     $daftarPertanyaan = $pilihan['pertanyaan'] ?? [];
                     $daftarJawaban = $pilihan['jawaban'] ?? [];
                     $kunciMatching = is_array($kunci) ? $kunci : [];
@@ -1738,7 +1916,6 @@ class TugasController extends Controller
                         ->all();
 
                     $jawabanMatching = [];
-
                     foreach ($inputJawaban as $pertanyaanId => $jawabanId) {
                         $pertanyaanId = (string) $pertanyaanId;
 
@@ -1768,7 +1945,6 @@ class TugasController extends Controller
 
                         $jawabanMatching[$pertanyaanId] = $jawabanId;
                     }
-
                     if (
                         count($jawabanMatching) !== count($idPertanyaan) ||
                         count(array_unique(array_values($jawabanMatching))) !== count($idJawabanValid)
@@ -1779,7 +1955,6 @@ class TugasController extends Controller
                             ],
                         ]);
                     }
-
                     $jumlahPasanganBenar = 0;
 
                     foreach ($kunciMatching as $pertanyaanId => $jawabanBenar) {
@@ -1790,10 +1965,10 @@ class TugasController extends Controller
                             $jumlahPasanganBenar++;
                         }
                     }
-
                     $jumlahPasangan = count($kunciMatching);
 
                     $bobotMaksimal = $bobotPerSoal;
+
                     $poinPerPasangan = $jumlahPasangan > 0
                         ? $bobotMaksimal / $jumlahPasangan
                         : 0;

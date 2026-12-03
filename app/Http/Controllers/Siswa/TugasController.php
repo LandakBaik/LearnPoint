@@ -36,6 +36,9 @@ class TugasController extends Controller
                 $query->whereNull('status')
                     ->orWhere('status', '!=', 'draft');
             })
+            // Tugas hanya muncul jika waktu mulai sudah tiba.
+            ->whereNotNull('waktu_mulai')
+            ->where('waktu_mulai', '<=', now())
             ->whereHas('pengampuKelas', function ($query) use ($kelasId, $siswa) {
                 $query->currentPeriod()
                     ->where('kelas_id', $kelasId)
@@ -140,6 +143,13 @@ class TugasController extends Controller
             404
         );
 
+        // Tugas belum bisa diakses sebelum waktu mulai.
+        abort_unless(
+            $tugas->waktu_mulai && now()->gte($tugas->waktu_mulai),
+            403,
+            'Tugas belum dimulai. Silakan akses kembali sesuai jadwal.'
+        );
+
         $kelas = $siswa->kelas;
         $kelasId = $kelas?->id;
 
@@ -227,6 +237,13 @@ class TugasController extends Controller
         abort_unless(
             ($tugas->status ?? 'published') !== 'draft',
             404
+        );
+
+        // Siswa tidak boleh mengumpulkan sebelum waktu mulai.
+        abort_unless(
+            $tugas->waktu_mulai && now()->gte($tugas->waktu_mulai),
+            403,
+            'Tugas belum dimulai. Kamu belum bisa mengumpulkan jawaban.'
         );
 
         $kelas = $siswa->kelas;
@@ -419,14 +436,23 @@ class TugasController extends Controller
                     }
 
                     $bobotMaksimal = $bobotPerSoal;
-                    $poinPerJawaban = $bobotMaksimal / count($kunciBenar);
+                    $totalKomponen = count($pilihan);
+                    $poinPerKomponen = $bobotMaksimal / $totalKomponen;
 
                     $jumlahBenarDipilih = count(array_intersect(
                         $jawabanDipilih,
                         $kunciBenar
                     ));
 
-                    $poin = $jumlahBenarDipilih * $poinPerJawaban;
+                    $jumlahSalahDipilih = count(array_diff(
+                        $jawabanDipilih,
+                        $kunciBenar
+                    ));
+
+                    $poinBenar = $jumlahBenarDipilih * $poinPerKomponen;
+                    $pengurangan = $jumlahSalahDipilih * ($poinPerKomponen / 2);
+
+                    $poin = max(0, $poinBenar - $pengurangan);
                     $poin = min($bobotMaksimal, $poin);
 
                     $benar = count($jawabanDipilih) === count($kunciBenar)
@@ -519,8 +545,8 @@ class TugasController extends Controller
                     }
 
                     $jumlahPasangan = count($kunciMatching);
-
                     $bobotMaksimal = $bobotPerSoal;
+
                     $poinPerPasangan = $jumlahPasangan > 0
                         ? $bobotMaksimal / $jumlahPasangan
                         : 0;

@@ -339,17 +339,14 @@ class TugasController extends Controller
     private function validasiTugas(
         Request $request,
         bool $isUpdate = false,
-        string $aksi = 'publish'
+        string $aksi = 'publish',
+        bool $bolehEditWaktuMulai = true
     ) {
         $isDraft = $aksi === 'draft';
 
         $rules = [
             'judul' => 'required|string|max:200',
             'deskripsi' => 'nullable|string',
-
-            'waktu_mulai' => $isDraft
-                ? 'nullable|date'
-                : 'required|date',
 
             'deadline' => $isDraft
                 ? 'nullable|date'
@@ -375,6 +372,13 @@ class TugasController extends Controller
                 'max:10240',
             ],
         ];
+
+        // Waktu mulai hanya divalidasi ketika masih boleh diedit.
+        if ($bolehEditWaktuMulai) {
+            $rules['waktu_mulai'] = $isDraft
+                ? 'nullable|date'
+                : 'required|date';
+        }
 
         if (!$isDraft) {
             $rules['soal'] = 'required_if:tipe,pilihan_ganda|array|min:1';
@@ -426,7 +430,7 @@ class TugasController extends Controller
             ? Carbon::parse($data['deadline'])->startOfMinute()
             : null;
 
-        if ($waktuMulai && $waktuMulai->lt($waktuSekarang)) {
+        if ($bolehEditWaktuMulai && $waktuMulai && $waktuMulai->lt($waktuSekarang)) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'waktu_mulai' => 'Waktu mulai tidak boleh lebih awal dari waktu sekarang.',
             ]);
@@ -1151,12 +1155,20 @@ class TugasController extends Controller
             'Akses ditolak.'
         );
 
-        // Draft tetap divalidasi sebagai draft ketika diedit.
-        $aksi = ($tugas->status ?? 'published') === 'draft'
-            ? 'draft'
-            : 'publish';
+        $isDraft = ($tugas->status ?? 'published') === 'draft';
 
-        $data = $this->validasiTugas($request, true, $aksi);
+        // Waktu mulai boleh diedit selama belum mencapai waktu mulai.
+        $bolehEditWaktuMulai = !$tugas->waktu_mulai ||
+            now()->lt(Carbon::parse($tugas->waktu_mulai));
+
+        $aksi = $isDraft ? 'draft' : 'publish';
+
+        $data = $this->validasiTugas(
+            $request,
+            true,
+            $aksi,
+            $bolehEditWaktuMulai
+        );
 
         $pengampuKelasId = (int) $data['pengampu_kelas_id'];
 
@@ -1211,14 +1223,20 @@ class TugasController extends Controller
                 $filePath,
                 $pengampuKelasId,
                 $uploadedGambarByKey,
-                &$gambarTerdampak
+                &$gambarTerdampak,
+                $bolehEditWaktuMulai
             ) {
+
+                $waktuMulai = $bolehEditWaktuMulai
+                    ? (!empty($data['waktu_mulai'])
+                        ? Carbon::parse($data['waktu_mulai'])
+                        : null)
+                    : $tugas->waktu_mulai;
+
                 $tugas->update([
                     'judul' => $data['judul'],
                     'deskripsi' => $data['deskripsi'] ?? null,
-                    'waktu_mulai' => !empty($data['waktu_mulai'])
-                        ? Carbon::parse($data['waktu_mulai'])
-                        : null,
+                    'waktu_mulai' => $waktuMulai,
                     'deadline' => !empty($data['deadline'])
                         ? Carbon::parse($data['deadline'])
                         : null,

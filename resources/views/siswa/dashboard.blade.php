@@ -224,6 +224,7 @@
 
     <!-- BEGIN: QuickAccessSection -->
     <section class="grid grid-cols-1 md:grid-cols-2 gap-5" data-purpose="quick-access">
+
         <!-- Tugas Terbaru Card -->
         <article class="bg-white rounded-[22px] p-5 border border-slate-100 shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex flex-col justify-between">
             <div>
@@ -1121,41 +1122,41 @@
 
 @push('scripts')
 <script>
-function dashboardPage() {
-    return {
-        currentTab: '{{ request('tab', 'mapel') }}',
-        zoomJadwalModal: false,
-        bannerModalOpen: false,
-        hoveredMonthIdx: null,
-        monthlySummary: @json($perkembanganNilai['monthly_summary'] ?? []),
-        formatScore(val) {
-            if (val === null || val === undefined) return '-';
-            return Number(val).toFixed(1).replace('.', ',');
-        },
-        currentBannerCode: '{{ $siswa->equipped_banner ?? 'default' }}',
-        bannerList: @json($siswa?->banners_list ?? []),
-        activeBannerData: @json($siswa?->active_banner ?? ['theme' => 'light', 'gif_url' => null]),
-        equipBanner(code) {
-            fetch('{{ route('siswa.banner.equip') }}', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                },
-                body: JSON.stringify({ banner_code: code })
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) {
-                    window.location.reload();
-                } else {
-                    alert(data.message || 'Gagal mengubah banner');
-                }
-            })
-            .catch(() => alert('Terjadi kesalahan jaringan.'));
-        }
-    };
-}
+ function dashboardPage() {
+        return {
+            currentTab: '{{ request('tab', 'mapel') }}',
+            zoomJadwalModal: false,
+            bannerModalOpen: false,
+            hoveredMonthIdx: null,
+            monthlySummary: @json($perkembanganNilai['monthly_summary'] ?? []),
+            formatScore(val) {
+                if (val === null || val === undefined) return '-';
+                return Number(val).toFixed(1).replace('.', ',');
+            },
+            currentBannerCode: '{{ $siswa?->equipped_banner ?? 'default' }}',
+            bannerList: @json($siswa?->banners_list ?? []),
+            activeBannerData: @json($siswa?->active_banner ?? ['theme' => 'light', 'gif_url' => null]),
+            equipBanner(code) {
+                fetch('{{ route('siswa.banner.equip') }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify({ banner_code: code })
+                    })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            window.location.reload();
+                        } else {
+                            alert(data.message || 'Gagal mengubah banner');
+                        }
+                    })
+                    .catch(() => alert('Terjadi kesalahan jaringan.'));
+            }
+        };
+    }
 </script>
 @endpush
 @endsection

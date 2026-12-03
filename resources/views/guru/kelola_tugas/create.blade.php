@@ -64,7 +64,13 @@
             const maksimalUkuran = 10 * 1024 * 1024;
 
             if (file.size > maksimalUkuran) {
-                alert('Ukuran file terlalu besar! Maksimal ukuran file adalah 10 MB.');
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Ukuran File Terlalu Besar',
+                    text: 'Maksimal ukuran file adalah 10 MB.',
+                    confirmButtonText: 'Mengerti',
+                    confirmButtonColor: '#2563eb'
+                });
                 event.target.value = '';
                 this.fileName = '';
                 this.fileSize = '';
@@ -333,8 +339,8 @@
                     <div id="dropdownKelas" class="hidden space-y-3 md:col-span-2">
                         <p id="pesanPilihMapel" class="py-3 text-center text-xs font-medium text-slate-400">Silakan pilih mata pelajaran terlebih dahulu.</p>
 
-                        <select id="filterTingkat" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
-                            <option value="">Semua Tingkat</option>
+                        <select id="filterTingkat" class="hidden w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                            <option value="">-- Pilih Tingkatan --</option>
                         </select>
 
                         <label class="flex cursor-pointer items-center gap-3 rounded-lg bg-blue-50 p-3 transition hover:bg-blue-100/70">
@@ -815,147 +821,63 @@
                 sekarang;
         }
 
+        function tampilkanAlert(judul, pesan, fokus = null) {
+            Swal.fire({
+                icon: 'warning',
+                title: judul,
+                text: pesan,
+                confirmButtonText: 'Mengerti',
+                confirmButtonColor: '#2563eb',
+                customClass: {
+                    popup: 'rounded-2xl',
+                    title: 'text-lg font-bold',
+                    confirmButton: 'rounded-xl px-6'
+                }
+            }).then(() => {
+                if (fokus) fokus.focus();
+            });
+        }
+
         function validasiWaktu(tampilkanPopup = false) {
             const sekarang = getWaktuLokalSekarang();
             const waktuMulai = waktuMulaiInput.value;
             const deadline = deadlineInput.value;
 
-            const waktuMulaiTidakValid =
-                waktuMulai !== '' && waktuMulai < sekarang;
+            const waktuMulaiTidakValid = waktuMulai !== '' && waktuMulai < sekarang;
+            const deadlineSebelumSekarang = deadline !== '' && deadline < sekarang;
+            const deadlineSamaDenganMulai = waktuMulai !== '' && deadline !== '' && deadline === waktuMulai;
+            const deadlineSebelumMulai = waktuMulai !== '' && deadline !== '' && deadline < waktuMulai;
+            const deadlineTidakValid = deadlineSebelumSekarang || deadlineSamaDenganMulai || deadlineSebelumMulai;
 
-            const deadlineSebelumSekarang =
-                deadline !== '' && deadline < sekarang;
+            waktuMulaiError.classList.toggle('hidden', !waktuMulaiTidakValid);
+            deadlineError.classList.toggle('hidden', !deadlineTidakValid);
 
-            const deadlineSamaDenganMulai =
-                waktuMulai !== '' &&
-                deadline !== '' &&
-                deadline === waktuMulai;
-
-            const deadlineSebelumMulai =
-                waktuMulai !== '' &&
-                deadline !== '' &&
-                deadline < waktuMulai;
-
-            const deadlineTidakValid =
-                deadlineSebelumSekarang ||
-                deadlineSamaDenganMulai ||
-                deadlineSebelumMulai;
-
-            waktuMulaiError.classList.toggle(
-                'hidden',
-                !waktuMulaiTidakValid
-            );
-
-            deadlineError.classList.toggle(
-                'hidden',
-                !deadlineTidakValid
-            );
-
-            if (tampilkanPopup) {
-                if (!waktuMulai) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Waktu Mulai Belum Diisi',
-                        text: 'Silakan isi waktu mulai terlebih dahulu.',
-                        confirmButtonText: 'Mengerti',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => waktuMulaiInput.focus());
-
-                    return false;
-                }
-
-                if (waktuMulaiTidakValid) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Waktu Mulai Tidak Valid',
-                        text: 'Waktu mulai tidak boleh lebih awal dari waktu sekarang. Silakan pilih waktu mulai yang sesuai.',
-                        confirmButtonText: 'Pilih Ulang',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => waktuMulaiInput.focus());
-
-                    return false;
-                }
-
-                if (!deadline) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Deadline Belum Diisi',
-                        text: 'Silakan tentukan deadline pengumpulan tugas.',
-                        confirmButtonText: 'Mengerti',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => deadlineInput.focus());
-
-                    return false;
-                }
-
-                if (deadlineSamaDenganMulai) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Deadline Tidak Valid',
-                        text: 'Deadline tidak boleh sama dengan waktu mulai. Deadline harus setelah waktu mulai.',
-                        confirmButtonText: 'Pilih Ulang',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => deadlineInput.focus());
-
-                    return false;
-                }
-
-                if (deadlineSebelumMulai) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Deadline Tidak Valid',
-                        text: 'Deadline tidak boleh lebih awal dari waktu mulai. Silakan pilih deadline setelah waktu mulai.',
-                        confirmButtonText: 'Pilih Ulang',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => deadlineInput.focus());
-
-                    return false;
-                }
-
-                if (deadlineSebelumSekarang) {
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Deadline Sudah Terlewat',
-                        text: 'Deadline tidak boleh lebih awal dari waktu sekarang. Silakan pilih deadline yang masih akan datang.',
-                        confirmButtonText: 'Pilih Ulang',
-                        confirmButtonColor: '#4f46e5',
-                        customClass: {
-                            popup: 'rounded-2xl',
-                            title: 'text-lg font-bold',
-                            confirmButton: 'rounded-xl px-6'
-                        }
-                    }).then(() => deadlineInput.focus());
-
-                    return false;
-                }
+            if (!tampilkanPopup) {
+                return !waktuMulaiTidakValid && !deadlineTidakValid && !!waktuMulai && !!deadline;
             }
 
-            return !waktuMulaiTidakValid && !deadlineTidakValid;
+            if (!waktuMulai) {
+                tampilkanAlert('Waktu Mulai Belum Diisi', 'Silakan isi waktu mulai tugas terlebih dahulu.', waktuMulaiInput);
+                return false;
+            }
+            if (waktuMulaiTidakValid) {
+                tampilkanAlert('Waktu Mulai Tidak Valid', 'Waktu mulai tidak boleh lebih awal dari waktu sekarang.', waktuMulaiInput);
+                return false;
+            }
+            if (!deadline) {
+                tampilkanAlert('Deadline Belum Diisi', 'Silakan tentukan deadline pengumpulan tugas.', deadlineInput);
+                return false;
+            }
+            if (deadlineSamaDenganMulai || deadlineSebelumMulai) {
+                tampilkanAlert('Deadline Tidak Valid', 'Deadline harus setelah waktu mulai tugas.', deadlineInput);
+                return false;
+            }
+            if (deadlineSebelumSekarang) {
+                tampilkanAlert('Deadline Sudah Terlewat', 'Pilih deadline yang masih akan datang.', deadlineInput);
+                return false;
+            }
+
+            return true;
         }
 
         waktuMulaiInput.addEventListener('focus', function() {
@@ -970,7 +892,7 @@
         waktuMulaiInput.addEventListener('change', function() {
             perbaruiMinimalWaktuMulai();
             perbaruiMinimalDeadline();
-            validasiWaktu(true);
+            validasiWaktu(false);
         });
 
         deadlineInput.addEventListener('focus', function() {
@@ -982,7 +904,7 @@
         });
 
         deadlineInput.addEventListener('change', function() {
-            validasiWaktu(true);
+            validasiWaktu(false);
         });
 
         btnBukaKelas.addEventListener('click', function() {
@@ -1011,7 +933,7 @@
             ].sort((a, b) => Number(a) - Number(b));
 
             filterTingkat.innerHTML =
-                '<option value="">Semua Tingkat</option>';
+                '<option value="">-- Pilih Tingkatan --</option>';
 
             tingkat.forEach(value => {
                 const option = document.createElement('option');
@@ -1026,33 +948,28 @@
         function tampilkanKelas() {
             const mapelId = filterMapel.value;
             const tingkatId = filterTingkat.value;
+            const labelPilihSemua = pilihSemua.closest('label');
 
-            pesanPilihMapel.classList.toggle(
+            pesanPilihMapel.textContent = mapelId === ''
+                ? 'Silakan pilih mata pelajaran terlebih dahulu.'
+                : 'Silakan pilih tingkatan terlebih dahulu.';
+
+            pesanPilihMapel.classList.remove('hidden');
+
+            filterTingkat.classList.toggle('hidden', mapelId === '');
+            labelPilihSemua.classList.toggle(
                 'hidden',
-                mapelId !== ''
+                mapelId === '' || tingkatId === ''
             );
-
-            if (mapelId === '') {
-                filterTingkat.classList.add('hidden');
-                pilihSemua.closest('label').classList.add('hidden');
-            } else {
-                filterTingkat.classList.remove('hidden');
-                pilihSemua.closest('label').classList.remove('hidden');
-            }
 
             let jumlahTampil = 0;
 
             semuaItem.forEach(item => {
-                const sesuaiMapel = item.dataset.mapel === mapelId;
-
-                const sesuaiTingkat =
-                    tingkatId === '' ||
-                    item.dataset.tingkat === tingkatId;
-
                 const tampil =
                     mapelId !== '' &&
-                    sesuaiMapel &&
-                    sesuaiTingkat;
+                    tingkatId !== '' &&
+                    item.dataset.mapel === mapelId &&
+                    item.dataset.tingkat === tingkatId;
 
                 item.classList.toggle('hidden', !tampil);
 
@@ -1061,16 +978,24 @@
                 }
             });
 
+            const sudahPilihTingkatan =
+                mapelId !== '' && tingkatId !== '';
+
+            pesanPilihMapel.classList.toggle(
+                'hidden',
+                sudahPilihTingkatan
+            );
+
             pesanKelasKosong.classList.toggle(
                 'hidden',
-                mapelId === '' || jumlahTampil > 0
+                !sudahPilihTingkatan || jumlahTampil > 0
             );
 
             pilihSemua.checked =
                 jumlahTampil > 0 &&
                 semuaItem
-                .filter(item => !item.classList.contains('hidden'))
-                .every(item => item.querySelector('input').checked);
+                    .filter(item => !item.classList.contains('hidden'))
+                    .every(item => item.querySelector('input').checked);
 
             perbaruiJumlah();
         }
@@ -1144,44 +1069,33 @@
         });
 
         form.addEventListener('submit', function(event) {
-            const mapelId = filterMapel.value;
+            // Draft boleh disimpan tanpa validasi publikasi.
+            if (event.submitter && event.submitter.value === 'draft') return;
 
-            const kelasTerpilih = semuaCheckbox.filter(
-                cb => cb.checked
-            );
+            const mapelId = filterMapel.value;
+            const kelasTerpilih = semuaCheckbox.filter(cb => cb.checked);
 
             if (!mapelId) {
                 event.preventDefault();
-
-                alert('Silakan pilih mata pelajaran terlebih dahulu.');
-
-                filterMapel.focus();
+                tampilkanAlert('Mata Pelajaran Belum Dipilih', 'Silakan pilih mata pelajaran terlebih dahulu.', filterMapel);
                 return;
             }
 
             if (kelasTerpilih.length === 0) {
                 event.preventDefault();
-
-                alert('Silakan pilih minimal satu kelas.');
-
                 dropdownKelas.classList.remove('hidden');
                 filterTingkat.classList.remove('hidden');
-                btnBukaKelas.focus();
-
+                tampilkanAlert('Kelas Belum Dipilih', 'Silakan pilih minimal satu kelas untuk tugas ini.', btnBukaKelas);
                 return;
             }
 
-            const kelasTidakSesuai = kelasTerpilih.some(cb => {
-                return cb.closest('.item-pengampu').dataset.mapel !== mapelId;
-            });
+            const kelasTidakSesuai = kelasTerpilih.some(cb =>
+                cb.closest('.item-pengampu').dataset.mapel !== mapelId
+            );
 
             if (kelasTidakSesuai) {
                 event.preventDefault();
-
-                alert(
-                    'Kelas yang dipilih harus berasal dari mata pelajaran yang sama.'
-                );
-
+                tampilkanAlert('Kelas Tidak Sesuai', 'Pastikan kelas yang dipilih sesuai dengan mata pelajaran.');
                 return;
             }
 
@@ -1191,6 +1105,13 @@
             if (!validasiWaktu(true)) {
                 event.preventDefault();
                 return;
+            }
+
+            // Validasi HTML tambahan untuk field wajib yang terlihat/aktif.
+            if (!form.checkValidity()) {
+                event.preventDefault();
+                const fieldTidakValid = form.querySelector(':invalid');
+                tampilkanAlert('Form Belum Lengkap', 'Periksa kembali semua bagian wajib, termasuk judul dan soal.', fieldTidakValid);
             }
         });
 
