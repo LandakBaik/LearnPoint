@@ -49,6 +49,8 @@ return $deadlineB->timestamp <=> $deadlineA->timestamp;
                     <span class="text-blue-600">Tugas</span>
                 </nav>
 
+                @include('siswa.partials.unassigned-kelas-banner', ['kelas' => $kelas ?? null])
+
                 {{-- Header --}}
                 <section class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-50 via-indigo-50 to-blue-100/70 px-5 py-6 sm:px-7 sm:py-7">
 

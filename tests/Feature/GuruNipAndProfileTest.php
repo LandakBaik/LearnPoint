@@ -352,7 +352,9 @@ class GuruNipAndProfileTest extends TestCase
         $this->assertEquals(195, \App\Models\PengampuKelas::count());
         $this->assertEquals(434, \App\Models\Siswa::count());
         $this->assertEquals(0, \App\Models\Siswa::whereNull('wali_murid_id')->count());
-        $this->assertGreaterThanOrEqual(434, \App\Models\WaliMurid::count());
+        $expectedWaliCount = 434 - count(\Database\Seeders\WaliMuridSeeder::SIBLING_PRIMARY_NIS);
+        $this->assertEquals($expectedWaliCount, \App\Models\WaliMurid::count());
+        $this->assertEquals($expectedWaliCount, User::where('role', 'wali_murid')->count());
         $this->assertEquals(434, User::where('role', 'siswa')->count());
 
         // Pastikan 434 siswa resmi terdistribusi ke seluruh 15 kelas

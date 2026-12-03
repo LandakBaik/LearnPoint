@@ -130,6 +130,7 @@ class BugfixAuditRegressionTest extends TestCase
             'deskripsi'         => 'Kerjakan soal di lampiran.',
             'tipe'              => 'upload',
             'pengampu_kelas_id' => [$pk->id],
+            'waktu_mulai'       => now()->format('Y-m-d\TH:i'),
             'deadline'          => now()->addDays(2)->format('Y-m-d\TH:i'),
             'file_tugas_input'  => $file,
         ]);
