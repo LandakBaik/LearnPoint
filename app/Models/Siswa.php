@@ -109,6 +109,24 @@ class Siswa extends Model
                 $siswa->hasLegacyWaliInput = false;
             }
         });
+
+        static::saved(function (Siswa $siswa): void {
+            if (
+                $siswa->wasRecentlyCreated
+                || $siswa->wasChanged(['status', 'wali_murid_id'])
+            ) {
+                WaliMurid::syncUserAccountStatusByIds([
+                    $siswa->wali_murid_id,
+                    $siswa->getOriginal('wali_murid_id'),
+                ]);
+            }
+        });
+
+        static::deleted(function (Siswa $siswa): void {
+            if ($siswa->wali_murid_id) {
+                WaliMurid::syncUserAccountStatusByIds([$siswa->wali_murid_id]);
+            }
+        });
     }
 
     protected function casts(): array

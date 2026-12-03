@@ -92,6 +92,13 @@ class User extends Authenticatable
             return 'Akun Anda berstatus PINDAH sehingga tidak lagi memiliki akses pembelajaran aktif.';
         }
 
+        if ($this->isWaliMurid()) {
+            $this->loadMissing('waliMurid');
+            if (! $this->waliMurid || ! $this->waliMurid->activeSiswas()->exists()) {
+                return 'Akun Wali Murid Anda saat ini tidak aktif karena seluruh siswa yang terhubung sudah berstatus lulus, pindah, atau nonaktif.';
+            }
+        }
+
         return null;
     }
 

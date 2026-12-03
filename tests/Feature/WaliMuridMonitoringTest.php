@@ -185,4 +185,143 @@ class WaliMuridMonitoringTest extends TestCase
             ->getJson('/api/wali-murid/dashboard?siswa_id=' . $siswaLain->id)
             ->assertForbidden();
     }
+
+    public function test_inactive_children_are_hidden_from_wali_murid_monitoring_when_sibling_is_active(): void
+    {
+        $ctx = $this->createOperatorAndPeriod();
+
+        $wali = WaliMurid::create(['nama' => 'Ibu Sari', 'nomor_hp' => '081277776666']);
+        $waliUser = $wali->ensureUserAccount();
+
+        $anakAktif = Siswa::create([
+            'nama_siswa' => 'Anak Aktif', 'nis' => '260301', 'angkatan' => 2026,
+            'jenis_kelamin' => 'L', 'wali_murid_id' => $wali->id, 'status' => 'aktif',
+        ]);
+        $anakLulus = Siswa::create([
+            'nama_siswa' => 'Anak Lulus', 'nis' => '260302', 'angkatan' => 2023,
+            'jenis_kelamin' => 'P', 'wali_murid_id' => $wali->id, 'status' => 'lulus',
+        ]);
+        $anakPindah = Siswa::create([
+            'nama_siswa' => 'Anak Pindah', 'nis' => '260303', 'angkatan' => 2025,
+            'jenis_kelamin' => 'L', 'wali_murid_id' => $wali->id, 'status' => 'pindah',
+        ]);
+
+        AnggotaKelas::create([
+            'siswa_id' => $anakAktif->id, 'kelas_id' => $ctx['kelas7A']->id,
+            'academic_period_id' => $ctx['period']->id,
+        ]);
+
+        $waliUser->refresh();
+        $this->assertSame('aktif', $waliUser->status);
+
+        $loginRes = $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ]);
+
+        $loginRes->assertOk()
+            ->assertJsonPath('data.user.wali_murid.siswas_count', 1)
+            ->assertJsonCount(1, 'data.user.wali_murid.anak')
+            ->assertJsonPath('data.user.wali_murid.anak.0.id', $anakAktif->id);
+
+        $token = $loginRes->json('data.token');
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/wali-murid/anak')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.anak')
+            ->assertJsonPath('data.anak.0.id', $anakAktif->id);
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/wali-murid/dashboard')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.anak_list')
+            ->assertJsonPath('data.siswa.id', $anakAktif->id);
+
+        // Anak yang sudah lulus atau pindah tidak bisa dipilih via ?siswa_id=
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/wali-murid/dashboard?siswa_id=' . $anakLulus->id)
+            ->assertForbidden();
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/wali-murid/statistik?siswa_id=' . $anakPindah->id)
+            ->assertForbidden();
+    }
+
+    public function test_wali_murid_account_deactivates_when_all_children_inactive_and_reactivates_on_active_child(): void
+    {
+        $this->createOperatorAndPeriod();
+
+        $wali = WaliMurid::create(['nama' => 'Pak Budi', 'nomor_hp' => '081255554444']);
+        $waliUser = $wali->ensureUserAccount();
+
+        $anak1 = Siswa::create([
+            'nama_siswa' => 'Anak Sulung', 'nis' => '260401', 'angkatan' => 2024,
+            'jenis_kelamin' => 'L', 'wali_murid_id' => $wali->id, 'status' => 'aktif',
+        ]);
+        $anak2 = Siswa::create([
+            'nama_siswa' => 'Anak Bungsu', 'nis' => '260402', 'angkatan' => 2025,
+            'jenis_kelamin' => 'P', 'wali_murid_id' => $wali->id, 'status' => 'aktif',
+        ]);
+
+        // Login awal berhasil & dapat token
+        $loginRes = $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ]);
+        $loginRes->assertOk();
+        $token = $loginRes->json('data.token');
+
+        // Anak pertama lulus -> anak kedua masih aktif, jadi wali tetap aktif
+        $anak1->update(['status' => 'lulus']);
+        $this->assertSame('aktif', $waliUser->fresh()->status);
+
+        // Anak kedua pindah -> semua anak tidak aktif, akun wali otomatis nonaktif & token dicabut
+        $anak2->update(['status' => 'pindah']);
+        $this->assertSame('nonaktif', $waliUser->fresh()->status);
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+
+        $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ])->assertForbidden();
+
+        // /api/me dengan token lama juga ditolak (401 karena token sudah dicabut)
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/me')
+            ->assertUnauthorized();
+
+        // Kasus A: Anak diaktifkan kembali -> akun wali otomatis aktif lagi
+        $anak2->update(['status' => 'aktif']);
+        $this->assertSame('aktif', $waliUser->fresh()->status);
+
+        $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ])->assertOk();
+
+        // Nonaktifkan lagi semua anak, lalu Kasus B: Siswa aktif baru dikaitkan ke wali tersebut
+        $anak2->update(['status' => 'nonaktif']);
+        $this->assertSame('nonaktif', $waliUser->fresh()->status);
+
+        Siswa::create([
+            'nama_siswa' => 'Adik Baru', 'nis' => '260403', 'angkatan' => 2026,
+            'jenis_kelamin' => 'L', 'wali_murid_id' => $wali->id, 'status' => 'aktif',
+        ]);
+
+        $this->assertSame('aktif', $waliUser->fresh()->status);
+
+        $reloginRes = $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ]);
+        $reloginRes->assertOk()
+            ->assertJsonCount(1, 'data.user.wali_murid.anak')
+            ->assertJsonPath('data.user.wali_murid.anak.0.nama_siswa', 'Adik Baru');
+    }
 }

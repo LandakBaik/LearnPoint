@@ -14,6 +14,7 @@ use App\Models\PengampuKelas;
 use App\Models\Siswa;
 use App\Models\User;
 use App\Models\UserDeviceToken;
+use App\Models\WaliMurid;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -770,6 +771,12 @@ class AcademicPeriodService
 
         Siswa::whereIn('id', $pendingSiswas)->update(['status' => 'lulus']);
         $this->revokeGraduatedStudentSessions($pendingSiswas);
+
+        $waliIds = Siswa::whereIn('id', $pendingSiswas)
+            ->whereNotNull('wali_murid_id')
+            ->pluck('wali_murid_id')
+            ->all();
+        WaliMurid::syncUserAccountStatusByIds($waliIds);
     }
 
     /**
@@ -811,6 +818,12 @@ class AcademicPeriodService
         ]);
 
         User::whereIn('siswa_id', $siswaIds)->update(['status' => 'aktif']);
+
+        $waliIds = Siswa::whereIn('id', $siswaIds)
+            ->whereNotNull('wali_murid_id')
+            ->pluck('wali_murid_id')
+            ->all();
+        WaliMurid::syncUserAccountStatusByIds($waliIds);
 
         return count($siswaIds);
     }

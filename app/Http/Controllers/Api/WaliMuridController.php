@@ -25,7 +25,7 @@ class WaliMuridController extends Controller
         }
 
         $activePeriod = AcademicPeriod::current();
-        $anaks = $wali->siswas()
+        $anaks = $wali->activeSiswas()
             ->with(['kelas.guru', 'anggotaKelases.kelas'])
             ->orderBy('nama_siswa')
             ->get()
@@ -299,13 +299,13 @@ class WaliMuridController extends Controller
             return $wali;
         }
 
-        $anakList = $wali->siswas()
+        $anakList = $wali->activeSiswas()
             ->with(['kelas.guru'])
             ->orderBy('nama_siswa')
             ->get();
 
         if ($anakList->isEmpty()) {
-            return $this->notFoundResponse('Belum ada data siswa yang terhubung dengan akun Wali Murid ini.');
+            return $this->notFoundResponse('Belum ada siswa aktif yang terhubung dengan akun Wali Murid ini.');
         }
 
         $requestedSiswaId = $request->input('siswa_id');
