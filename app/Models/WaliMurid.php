@@ -4,7 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class WaliMurid extends Model
 {
@@ -19,9 +21,85 @@ class WaliMurid extends Model
         return $this->hasMany(Siswa::class, 'wali_murid_id');
     }
 
+    public function activeSiswas()
+    {
+        return $this->hasMany(Siswa::class, 'wali_murid_id')->where('status', 'aktif');
+    }
+
     public function user()
     {
         return $this->hasOne(User::class, 'wali_murid_id');
+    }
+
+    /**
+     * Sinkronkan status akun User (aktif/nonaktif) untuk daftar wali_murid_id.
+     * Akun wali murid aktif jika minimal satu anak terhubung berstatus 'aktif',
+     * dan otomatis dinonaktifkan (beserta pencabutan sesi/token) jika tidak ada anak aktif.
+     *
+     * @param  array<int, int|string|null>  $waliMuridIds
+     */
+    public static function syncUserAccountStatusByIds(array $waliMuridIds): void
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn ($id) => is_numeric($id) ? (int) $id : 0, $waliMuridIds),
+            static fn (int $id) => $id > 0
+        )));
+
+        if (empty($ids)) {
+            return;
+        }
+
+        $activeWaliIds = Siswa::query()
+            ->whereIn('wali_murid_id', $ids)
+            ->where('status', 'aktif')
+            ->distinct()
+            ->pluck('wali_murid_id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
+
+        $activeWaliLookup = array_flip($activeWaliIds);
+
+        $users = User::query()
+            ->where('role', 'wali_murid')
+            ->whereIn('wali_murid_id', $ids)
+            ->get();
+
+        $deactivatedUserIds = [];
+
+        foreach ($users as $user) {
+            $hasActiveChild = isset($activeWaliLookup[(int) $user->wali_murid_id]);
+            $targetStatus = $hasActiveChild ? 'aktif' : 'nonaktif';
+
+            if ($user->status !== $targetStatus) {
+                $user->update(['status' => $targetStatus]);
+            }
+
+            if ($targetStatus === 'nonaktif') {
+                $deactivatedUserIds[] = (int) $user->id;
+            }
+        }
+
+        if (! empty($deactivatedUserIds)) {
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->whereIn('user_id', $deactivatedUserIds)->delete();
+            }
+
+            if (Schema::hasTable('user_device_tokens')) {
+                UserDeviceToken::whereIn('user_id', $deactivatedUserIds)->delete();
+            }
+
+            if (Schema::hasTable('personal_access_tokens')) {
+                DB::table('personal_access_tokens')
+                    ->where('tokenable_type', User::class)
+                    ->whereIn('tokenable_id', $deactivatedUserIds)
+                    ->delete();
+            }
+        }
+    }
+
+    public function syncUserAccountStatus(): void
+    {
+        self::syncUserAccountStatusByIds([$this->id]);
     }
 
     /**
