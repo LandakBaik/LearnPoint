@@ -3,9 +3,11 @@
 namespace Database\Seeders;
 
 use App\Models\Siswa;
+use App\Models\User;
 use App\Models\WaliMurid;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class WaliMuridSeeder extends Seeder
 {
@@ -218,18 +220,28 @@ class WaliMuridSeeder extends Seeder
             }
         }
 
-        return WaliMurid::updateOrCreate(
+        $wali = WaliMurid::updateOrCreate(
             ['nomor_hp' => $nomorHp],
             ['nama' => mb_substr($namaWali, 0, 100)]
         );
+
+        static $cachedPasswordHash = null;
+        if ($cachedPasswordHash === null) {
+            $cachedPasswordHash = Hash::make(User::defaultPasswordForRole('wali_murid'));
+        }
+        $wali->ensureUserAccount($cachedPasswordHash);
+
+        return $wali;
     }
 
     /**
-     * Sinkronisasi data wali murid untuk seluruh siswa yang sudah ada dan bersihkan wali duplikat/yatim hasil seed lama.
+     * Sinkronisasi data wali murid beserta akun user mobile (role: wali_murid) untuk seluruh siswa.
      */
     public function run(): void
     {
-        DB::transaction(function () {
+        $defaultPasswordHash = Hash::make(User::defaultPasswordForRole('wali_murid'));
+
+        DB::transaction(function () use ($defaultPasswordHash) {
             // Pastikan siswa yang belum memiliki wali_murid_id ditautkan ke wali murid deterministik
             Siswa::query()
                 ->whereNull('wali_murid_id')
@@ -250,6 +262,14 @@ class WaliMuridSeeder extends Seeder
                 ])
                 ->doesntHave('siswas')
                 ->delete();
+
+            // Pastikan setiap WaliMurid yang ada memiliki akun User (role: wali_murid)
+            WaliMurid::query()
+                ->doesntHave('user')
+                ->orderBy('id')
+                ->each(function (WaliMurid $wali) use ($defaultPasswordHash): void {
+                    $wali->ensureUserAccount($defaultPasswordHash);
+                });
         });
     }
 }
