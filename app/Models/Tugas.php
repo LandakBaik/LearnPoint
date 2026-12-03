@@ -15,7 +15,9 @@ class Tugas extends Model
         'judul',
         'deskripsi',
         'deadline',
+        'waktu_mulai',
         'tipe',
+        'status',
         'file_lampiran',
         'pengampu_kelas_id',
     ];
@@ -24,6 +26,7 @@ class Tugas extends Model
     {
         return [
             'deadline' => 'datetime',
+            'waktu_mulai' => 'datetime',
         ];
     }
 
@@ -37,7 +40,6 @@ class Tugas extends Model
     {
         return $this->pengampuKelas?->guruMapel;
     }
-
 
     public function soals()
     {

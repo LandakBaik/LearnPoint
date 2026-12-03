@@ -12,20 +12,20 @@
         fileNameEdit: '',
         fileSizeEdit: '',
 
+        buatIdPasangan() {
+            return 'pasangan_' + Math.random().toString(36).substring(2, 10);
+        },
+
         bukaModal(data, formattedDeadline = '') {
             this.editData = JSON.parse(JSON.stringify(data || {}));
 
-            let tipe = String(
-                data.tipe ?? data.tipe_tugas ?? data.jenis_tugas ?? ''
-            ).toLowerCase().trim();
+            let tipe = String(data.tipe ?? data.tipe_tugas ?? data.jenis_tugas ?? '').toLowerCase().trim();
 
             this.jenisTugas = ['pilgan', 'pilihan_ganda', 'pilihan ganda'].includes(tipe)
-                ? 'pilihan_ganda'
-                : 'upload';
+                ? 'pilihan_ganda' : 'upload';
 
             this.editData.tipe = this.jenisTugas;
             this.editData.deskripsi = this.editData.deskripsi ?? '';
-
             this.editData.deadline = formattedDeadline
                 ? String(formattedDeadline).replace(' ', 'T').substring(0, 16)
                 : '';
@@ -37,16 +37,65 @@
                     let pilihan = soal.pilihan || {};
 
                     if (typeof pilihan === 'string') {
-                        try {
-                            pilihan = JSON.parse(pilihan);
-                        } catch (e) {
-                            pilihan = {};
-                        }
+                        try { pilihan = JSON.parse(pilihan); }
+                        catch (e) { pilihan = {}; }
+                    }
+
+                    let tipeSoal = soal.tipe_soal || 'single_choice';
+                    let kunci = soal.kunci_jawaban ?? [];
+
+                    if (typeof kunci === 'string') {
+                        try { kunci = JSON.parse(kunci); }
+                        catch (e) { kunci = kunci ? [kunci] : []; }
+                    }
+
+                    let kunciMatching = {};
+
+                    if (tipeSoal === 'matching' && kunci && typeof kunci === 'object' && !Array.isArray(kunci)) {
+                        kunciMatching = kunci;
+                    } else if (!Array.isArray(kunci)) {
+                        kunci = kunci ? [kunci] : [];
+                    }
+
+                    let pilihanAktif = ['a', 'b', 'c', 'd', 'e']
+                        .filter(huruf => pilihan[huruf] !== undefined && pilihan[huruf] !== null);
+
+                    if (pilihanAktif.length < 2) pilihanAktif = ['a', 'b'];
+
+                    let pasanganPertanyaan = Array.isArray(pilihan.pertanyaan)
+                        ? pilihan.pertanyaan : Object.values(pilihan.pertanyaan || []);
+
+                    let pasanganJawaban = Array.isArray(pilihan.jawaban)
+                        ? pilihan.jawaban : Object.values(pilihan.jawaban || []);
+
+                    pasanganPertanyaan = pasanganPertanyaan.map(item => ({
+                        id: item.id ?? this.buatIdPasangan(),
+                        teks: item.teks ?? item.pertanyaan ?? ''
+                    }));
+
+                    pasanganJawaban = pasanganJawaban.map(item => ({
+                        id: item.id ?? this.buatIdPasangan(),
+                        teks: item.teks ?? item.jawaban ?? ''
+                    }));
+
+                    if (pasanganPertanyaan.length < 2) {
+                        pasanganPertanyaan = [
+                            { id: this.buatIdPasangan(), teks: '' },
+                            { id: this.buatIdPasangan(), teks: '' }
+                        ];
+                    }
+
+                    if (pasanganJawaban.length < 2) {
+                        pasanganJawaban = [
+                            { id: this.buatIdPasangan(), teks: '' },
+                            { id: this.buatIdPasangan(), teks: '' }
+                        ];
                     }
 
                     return {
                         ...soal,
                         pertanyaan: soal.pertanyaan ?? '',
+                        tipe_soal: tipeSoal,
                         pilihan: {
                             a: pilihan.a ?? '',
                             b: pilihan.b ?? '',
@@ -54,52 +103,39 @@
                             d: pilihan.d ?? '',
                             e: pilihan.e ?? ''
                         },
-                        kunci_jawaban: soal.kunci_jawaban ?? '',
+                        pilihanAktif,
+                        kunci_jawaban: tipeSoal === 'single_choice' ? (kunci[0] ?? '') : '',
+                        kunci_multiple: tipeSoal === 'multiple_choice' ? kunci : [],
+                        pasangan_pertanyaan: pasanganPertanyaan,
+                        pasangan_jawaban: pasanganJawaban,
+                        kunci_matching: kunciMatching,
                         gambar: soal.gambar ?? ''
                     };
                 });
 
-                if (this.editData.soals.length === 0) {
-                    this.editData.soals = [{
-                        pertanyaan: '',
-                        pilihan: {a:'',b:'',c:'',d:'',e:''},
-                        kunci_jawaban: '',
-                        gambar: ''
-                    }];
-                }
+                if (this.editData.soals.length === 0) this.tambahSoalEdit();
             }
 
-            // Lampiran lama
             this.hasFileEdit = false;
             this.fileNameEdit = '';
             this.fileSizeEdit = '';
 
-            let fileLama =
-                data.file_tugas ??
-                data.file_tugas_input ??
-                data.file_lampiran ??
-                data.lampiran ??
-                data.file ??
-                '';
+            let fileLama = data.file_tugas ?? data.file_tugas_input ??
+                data.file_lampiran ?? data.lampiran ?? data.file ?? '';
 
             if (fileLama) {
-                let namaFile = String(fileLama).split('/').pop();
                 this.hasFileEdit = true;
-                this.fileNameEdit = namaFile;
+                this.fileNameEdit = String(fileLama).split('/').pop();
                 this.fileSizeEdit = 'File lampiran tersimpan';
             }
 
-            // Satu kelas untuk tugas yang sedang diedit
-            let idKelas =
-                data.pengampu_kelas_id ??
+            let idKelas = data.pengampu_kelas_id ??
                 data.pengampu_kelas?.id ??
                 data.pengampuKelas?.id ??
                 data.pengampu_kelases?.[0]?.id ??
-                data.pengampu_kelases?.[0]?.pivot?.pengampu_kelas_id ??
-                '';
+                data.pengampu_kelases?.[0]?.pivot?.pengampu_kelas_id ?? '';
 
             this.editData.kelasTerpilih = idKelas ? String(idKelas) : '';
-
             this.showEditModal = true;
 
             this.$nextTick(() => {
@@ -132,14 +168,24 @@
         },
 
         tambahSoalEdit() {
-            if (!this.editData.soals) {
-                this.editData.soals = [];
-            }
+            if (!this.editData.soals) this.editData.soals = [];
 
             this.editData.soals.push({
                 pertanyaan: '',
-                pilihan: {a:'',b:'',c:'',d:'',e:''},
+                tipe_soal: 'single_choice',
+                pilihan: { a: '', b: '', c: '', d: '', e: '' },
+                pilihanAktif: ['a', 'b', 'c', 'd', 'e'],
                 kunci_jawaban: '',
+                kunci_multiple: [],
+                pasangan_pertanyaan: [
+                    { id: this.buatIdPasangan(), teks: '' },
+                    { id: this.buatIdPasangan(), teks: '' }
+                ],
+                pasangan_jawaban: [
+                    { id: this.buatIdPasangan(), teks: '' },
+                    { id: this.buatIdPasangan(), teks: '' }
+                ],
+                kunci_matching: {},
                 gambar: ''
             });
         },
@@ -147,6 +193,48 @@
         hapusSoalEdit(index) {
             if (this.editData.soals.length <= 1) return;
             this.editData.soals.splice(index, 1);
+        },
+
+        tambahPilihanEdit(soal) {
+            const tersedia = ['a', 'b', 'c', 'd', 'e']
+                .find(huruf => !soal.pilihanAktif.includes(huruf));
+
+            if (!tersedia || soal.pilihanAktif.length >= 5) return;
+            soal.pilihanAktif.push(tersedia);
+        },
+
+        hapusPilihanEdit(soal, huruf) {
+            if (soal.pilihanAktif.length <= 2) return;
+
+            soal.pilihanAktif = soal.pilihanAktif.filter(item => item !== huruf);
+            soal.pilihan[huruf] = '';
+
+            if (soal.kunci_jawaban === huruf) soal.kunci_jawaban = '';
+
+            soal.kunci_multiple = (soal.kunci_multiple || [])
+                .filter(item => item !== huruf);
+        },
+
+        tambahPasanganEdit(soal) {
+            if (soal.pasangan_pertanyaan.length >= 5) return;
+
+            soal.pasangan_pertanyaan.push({
+                id: this.buatIdPasangan(), teks: ''
+            });
+
+            soal.pasangan_jawaban.push({
+                id: this.buatIdPasangan(), teks: ''
+            });
+        },
+
+        hapusPasanganEdit(soal, index) {
+            if (soal.pasangan_pertanyaan.length <= 2) return;
+
+            const id = soal.pasangan_pertanyaan[index]?.id;
+            soal.pasangan_pertanyaan.splice(index, 1);
+            soal.pasangan_jawaban.splice(index, 1);
+
+            if (id) delete soal.kunci_matching[id];
         },
 
         hapusLampiranEdit() {
@@ -174,52 +262,41 @@
         }
     }"
     x-init="bukaModal(@js($tugas), @js(old('deadline', $tugas->deadline?->format('Y-m-d\TH:i') ?? '')))"
-    class="space-y-6 max-w-7xl mx-auto text-slate-900">
+    class="mx-auto max-w-7xl space-y-6 text-slate-900">
 
-    {{-- HEADER --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div class="flex items-start sm:items-center gap-3.5">
-            <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0 shadow-sm">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-                </svg>
-            </div>
-            <div>
-                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                    Edit Tugas
-                </h1>
-                <p class="text-sm text-slate-500 mt-0.5">
-                    Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
-                </p>
-            </div>
-        </div>
-
+    <!-- HEADER -->
+    <div class="flex items-center gap-3">
         <a href="{{ route('guru.tugas') }}"
-            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-colors shadow-sm shrink-0">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            aria-label="Kembali ke daftar tugas"
+            title="Kembali"
+            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50">
+            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 18-6-6 6-6" />
             </svg>
-            Kembali
         </a>
+
+        <div>
+            <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Edit Tugas
+            </h1>
+            <p class="mt-0.5 text-sm text-slate-500">
+                Perbarui judul, kelas, jenis tugas, serta batas waktu pengumpulan.
+            </p>
+        </div>
     </div>
 
     @if ($errors->any())
-        <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 shadow-xs">
-            <p class="font-bold">Terdapat kesalahan pada isian formulir:</p>
-            <ul class="mt-1.5 list-disc space-y-0.5 pl-5 text-xs">
-                @foreach ($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
+    <div id="editValidationErrors"
+        class="hidden">
+        @foreach ($errors->all() as $error)
+        <span>{{ $error }}</span>
+        @endforeach
+    </div>
     @endif
 
-    <div class="w-full rounded-2xl border border-slate-200/80 bg-white shadow-sm overflow-hidden">
+    <div class="w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
 
-        {{-- FORM EDIT --}}
-        <form
-            action="{{ route('guru.tugas.update', $tugas->id) }}"
+        <form action="{{ route('guru.tugas.update', $tugas->id) }}"
             method="POST"
             enctype="multipart/form-data"
             id="formEditTugas"
@@ -236,9 +313,7 @@
                     Judul Tugas <span class="text-red-500">*</span>
                 </label>
 
-                <input
-                    type="text"
-                    name="judul"
+                <input type="text" name="judul"
                     value="{{ old('judul', $tugas->judul) }}"
                     required
                     placeholder="Contoh: Tugas Praktikum Pemrograman Web"
@@ -256,9 +331,7 @@
                     <span class="text-xs font-normal text-slate-400">(Opsional)</span>
                 </label>
 
-                <textarea
-                    name="deskripsi"
-                    rows="3"
+                <textarea name="deskripsi" rows="3"
                     placeholder="Tambahkan penjelasan atau instruksi pengerjaan tugas..."
                     class="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">{{ old('deskripsi', $tugas->deskripsi) }}</textarea>
             </div>
@@ -271,34 +344,27 @@
 
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 
-                    {{-- UPLOAD --}}
-                    <button
-                        type="button"
+                    <button type="button"
                         @click="jenisTugas='upload'"
                         :class="jenisTugas==='upload'
                             ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
                             : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50'"
                         class="rounded-xl border p-3 text-left transition">
-
                         <div class="flex items-start gap-3">
-                            <div
-                                :class="jenisTugas==='upload' ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'"
+                            <div :class="jenisTugas==='upload' ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'"
                                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
                                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                         d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5a1 1 0 001 1h12a1 1 0 001-1v-5" />
                                 </svg>
                             </div>
-
                             <div class="min-w-0 flex-1">
                                 <p class="text-sm font-bold text-slate-800">Upload File</p>
                                 <p class="mt-1 text-xs leading-5 text-slate-500">
                                     Siswa mengumpulkan dokumen atau berkas tugas.
                                 </p>
                             </div>
-
-                            <svg x-show="jenisTugas==='upload'"
-                                class="h-5 w-5 shrink-0 text-blue-600"
+                            <svg x-show="jenisTugas==='upload'" class="h-5 w-5 shrink-0 text-blue-600"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
                                     d="m5 12 4 4L19 6" />
@@ -306,34 +372,27 @@
                         </div>
                     </button>
 
-                    {{-- PILIHAN GANDA --}}
-                    <button
-                        type="button"
+                    <button type="button"
                         @click="jenisTugas='pilihan_ganda'"
                         :class="jenisTugas==='pilihan_ganda'
                             ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-100'
                             : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50'"
                         class="rounded-xl border p-3 text-left transition">
-
                         <div class="flex items-start gap-3">
-                            <div
-                                :class="jenisTugas==='pilihan_ganda' ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'"
+                            <div :class="jenisTugas==='pilihan_ganda' ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-500'"
                                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
                                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                         d="M9 5h10M9 12h10M9 19h10M4 5h.01M4 12h.01M4 19h.01" />
                                 </svg>
                             </div>
-
                             <div class="min-w-0 flex-1">
                                 <p class="text-sm font-bold text-slate-800">Pilihan Ganda</p>
                                 <p class="mt-1 text-xs leading-5 text-slate-500">
                                     Siswa mengerjakan soal dengan pilihan jawaban.
                                 </p>
                             </div>
-
-                            <svg x-show="jenisTugas==='pilihan_ganda'"
-                                class="h-5 w-5 shrink-0 text-blue-600"
+                            <svg x-show="jenisTugas==='pilihan_ganda'" class="h-5 w-5 shrink-0 text-blue-600"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
                                     d="m5 12 4 4L19 6" />
@@ -358,7 +417,6 @@
 
                 <div class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3 md:grid-cols-2">
 
-                    {{-- MAPEL --}}
                     <div class="space-y-2">
                         <label class="block text-xs font-semibold text-slate-700">
                             Mata Pelajaran <span class="text-red-500">*</span>
@@ -366,9 +424,7 @@
 
                         <select id="editFilterMapel"
                             class="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
-
                             <option value="">-- Pilih Mata Pelajaran --</option>
-
                             @foreach($mapels as $mapel)
                             <option value="{{ (string) $mapel->id }}">
                                 {{ $mapel->nama_mapel }}
@@ -377,19 +433,14 @@
                         </select>
                     </div>
 
-                    {{-- KELAS --}}
                     <div class="space-y-2">
                         <label class="block text-xs font-semibold text-slate-700">
                             Kelas <span class="text-red-500">*</span>
                         </label>
 
-                        <button
-                            type="button"
-                            id="editBtnBukaKelas"
+                        <button type="button" id="editBtnBukaKelas"
                             class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500 transition hover:border-blue-300">
-
                             <span id="editTeksPilihKelas" class="truncate">Pilih Kelas</span>
-
                             <svg id="editIconKelas" class="h-4 w-4 shrink-0 transition-transform"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -398,33 +449,26 @@
                         </button>
                     </div>
 
-                    {{-- DROPDOWN --}}
-                    <div id="editDropdownKelas"
-                        class="hidden space-y-3 md:col-span-2">
-
+                    <div id="editDropdownKelas" class="hidden space-y-3 md:col-span-2">
                         <p id="editPesanPilihMapel"
                             class="py-3 text-center text-xs font-medium text-slate-400">
                             Silakan pilih mata pelajaran terlebih dahulu.
                         </p>
 
-                        {{-- FILTER TINGKAT --}}
                         <select id="editFilterTingkat"
                             class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
                             <option value="">Semua Tingkat</option>
                         </select>
 
-                        {{-- DAFTAR KELAS --}}
                         <div id="editDaftarPengampu"
                             class="grid max-h-48 grid-cols-2 gap-2.5 overflow-y-auto sm:grid-cols-3">
-
                             @foreach($pengampuKelases as $pk)
                             <label
                                 class="itemPengampuEdit flex cursor-pointer items-center rounded-xl border border-slate-200 bg-white p-3 transition hover:border-blue-300 hover:bg-blue-50/70"
                                 data-tingkat="{{ $pk->kelas?->tingkatan ?? preg_replace('/\D/', '', $pk->kelas?->nama_kelas ?? '') }}"
                                 data-mapel="{{ (string) ($pk->guruMapel?->mapel_id ?? '') }}">
 
-                                <input type="radio"
-                                    name="pengampu_kelas_id"
+                                <input type="radio" name="pengampu_kelas_id"
                                     value="{{ $pk->id }}"
                                     class="radioPengampuEdit h-4 w-4 shrink-0 border-slate-300 text-blue-600 focus:ring-blue-500">
 
@@ -461,8 +505,7 @@
                     </div>
 
                     <div class="relative overflow-hidden rounded-xl border-2 border-dashed border-blue-200 bg-slate-50 p-5 text-center transition hover:border-blue-400 hover:bg-blue-50/40">
-                        <input type="file"
-                            name="file_tugas_input"
+                        <input type="file" name="file_tugas_input"
                             id="edit_file_tugas_input"
                             accept=".pdf,.docx,.jpg,.jpeg,.png"
                             @change="pilihFileEdit($event)"
@@ -475,7 +518,6 @@
                                         d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5a1 1 0 001 1h12a1 1 0 001-1v-5" />
                                 </svg>
                             </div>
-
                             <p class="text-sm font-bold text-slate-800">
                                 Klik atau tarik berkas ke sini
                             </p>
@@ -488,27 +530,22 @@
                         </div>
                     </div>
 
-                    {{-- FILE LAMA / BARU --}}
                     <template x-if="hasFileEdit">
                         <div class="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 p-3">
                             <div class="flex min-w-0 items-center gap-3">
                                 <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-600">
                                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                            d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2  0 012-2zM14 3v5h5M9 13h6M9 17h6" />
+                                            d="M7 3h7l5 5v13H7a2 2 0 01-2-2V5a2 2 0 012-2zM14 3v5h5M9 13h6M9 17h6" />
                                     </svg>
                                 </div>
-
                                 <div class="min-w-0">
-                                    <p class="truncate text-sm font-bold text-slate-800"
-                                        x-text="fileNameEdit"></p>
-                                    <p class="mt-1 text-xs text-slate-500"
-                                        x-text="fileSizeEdit"></p>
+                                    <p class="truncate text-sm font-bold text-slate-800" x-text="fileNameEdit"></p>
+                                    <p class="mt-1 text-xs text-slate-500" x-text="fileSizeEdit"></p>
                                 </div>
                             </div>
 
-                            <button type="button"
-                                @click="hapusLampiranEdit()"
+                            <button type="button" @click="hapusLampiranEdit()"
                                 class="relative z-20 shrink-0 rounded-lg p-2 text-red-500 transition hover:bg-red-50 hover:text-red-700">
                                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -539,25 +576,22 @@
                         </p>
                     </div>
 
-                    {{-- INFO --}}
                     <div class="rounded-xl border border-blue-100 bg-blue-50 p-3">
                         <div class="flex items-start gap-3">
                             <svg class="mt-0.5 h-5 w-5 shrink-0 text-blue-600"
                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
-                                    d="M12 9v3m0 4h.01M10.3 3.86L1.82 18.14A2 2 0 003.53 21h16.94a2 2 0 001.71-2.86L13.7 3.86a2 2  0 00-3.4 0z" />
+                                    d="M12 9v3m0 4h.01M10.3 3.86L1.82 18.14A2 2 0 003.53 21h16.94a2 2 0 001.71-2.86L13.7 3.86a2 2 0 00-3.4 0z" />
                             </svg>
-
                             <div>
                                 <p class="text-xs font-bold text-blue-800">Penilaian Otomatis</p>
                                 <p class="mt-1 text-xs leading-5 text-blue-700">
-                                    Total nilai maksimal adalah 100. Bobot setiap soal akan dihitung otomatis berdasarkan jumlah soal yang dibuat.
+                                    Total nilai maksimal adalah 100. Bobot setiap soal dihitung otomatis berdasarkan jumlah soal.
                                 </p>
                             </div>
                         </div>
                     </div>
 
-                    {{-- DAFTAR SOAL --}}
                     <template x-for="(soal,index) in editData.soals" :key="soal.id || index">
                         <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
 
@@ -568,8 +602,12 @@
                                 <button type="button"
                                     x-show="editData.soals.length > 1"
                                     @click="hapusSoalEdit(index)"
-                                    class="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-500 transition hover:bg-red-50">
-                                    Hapus Soal
+                                    class="rounded-lg p-1.5 text-red-500 transition hover:bg-red-50"
+                                    title="Hapus soal">
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                            d="M6 7h12m-10 0V5h8v2m-9 0 1 13h6l1-13M10 11v5m4-5v5" />
+                                    </svg>
                                 </button>
                             </div>
 
@@ -577,16 +615,29 @@
                                 :name="'soal['+index+'][id]'"
                                 :value="soal.id || ''">
 
-                            {{-- PERTANYAAN --}}
-                            <div class="space-y-2">
+                            {{-- JENIS SOAL --}}
+                            <div class="space-y-1.5">
                                 <label class="block text-xs font-semibold text-slate-700">
-                                    Pertanyaan
+                                    Jenis Pertanyaan
                                 </label>
-                                <textarea
-                                    :name="'soal['+index+'][pertanyaan]'"
+                                <select :name="'soal['+index+'][tipe_soal]'"
+                                    x-model="soal.tipe_soal"
+                                    @change="soal.kunci_jawaban=''; soal.kunci_multiple=[]; soal.kunci_matching={};"
+                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                                    <option value="single_choice">Pilihan Tunggal</option>
+                                    <option value="multiple_choice">Pilihan Lebih dari Satu</option>
+                                    <option value="matching">Menjodohkan</option>
+                                </select>
+                            </div>
+
+                            {{-- PERTANYAAN --}}
+                            <div class="space-y-1.5">
+                                <label class="block text-xs font-semibold text-slate-700">
+                                    Pertanyaan <span class="text-red-500">*</span>
+                                </label>
+                                <textarea :name="'soal['+index+'][pertanyaan]'"
                                     x-model="soal.pertanyaan"
-                                    required
-                                    rows="3"
+                                    required rows="3"
                                     placeholder="Tuliskan pertanyaan..."
                                     class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"></textarea>
                             </div>
@@ -602,7 +653,7 @@
                                         <p class="mb-2 text-xs font-medium text-slate-500">
                                             Gambar yang sudah tersimpan
                                         </p>
-                                        <img :src="'/storage/' + soal.gambar"
+                                        <img :src="'{{ asset('storage') }}/' + soal.gambar"
                                             alt="Gambar soal"
                                             class="max-h-48 rounded-lg object-contain">
                                         <p class="mt-2 text-xs text-slate-400">
@@ -621,48 +672,193 @@
                                 </p>
                             </div>
 
-                            {{-- PILIHAN --}}
-                            <div class="space-y-2">
-                                <label class="block text-xs font-semibold text-slate-700">
-                                    Pilihan Jawaban <span class="font-normal text-slate-400">(Minimal 2 pilihan)</span>
-                                </label>
+                            {{-- PILIHAN SINGLE / MULTIPLE --}}
+                            <template x-if="soal.tipe_soal === 'single_choice' || soal.tipe_soal === 'multiple_choice'">
+                                <div class="space-y-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label class="block text-xs font-semibold text-slate-700">
+                                            Pilihan Jawaban
+                                            <span class="font-normal text-slate-400">(Minimal 2 pilihan)</span>
+                                        </label>
 
-                                <template x-for="huruf in ['a','b','c','d','e']" :key="huruf">
-                                    <div class="flex items-center gap-2">
-                                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-bold text-blue-700"
-                                            x-text="huruf.toUpperCase()"></span>
-
-                                        <input type="text"
-                                            :name="'soal['+index+'][pilihan]['+huruf+']'"
-                                            x-model="soal.pilihan[huruf]"
-                                            :placeholder="'Pilihan '+huruf.toUpperCase()"
-                                            class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                                        <button type="button"
+                                            @click="tambahPilihanEdit(soal)"
+                                            :disabled="soal.pilihanAktif.length >= 5"
+                                            class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-blue-600 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40">
+                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M12 5v14m-7-7h14" />
+                                            </svg>
+                                            Tambah
+                                        </button>
                                     </div>
-                                </template>
-                            </div>
 
-                            {{-- KUNCI --}}
-                            <div class="space-y-2">
-                                <label class="block text-xs font-semibold text-slate-700">
-                                    Kunci Jawaban
-                                </label>
+                                    <template x-for="huruf in soal.pilihanAktif" :key="huruf">
+                                        <div class="flex items-center gap-2">
+                                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-bold text-blue-700"
+                                                x-text="huruf.toUpperCase()"></span>
 
-                                <select
-                                    :name="'soal['+index+'][kunci_jawaban]'"
-                                    x-model="soal.kunci_jawaban"
-                                    required
-                                    class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                                            <input type="text"
+                                                :name="'soal['+index+'][pilihan]['+huruf+']'"
+                                                x-model="soal.pilihan[huruf]"
+                                                required
+                                                :placeholder="'Pilihan '+huruf.toUpperCase()"
+                                                class="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
 
-                                    <option value="">Pilih Kunci Jawaban</option>
-
-                                    <template x-for="huruf in ['a','b','c','d','e']" :key="huruf">
-                                        <option
-                                            :value="huruf"
-                                            :disabled="!soal.pilihan[huruf] || !soal.pilihan[huruf].trim()"
-                                            x-text="huruf.toUpperCase()"></option>
+                                            <button type="button"
+                                                @click="hapusPilihanEdit(soal,huruf)"
+                                                :disabled="soal.pilihanAktif.length <= 2"
+                                                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-30"
+                                                title="Hapus pilihan">
+                                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                                        d="M6 7h12m-10 0V5h8v2m-9 0 1 13h6l1-13M10 11v5m4-5v5" />
+                                                </svg>
+                                            </button>
+                                        </div>
                                     </template>
-                                </select>
-                            </div>
+
+                                    {{-- KUNCI SINGLE --}}
+                                    <template x-if="soal.tipe_soal === 'single_choice'">
+                                        <div class="space-y-1.5">
+                                            <label class="block text-xs font-semibold text-slate-700">
+                                                Kunci Jawaban
+                                            </label>
+                                            <select :name="'soal['+index+'][kunci_jawaban]'"
+                                                x-model="soal.kunci_jawaban"
+                                                required
+                                                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                                                <option value="">Pilih Kunci Jawaban</option>
+                                                <template x-for="huruf in soal.pilihanAktif" :key="huruf">
+                                                    <option :value="huruf"
+                                                        :disabled="!soal.pilihan[huruf]?.trim()"
+                                                        x-text="huruf.toUpperCase()"></option>
+                                                </template>
+                                            </select>
+                                        </div>
+                                    </template>
+
+                                    {{-- KUNCI MULTIPLE --}}
+                                    <template x-if="soal.tipe_soal === 'multiple_choice'">
+                                        <div class="space-y-2">
+                                            <label class="block text-xs font-semibold text-slate-700">
+                                                Kunci Jawaban
+                                                <span class="font-normal text-slate-400">(Pilih satu atau lebih)</span>
+                                            </label>
+
+                                            <template x-for="huruf in soal.pilihanAktif" :key="huruf">
+                                                <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                                                    <input type="checkbox"
+                                                        :name="'soal['+index+'][kunci_jawaban][]'"
+                                                        :value="huruf"
+                                                        x-model="soal.kunci_multiple"
+                                                        :disabled="!soal.pilihan[huruf]?.trim()"
+                                                        class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                                    <span class="text-xs font-semibold text-slate-700"
+                                                        x-text="huruf.toUpperCase()"></span>
+                                                </label>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+
+                            {{-- MENJODOHKAN --}}
+                            <template x-if="soal.tipe_soal === 'matching'">
+                                <div class="space-y-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label class="block text-xs font-semibold text-slate-700">
+                                            Pasangan Pertanyaan dan Jawaban
+                                        </label>
+
+                                        <button type="button"
+                                            @click="tambahPasanganEdit(soal)"
+                                            :disabled="soal.pasangan_pertanyaan.length >= 5"
+                                            class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-blue-600 transition hover:bg-blue-50 disabled:opacity-40">
+                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                    d="M12 5v14m-7-7h14" />
+                                            </svg>
+                                            Tambah Pasangan
+                                        </button>
+                                    </div>
+
+                                    <p class="text-xs text-slate-400">
+                                        Isi minimal 2 pasangan. Setiap pertanyaan dipasangkan dengan satu jawaban.
+                                    </p>
+
+                                    <template x-for="(pasangan,pairIndex) in soal.pasangan_pertanyaan" :key="pasangan.id">
+                                        <div class="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                                            <div class="space-y-1">
+                                                <label class="text-xs font-semibold text-slate-600">
+                                                    Pertanyaan <span x-text="pairIndex+1"></span>
+                                                </label>
+                                                <input type="hidden"
+                                                    :name="'soal['+index+'][pilihan][pertanyaan]['+pairIndex+'][id]'"
+                                                    :value="pasangan.id">
+                                                <input type="text"
+                                                    :name="'soal['+index+'][pilihan][pertanyaan]['+pairIndex+'][teks]'"
+                                                    x-model="pasangan.teks"
+                                                    required
+                                                    placeholder="Masukkan pertanyaan"
+                                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                                            </div>
+
+                                            <div class="space-y-1">
+                                                <label class="text-xs font-semibold text-slate-600">
+                                                    Jawaban <span x-text="pairIndex+1"></span>
+                                                </label>
+                                                <input type="hidden"
+                                                    :name="'soal['+index+'][pilihan][jawaban]['+pairIndex+'][id]'"
+                                                    :value="soal.pasangan_jawaban[pairIndex].id">
+                                                <input type="text"
+                                                    :name="'soal['+index+'][pilihan][jawaban]['+pairIndex+'][teks]'"
+                                                    x-model="soal.pasangan_jawaban[pairIndex].teks"
+                                                    required
+                                                    placeholder="Masukkan jawaban"
+                                                    class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+                                            </div>
+
+                                            <button type="button"
+                                                x-show="soal.pasangan_pertanyaan.length > 2"
+                                                @click="hapusPasanganEdit(soal,pairIndex)"
+                                                class="flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-700 sm:col-span-2">
+                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                        d="M6 7h12m-10 0V5h8v2m-9 0 1 13h6l1-13" />
+                                                </svg>
+                                                Hapus pasangan
+                                            </button>
+                                        </div>
+                                    </template>
+
+                                    {{-- KUNCI MATCHING --}}
+                                    <div class="space-y-2">
+                                        <label class="block text-xs font-semibold text-slate-700">
+                                            Kunci Pasangan Jawaban
+                                        </label>
+
+                                        <template x-for="(pasangan,pairIndex) in soal.pasangan_pertanyaan" :key="pasangan.id">
+                                            <div class="grid grid-cols-1 items-center gap-2 sm:grid-cols-2">
+                                                <span class="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
+                                                    x-text="pasangan.teks || 'Pertanyaan '+(pairIndex+1)"></span>
+
+                                                <select
+                                                    :name="'soal['+index+'][kunci_jawaban]['+pasangan.id+']'"
+                                                    x-model="soal.kunci_matching[pasangan.id]"
+                                                    required
+                                                    class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100">
+                                                    <option value="">Pilih pasangan jawaban</option>
+                                                    <template x-for="jawaban in soal.pasangan_jawaban" :key="jawaban.id">
+                                                        <option :value="jawaban.id"
+                                                            x-text="jawaban.teks || 'Jawaban'"></option>
+                                                    </template>
+                                                </select>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
                         </div>
                     </template>
 
@@ -703,24 +899,23 @@
             </div>
 
             {{-- TOMBOL --}}
-            <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <div class="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
 
-                <button
-                    type="submit"
+                <button type="submit"
                     form="formHapusTugasEdit"
                     onclick="return confirm('Yakin ingin menghapus tugas ini?')"
-                    class="inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-100 cursor-pointer">
+                    class="inline-flex cursor-pointer items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-semibold text-rose-600 transition hover:bg-rose-100">
                     Hapus Tugas
                 </button>
 
-                <div class="flex flex-col-reverse sm:flex-row gap-3">
+                <div class="flex flex-col-reverse gap-3 sm:flex-row">
                     <a href="{{ route('guru.tugas') }}"
                         class="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
                         Batal
                     </a>
 
                     <button type="submit"
-                        class="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98] cursor-pointer">
+                        class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-blue-200 transition hover:bg-blue-700 active:scale-[0.98]">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M5 13l4 4L19 7" />
@@ -758,13 +953,8 @@
 
             if (!mapel || !tombol || !dropdown || !daftar || !form) return;
 
-            const semuaItem = Array.from(
-                daftar.querySelectorAll('.itemPengampuEdit')
-            );
-
-            const semuaRadio = Array.from(
-                daftar.querySelectorAll('.radioPengampuEdit')
-            );
+            const semuaItem = Array.from(daftar.querySelectorAll('.itemPengampuEdit'));
+            const semuaRadio = Array.from(daftar.querySelectorAll('.radioPengampuEdit'));
 
             tombol.addEventListener('click', function() {
                 dropdown.classList.toggle('hidden');
@@ -815,23 +1005,16 @@
 
                 semuaItem.forEach(item => {
                     const cocokMapel = item.dataset.mapel === mapelId;
-                    const cocokTingkat =
-                        tingkatId === '' || item.dataset.tingkat === tingkatId;
-
+                    const cocokTingkat = tingkatId === '' || item.dataset.tingkat === tingkatId;
                     const tampil = mapelId !== '' && cocokMapel && cocokTingkat;
 
                     item.classList.toggle('hidden', !tampil);
-
                     if (tampil) totalTampil++;
                 });
 
                 pesanMapel.classList.toggle('hidden', mapelId !== '');
                 tingkat.classList.toggle('hidden', mapelId === '');
-
-                pesanKosong.classList.toggle(
-                    'hidden',
-                    mapelId === '' || totalTampil > 0
-                );
+                pesanKosong.classList.toggle('hidden', mapelId === '' || totalTampil > 0);
 
                 updateJumlah();
             }
@@ -852,7 +1035,6 @@
 
                 if (selectedItem) {
                     mapel.value = selectedItem.dataset.mapel || '';
-
                     const radio = selectedItem.querySelector('.radioPengampuEdit');
                     if (radio) radio.checked = true;
                 }
@@ -864,32 +1046,50 @@
             mapel.addEventListener('change', function() {
                 semuaRadio.forEach(radio => radio.checked = false);
                 tingkat.value = '';
-
                 isiTingkat(itemSesuaiMapel());
                 tampilkanKelas();
             });
 
             tingkat.addEventListener('change', tampilkanKelas);
-
-            semuaRadio.forEach(radio => {
-                radio.addEventListener('change', updateJumlah);
-            });
+            semuaRadio.forEach(radio => radio.addEventListener('change', updateJumlah));
 
             form.addEventListener('submit', function(event) {
                 const terpilih = semuaRadio.find(radio => radio.checked);
 
                 if (!mapel.value) {
                     event.preventDefault();
-                    alert('Silakan pilih mata pelajaran terlebih dahulu.');
-                    mapel.focus();
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Mata Pelajaran Belum Dipilih',
+                        text: 'Silakan pilih mata pelajaran terlebih dahulu.',
+                        confirmButtonText: 'Pilih Ulang',
+                        confirmButtonColor: '#4f46e5',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            title: 'text-lg font-bold',
+                            confirmButton: 'rounded-xl px-6'
+                        }
+                    }).then(() => mapel.focus());
                     return;
                 }
 
                 if (!terpilih) {
                     event.preventDefault();
-                    alert('Silakan pilih kelas terlebih dahulu.');
-                    dropdown.classList.remove('hidden');
-                    tombol.focus();
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Kelas Belum Dipilih',
+                        text: 'Silakan pilih kelas terlebih dahulu.',
+                        confirmButtonText: 'Pilih Ulang',
+                        confirmButtonColor: '#4f46e5',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            title: 'text-lg font-bold',
+                            confirmButton: 'rounded-xl px-6'
+                        }
+                    }).then(() => {
+                        dropdown.classList.remove('hidden');
+                        tombol.focus();
+                    });
                     return;
                 }
 
@@ -897,14 +1097,103 @@
 
                 if (item.dataset.mapel !== mapel.value) {
                     event.preventDefault();
-                    alert('Kelas harus berasal dari mata pelajaran yang dipilih.');
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Kelas Tidak Sesuai',
+                        text: 'Kelas harus berasal dari mata pelajaran yang dipilih.',
+                        confirmButtonText: 'Mengerti',
+                        confirmButtonColor: '#4f46e5',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            title: 'text-lg font-bold',
+                            confirmButton: 'rounded-xl px-6'
+                        }
+                    });
                 }
             });
 
-            // Inisialisasi filter awal
             isiTingkat(itemSesuaiMapel());
             tampilkanKelas();
         })();
+    </script>
+
+    {{-- SWEETALERT VALIDASI DEADLINE DAN ERROR LARAVEL --}}
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('formEditTugas');
+            const deadline = document.getElementById('edit_deadline');
+            const deadlineError = document.getElementById('editDeadlineError');
+
+            const errorLaravel = document.querySelectorAll('#editValidationErrors span');
+
+            if (errorLaravel.length) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Form Belum Valid!',
+                    text: errorLaravel[0].textContent.trim(),
+                    confirmButtonText: 'Mengerti',
+                    confirmButtonColor: '#4f46e5',
+                    customClass: {
+                        popup: 'rounded-2xl',
+                        title: 'text-lg font-bold',
+                        confirmButton: 'rounded-xl px-6'
+                    }
+                });
+            }
+
+            if (!form || !deadline) return;
+
+            form.addEventListener('submit', function(event) {
+                const nilaiDeadline = deadline.value;
+
+                if (!nilaiDeadline) {
+                    event.preventDefault();
+
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Deadline Belum Diisi',
+                        text: 'Silakan tentukan batas waktu pengumpulan tugas.',
+                        confirmButtonText: 'Pilih Ulang',
+                        confirmButtonColor: '#4f46e5',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            title: 'text-lg font-bold',
+                            confirmButton: 'rounded-xl px-6'
+                        }
+                    }).then(() => deadline.focus());
+
+                    return;
+                }
+
+                const waktuDeadline = new Date(nilaiDeadline);
+                const sekarang = new Date();
+
+                if (waktuDeadline <= sekarang) {
+                    event.preventDefault();
+
+                    if (deadlineError) deadlineError.classList.remove('hidden');
+                    deadline.classList.add('border-red-500');
+
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Deadline Tidak Valid',
+                        text: 'Deadline tidak boleh lebih awal atau sama dengan waktu sekarang. Silakan pilih deadline yang masih akan datang.',
+                        confirmButtonText: 'Pilih Ulang',
+                        confirmButtonColor: '#4f46e5',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            title: 'text-lg font-bold',
+                            confirmButton: 'rounded-xl px-6'
+                        }
+                    }).then(() => deadline.focus());
+                }
+            });
+
+            deadline.addEventListener('change', function() {
+                if (deadlineError) deadlineError.classList.add('hidden');
+                deadline.classList.remove('border-red-500');
+            });
+        });
     </script>
 
     @endsection
