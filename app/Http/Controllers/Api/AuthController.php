@@ -31,7 +31,7 @@ class AuthController extends Controller
         $login = $request->login;
         $fieldType = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
-        $user = User::with(['siswa.kelas', 'waliMurid.siswas.kelas'])->where($fieldType, $login)->first();
+        $user = User::with(['siswa.kelas', 'siswa.waliMurid', 'waliMurid.siswas.kelas'])->where($fieldType, $login)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
             return $this->unauthorizedResponse('Username/Email atau kata sandi yang Anda masukkan salah.');
@@ -78,7 +78,7 @@ class AuthController extends Controller
      */
     public function me(Request $request)
     {
-        $user = $request->user()->load(['siswa.kelas', 'waliMurid.siswas.kelas']);
+        $user = $request->user()->load(['siswa.kelas', 'siswa.waliMurid', 'waliMurid.siswas.kelas']);
 
         if (!$user->isSiswa() && !$user->isWaliMurid()) {
             $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
