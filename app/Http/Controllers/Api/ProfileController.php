@@ -24,8 +24,9 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $googleEmailPolicy = null;
+        $detail = null;
         if ($user->isSiswa() && $user->siswa) {
-            $user->siswa->load(['anggotaKelases.kelas', 'kelas.guru']);
+            $user->siswa->load(['anggotaKelases.kelas', 'kelas.guru', 'waliMurid']);
             $cooldownEndsAt = $otpService->changeCooldownEndsAt($user->siswa);
             $cooldownSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
             $pendingOtp = $otpService->activePending($user->siswa, ['email_link', 'email_change']);
@@ -50,6 +51,11 @@ class ProfileController extends Controller
                     'expires_at' => $pendingOtp->expires_at?->toIso8601String(),
                 ] : null,
             ];
+
+            $detail = array_merge($user->siswa->toArray(), [
+                'wali_murid' => $user->siswa->waliMurid?->nama,
+                'nohp_wali' => $user->siswa->waliMurid?->nomor_hp,
+            ]);
         }
 
         return $this->successResponse([
@@ -61,7 +67,7 @@ class ProfileController extends Controller
                 'role' => $user->role,
                 'status' => $user->status,
             ],
-            'detail' => $user->isSiswa() ? $user->siswa : null,
+            'detail' => $detail,
             'google_email_policy' => $googleEmailPolicy,
         ]);
     }
