@@ -35,7 +35,17 @@ class LoginController extends Controller
 
         // Attempt login (tanpa remember cookie persisten agar selaras dengan kebijakan single-session)
         if (Auth::attempt([$fieldType => $request->login, 'password' => $request->password], false)) {
-            $user = Auth::user()->load(['guru', 'siswa']);
+            $user = Auth::user()->load(['guru', 'siswa', 'waliMurid']);
+
+            if ($user->isWaliMurid()) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return back()->withErrors([
+                    'login' => 'Akun Wali Murid hanya dapat digunakan pada aplikasi mobile LearnPoint.',
+                ])->onlyInput('login');
+            }
 
             // Periksa apakah akun user, guru, atau siswa dalam status aktif
             if ($blockMessage = $user->getAccessBlockMessage()) {

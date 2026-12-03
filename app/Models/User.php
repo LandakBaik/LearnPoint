@@ -27,6 +27,7 @@ class User extends Authenticatable
         'status',
         'guru_id',
         'siswa_id',
+        'wali_murid_id',
     ];
 
     /**
@@ -61,6 +62,11 @@ class User extends Authenticatable
     public function siswa()
     {
         return $this->belongsTo(Siswa::class, 'siswa_id');
+    }
+
+    public function waliMurid()
+    {
+        return $this->belongsTo(WaliMurid::class, 'wali_murid_id');
     }
 
     /**
@@ -150,6 +156,11 @@ class User extends Authenticatable
         return $this->role === 'kepala_sekolah';
     }
 
+    public function isWaliMurid(): bool
+    {
+        return $this->role === 'wali_murid';
+    }
+
     public function isAktif(): bool
     {
         return ($this->status ?? 'aktif') === 'aktif';
@@ -211,6 +222,10 @@ class User extends Authenticatable
     {
         if ($this->isGuru()) {
             return $this->guru?->nomor_telepon;
+        }
+
+        if ($this->isWaliMurid()) {
+            return $this->waliMurid?->nomor_hp;
         }
 
         return null;

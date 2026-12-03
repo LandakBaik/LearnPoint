@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\StudentStatisticsController;
 use App\Http\Controllers\Api\TugasController;
 use App\Http\Controllers\Api\UjianController;
+use App\Http\Controllers\Api\WaliMuridController;
 use App\Http\Controllers\FileController;
 use Illuminate\Support\Facades\Route;
 
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | API Routes - Mobile Version
 |--------------------------------------------------------------------------
-| Endpoints untuk integrasi aplikasi mobile Flutter (Khusus Siswa).
+| Endpoints untuk integrasi aplikasi mobile Flutter (Siswa & Wali Murid).
 */
 
 // Public Authentication Route
@@ -65,6 +66,16 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/notifikasi/read', [NotifikasiController::class, 'clearRead']);
     Route::delete('/notifikasi/{notifikasi}', [NotifikasiController::class, 'destroy']);
     Route::delete('/notifikasi', [NotifikasiController::class, 'clearAll']);
+
+    // ==========================================
+    // Fitur Wali Murid API (Monitoring Nilai Multi-Anak)
+    // ==========================================
+    Route::middleware(['role:wali_murid'])->prefix('wali-murid')->group(function () {
+        Route::get('/anak', [WaliMuridController::class, 'anak']);
+        Route::get('/dashboard', [WaliMuridController::class, 'dashboard']);
+        Route::get('/statistik', [WaliMuridController::class, 'statistik']);
+        Route::get('/nilai', [WaliMuridController::class, 'nilai']);
+    });
 
     // ==========================================
     // Fitur Siswa API
