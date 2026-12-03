@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\OtpDeliveryException;
 use App\Http\Controllers\Controller;
+use App\Models\AcademicPeriod;
 use App\Models\PasswordOtp;
 use App\Models\Siswa;
 use App\Models\User;
@@ -26,7 +27,20 @@ class ProfileController extends Controller
         $googleEmailPolicy = null;
         $detail = null;
         if ($user->isSiswa() && $user->siswa) {
-            $user->siswa->load(['anggotaKelases.kelas', 'kelas.guru', 'waliMurid']);
+            $user->siswa->load([
+                'anggotaKelases.kelas',
+                'anggotaKelases.academicPeriod',
+                'kelas.guru',
+                'waliMurid',
+            ]);
+            $waliModel = $user->siswa->getRelation('waliMurid');
+            $activePeriod = AcademicPeriod::current();
+            $anggotaKelas = $user->siswa->anggotaKelases
+                ->firstWhere('academic_period_id', $activePeriod->id)
+                ?? $user->siswa->anggotaKelases->sortByDesc('id')->first();
+            $tahunAjaran = $anggotaKelas?->academicPeriod?->tahun_ajaran ?? $activePeriod->tahun_ajaran;
+            $semester = ucfirst((string) ($anggotaKelas?->academicPeriod?->semester ?? $activePeriod->semester));
+
             $cooldownEndsAt = $otpService->changeCooldownEndsAt($user->siswa);
             $cooldownSeconds = $otpService->changeCooldownRemainingSeconds($user->siswa);
             $pendingOtp = $otpService->activePending($user->siswa, ['email_link', 'email_change']);
@@ -53,13 +67,31 @@ class ProfileController extends Controller
             ];
 
             $detail = array_merge($user->siswa->toArray(), [
-                'wali_murid' => $user->siswa->waliMurid?->nama,
-                'nohp_wali' => $user->siswa->waliMurid?->nomor_hp,
+                'wali_murid' => $waliModel?->nama,
+                'nohp_wali' => $waliModel?->nomor_hp,
+                'wali_murid_detail' => $waliModel ? [
+                    'id' => $waliModel->id,
+                    'nama' => $waliModel->nama,
+                    'nomor_hp' => $waliModel->nomor_hp,
+                ] : null,
+                'angkatan' => $user->siswa->angkatan,
+                'agama' => $user->siswa->agama,
+                'tahun_ajaran' => $tahunAjaran,
+                'semester' => $semester,
+                'academic_period' => [
+                    'id' => $activePeriod->id,
+                    'tahun_ajaran' => $activePeriod->tahun_ajaran,
+                    'semester' => ucfirst((string) $activePeriod->semester),
+                    'label' => $activePeriod->label,
+                ],
             ]);
         }
 
         if ($user->isWaliMurid() && $user->waliMurid) {
-            $user->waliMurid->load(['siswas.kelas']);
+            $user->waliMurid->load([
+                'siswas' => fn ($q) => $q->where('status', 'aktif')->orderBy('nama_siswa')->with('kelas'),
+            ]);
+            $detail = $user->waliMurid;
         }
 
         return $this->successResponse([
@@ -71,9 +103,7 @@ class ProfileController extends Controller
                 'role' => $user->role,
                 'status' => $user->status,
             ],
-            'detail' => $user->isSiswa()
-                ? $user->siswa
-                : ($user->isWaliMurid() ? $user->waliMurid : null),
+            'detail' => $detail,
             'google_email_policy' => $googleEmailPolicy,
         ]);
     }
