@@ -106,7 +106,7 @@ class DashboardController extends Controller
         }
 
         $guru = $user->guru;
-        $totalSiswa = Siswa::where(fn ($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
+        $totalSiswa = Siswa::where(fn($q) => $q->where('status', 'aktif')->orWhereNull('status'))->count();
         $totalKelas = Kelas::count();
         $totalMapel = Mapel::count();
 
@@ -117,27 +117,27 @@ class DashboardController extends Controller
             $totalKelasDiajar = 1;
         }
         $totalMapelDiampu = $guru
-            ? $guru->guruMapels()->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod())->count()
+            ? $guru->guruMapels()->whereHas('pengampuKelases', fn($q) => $q->currentPeriod())->count()
             : 0;
         $totalMateri = $guru ? Materi::whereHas('pengampuKelases', function ($pk) use ($guru) {
-            $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guru->id));
+            $pk->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guru->id));
         })->count() : 0;
         $totalTugas = $guru ? Tugas::whereHas('pengampuKelas', function ($pk) use ($guru) {
-            $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guru->id));
+            $pk->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guru->id));
         })->count() : 0;
         $totalKuis = $guru ? Quiz::whereHas('pengampuKelas', function ($pk) use ($guru) {
-            $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guru->id));
+            $pk->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guru->id));
         })->count() : 0;
         $totalUjian = $guru ? Ujian::whereHas('pengampuKelas', function ($pk) use ($guru) {
-            $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guru->id));
+            $pk->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guru->id));
         })->count() : 0;
 
         // Data Jadwal Mengajar & Mapel Guru (periode aktif)
         $guruMapels = $guru ? $guru->guruMapels()
-            ->where(fn ($q) => $q->whereHas('pengampuKelases', fn ($pk) => $pk->currentPeriod())->orWhereNotNull('jadwal'))
+            ->where(fn($q) => $q->whereHas('pengampuKelases', fn($pk) => $pk->currentPeriod())->orWhereNotNull('jadwal'))
             ->with([
                 'mapel',
-                'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with('kelas'),
+                'pengampuKelases' => fn($pk) => $pk->currentPeriod()->with('kelas'),
             ])
             ->get() : collect();
         $jadwalUrl = $guru?->jadwal_url;
@@ -149,14 +149,14 @@ class DashboardController extends Controller
             $perluDinilaiTugases = Nilai::with(['siswa', 'tugas.pengampuKelas.kelas', 'tugas.pengampuKelas.guruMapel.mapel'])
                 ->whereNull('nilai')
                 ->whereNotNull('tugas_id')
-                ->whereHas('tugas.pengampuKelas', fn ($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guru->id)))
+                ->whereHas('tugas.pengampuKelas', fn($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn($q) => $q->where('guru_id', $guru->id)))
                 ->latest()
                 ->take(5)
                 ->get();
 
             $perluDinilaiCount = Nilai::whereNull('nilai')
                 ->whereNotNull('tugas_id')
-                ->whereHas('tugas.pengampuKelas', fn ($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guru->id)))
+                ->whereHas('tugas.pengampuKelas', fn($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn($q) => $q->where('guru_id', $guru->id)))
                 ->count();
         }
 
@@ -164,17 +164,17 @@ class DashboardController extends Controller
         $aktivitasTerbaru = collect();
         if ($guru) {
             $materis = Materi::whereHas('pengampuKelases', function ($pk) use ($guru) {
-                $pk->currentPeriod()->whereHas('guruMapel', fn ($gm) => $gm->where('guru_id', $guru->id));
+                $pk->currentPeriod()->whereHas('guruMapel', fn($gm) => $gm->where('guru_id', $guru->id));
             })
                 ->with([
                     'guruMapel.mapel',
-                    'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
+                    'pengampuKelases' => fn($pk) => $pk->currentPeriod()->with(['guruMapel.mapel', 'kelas']),
                 ])
                 ->latest()
                 ->take(4)
                 ->get()
                 ->map(function (Materi $m) {
-                    $kelasNames = $m->pengampuKelases->map(fn ($pk) => $pk->kelas?->nama_kelas)
+                    $kelasNames = $m->pengampuKelases->map(fn($pk) => $pk->kelas?->nama_kelas)
                         ->filter()
                         ->unique()
                         ->sort()
@@ -196,7 +196,7 @@ class DashboardController extends Controller
                 })
                 ->values();
 
-            $tugases = Tugas::whereHas('pengampuKelas', fn ($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guru->id)))
+            $tugases = Tugas::whereHas('pengampuKelas', fn($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn($q) => $q->where('guru_id', $guru->id)))
                 ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
                 ->latest()
                 ->take(4)
@@ -212,7 +212,7 @@ class DashboardController extends Controller
                     'url' => route('guru.tugas.show', $t->id),
                 ]);
 
-            $quizzes = Quiz::whereHas('pengampuKelas', fn ($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn ($q) => $q->where('guru_id', $guru->id)))
+            $quizzes = Quiz::whereHas('pengampuKelas', fn($pk) => $pk->currentPeriod()->whereHas('guruMapel', fn($q) => $q->where('guru_id', $guru->id)))
                 ->with(['pengampuKelas.guruMapel.mapel', 'pengampuKelas.kelas'])
                 ->latest()
                 ->take(4)
@@ -287,7 +287,7 @@ class DashboardController extends Controller
             })->with(['pengampuKelases' => function ($query) use ($kelasId, $activePeriod) {
                 $query->currentPeriod($activePeriod->id)->where('kelas_id', $kelasId)->with([
                     'guruMapel.guru',
-                    'materis' => fn ($mq) => $mq->published(),
+                    'materis' => fn($mq) => $mq->published(),
                     'tugases',
                     'ujians',
                 ]);
@@ -328,10 +328,10 @@ class DashboardController extends Controller
         // Materi terbaru (hanya yang sudah terbit)
         $materiTerbaru = $kelasId
             ? Materi::published()
-                ->whereHas('pengampuKelases', fn ($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
-                ->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel'])
-                ->latest()
-                ->first()
+            ->whereHas('pengampuKelases', fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
+            ->with(['guruMapel.mapel', 'pengampuKelases.guruMapel.mapel'])
+            ->latest()
+            ->first()
             : null;
 
         // Hitung badge counts (selaras dengan API Dashboard)
@@ -440,6 +440,7 @@ class DashboardController extends Controller
         ));
     }
 
+
     /**
      * Halaman Dashboard Kepala Sekolah.
      */
@@ -453,60 +454,101 @@ class DashboardController extends Controller
             return redirect()->route('dashboard');
         }
 
-        // ==========================================
         // 1. STATISTIK UMUM SEKOLAH
-        // ==========================================
         $totalSiswa = Siswa::count();
         $totalGuru = Guru::count();
         $totalKelas = Kelas::count();
         $totalMapel = Mapel::count();
 
-        // ==========================================
-        // 2. REKAP AKADEMIK
-        // ==========================================
-        $rekapAkademik = $rekapNilaiService->buildAdminRekap([
-            'mode' => 'ringkasan',
-            'hitung_kosong' => 'abaikan',
-            'metode_hitung' => 'rata',
-        ]);
+        // 2. REKAP AKADEMIK PER TINGKATAN
+        $daftarTingkatan = Kelas::query()
+            ->whereNotNull('tingkatan')
+            ->distinct()
+            ->orderBy('tingkatan')
+            ->pluck('tingkatan');
 
-        $summary = $rekapAkademik['summary'] ?? [];
+        $rekapPerTingkatan = collect();
+        $rekapPerKelas = collect();
 
-        $rataRataSekolah = (float) ($summary['rata_keseluruhan'] ?? 0);
-        $jumlahSiswaDinilai = (int) ($summary['siswa_dinilai'] ?? 0);
-        $jumlahTuntas = (int) ($summary['jumlah_tuntas'] ?? 0);
-        $jumlahBelumTuntas = (int) ($summary['jumlah_belum_tuntas'] ?? 0);
-        $jumlahBelumAdaNilai = (int) ($summary['jumlah_belum_ada'] ?? 0);
-        $persenTuntas = (float) ($summary['persen_tuntas'] ?? 0);
+        $jumlahSiswaDinilai = 0;
+        $jumlahTuntas = 0;
+        $jumlahBelumTuntas = 0;
+        $jumlahBelumAdaNilai = 0;
+        $totalNilaiBerbobot = 0;
 
-        // Performa akademik setiap kelas
-        $rekapPerKelas = collect($rekapAkademik['rekapPerKelas'] ?? [])
+        foreach ($daftarTingkatan as $tingkatan) {
+            $rekapAkademik = $rekapNilaiService->buildAdminRekap([
+                'tingkatan' => (string) $tingkatan,
+                'mode' => 'ringkasan',
+                'hitung_kosong' => 'abaikan',
+                'metode_hitung' => 'rata',
+            ]);
+
+            $summary = $rekapAkademik['summary'] ?? [];
+
+            $siswaDinilai = (int) ($summary['siswa_dinilai'] ?? 0);
+            $rataNilai = (float) ($summary['rata_keseluruhan'] ?? 0);
+
+            // Data diagram rata-rata nilai per tingkatan
+            $rekapPerTingkatan->push([
+                'tingkatan' => (string) $tingkatan,
+                'label' => match ((string) $tingkatan) {
+                    '7' => 'VII',
+                    '8' => 'VIII',
+                    '9' => 'IX',
+                    default => (string) $tingkatan,
+                },
+                'rata_nilai' => $siswaDinilai > 0 ? $rataNilai : null,
+                'siswa_dinilai' => $siswaDinilai,
+            ]);
+
+            // Gabungkan data kelas dari seluruh tingkatan
+            $rekapPerKelas = $rekapPerKelas->merge(
+                collect($rekapAkademik['rekapPerKelas'] ?? [])
+            );
+
+            // Akumulasi ringkasan akademik
+            $jumlahSiswaDinilai += $siswaDinilai;
+            $jumlahTuntas += (int) ($summary['jumlah_tuntas'] ?? 0);
+            $jumlahBelumTuntas += (int) ($summary['jumlah_belum_tuntas'] ?? 0);
+            $jumlahBelumAdaNilai += (int) ($summary['jumlah_belum_ada'] ?? 0);
+
+            $totalNilaiBerbobot += $rataNilai * $siswaDinilai;
+        }
+
+        // Rata-rata seluruh tingkatan berdasarkan jumlah siswa yang dinilai
+        $rataRataSekolah = $jumlahSiswaDinilai > 0
+            ? $totalNilaiBerbobot / $jumlahSiswaDinilai
+            : 0;
+
+        // Persentase ketuntasan hanya dari siswa yang sudah memiliki nilai
+        $totalSiswaSudahDinilai = $jumlahTuntas + $jumlahBelumTuntas;
+
+        $persenTuntas = $totalSiswaSudahDinilai > 0
+            ? ($jumlahTuntas / $totalSiswaSudahDinilai) * 100
+            : 0;
+
+        // Urutkan data kelas
+        $rekapPerKelas = $rekapPerKelas
             ->sortBy('nama_kelas')
             ->values();
 
-        // ==========================================
         // 3. MONITORING AKTIVITAS GURU
-        // ==========================================
         $monitoringGuru = $monitoringGuruService->buildAdminMonitoring();
 
         $monitoringGuruSummary = $monitoringGuru['summary'] ?? [];
 
-        // Ambil maksimal 10 guru dengan aktivitas tertinggi
         $monitoringGuruRows = collect($monitoringGuru['rows'] ?? [])
             ->take(10)
             ->values();
 
         $periodeMonitoringGuru = $monitoringGuru['selectedPeriod'] ?? null;
 
-        // ==========================================
-        // 4. TAMPILKAN DASHBOARD
-        // ==========================================
         return view('kepala_sekolah.dashboard', compact(
             'totalSiswa',
             'totalGuru',
             'totalKelas',
             'totalMapel',
-
             'rataRataSekolah',
             'jumlahSiswaDinilai',
             'jumlahTuntas',
@@ -514,7 +556,7 @@ class DashboardController extends Controller
             'jumlahBelumAdaNilai',
             'persenTuntas',
             'rekapPerKelas',
-
+            'rekapPerTingkatan',
             'monitoringGuruSummary',
             'monitoringGuruRows',
             'periodeMonitoringGuru'
