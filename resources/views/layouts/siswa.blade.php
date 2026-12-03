@@ -5,6 +5,9 @@
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'E-Learning Dashboard - LearnPoint')</title>
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
 
     <!-- Google Font: Plus Jakarta Sans -->
     <link href="https://fonts.googleapis.com" rel="preconnect">
@@ -67,12 +70,7 @@
     <header class="bg-white border-b border-slate-100 sticky top-0 z-50 px-6 lg:px-12 py-3.5 flex items-center justify-between shadow-2xs">
         <!-- Brand Logo -->
         <a href="{{ route('siswa.dashboard') }}" class="flex items-center gap-3 group">
-            <div class="text-[#2563EB] group-hover:scale-105 transition-transform duration-200">
-                <!-- Graduation Cap Logo Icon -->
-                <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 3L1 9L12 15L21 10.09V17H23V9M5 13.18V17.18C5 19.94 8.13 22 12 22C15.87 22 19 19.94 19 17.18V13.18L12 17L5 13.18Z"></path>
-                </svg>
-            </div>
+            <img src="{{ asset('images/logo_web_learnpoint.png') }}" alt="Logo LearnPoint" class="w-9 h-9 rounded-full object-contain shrink-0 shadow-sm group-hover:scale-105 transition-transform duration-200">
             <span class="text-xl font-bold tracking-tight text-[#1E293B]">LearnPoint</span>
         </a>
 

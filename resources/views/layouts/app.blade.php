@@ -5,6 +5,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title', 'Dashboard') - LearnPoint</title>
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
 
     <!-- Tailwind CSS (CDN / Vite) -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -99,9 +102,7 @@
             @if(($userRole ?? '') === 'siswa')
             <!-- Header Khusus Siswa -->
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
-                    <i class="fa-solid fa-book-open text-lg"></i>
-                </div>
+                <img src="{{ asset('images/logo_web_learnpoint.png') }}" alt="Logo LearnPoint" class="w-10 h-10 rounded-full object-contain shrink-0 shadow-sm">
                 <div class="flex flex-col">
                     <h1 class="text-base font-extrabold text-slate-800 leading-tight">LearnPoint</h1>
                     <p class="text-[10px] font-bold text-slate-400 tracking-wider uppercase leading-none mt-0.5">PORTAL BELAJAR SISWA</p>

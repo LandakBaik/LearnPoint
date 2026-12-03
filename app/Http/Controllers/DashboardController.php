@@ -59,29 +59,32 @@ class DashboardController extends Controller
             'kepala_sekolah' => User::where('role', 'kepala_sekolah')->count(),
         ];
 
-        // Data Chart 2: Persebaran Siswa dan Kelas per Tingkatan (Bar Chart)
+        // Data Chart 2: Perbandingan Siswa Laki-laki dan Perempuan per Tingkatan (Bar Chart)
         $tingkatans = Kelas::select('tingkatan')
             ->distinct()
             ->orderBy('tingkatan', 'asc')
             ->pluck('tingkatan');
 
         $tingkatanLabels = [];
-        $siswaPerTingkat = [];
-        $kelasPerTingkat = [];
+        $siswaLakiPerTingkat = [];
+        $siswaPerempuanPerTingkat = [];
 
         foreach ($tingkatans as $tingkat) {
             $tingkatanLabels[] = 'Tingkat ' . $tingkat;
-            $kelasPerTingkat[] = Kelas::where('tingkatan', $tingkat)->count();
-            $siswaPerTingkat[] = Siswa::where(fn($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
+
+            $baseQuery = fn() => Siswa::where(fn($sq) => $sq->where('status', 'aktif')->orWhereNull('status'))
                 ->whereHas('kelas', function ($q) use ($tingkat) {
                     $q->where('tingkatan', $tingkat);
-                })->count();
+                });
+
+            $siswaLakiPerTingkat[] = $baseQuery()->where('jenis_kelamin', 'L')->count();
+            $siswaPerempuanPerTingkat[] = $baseQuery()->where('jenis_kelamin', 'P')->count();
         }
 
         if (empty($tingkatanLabels)) {
             $tingkatanLabels = ['Tingkat 7', 'Tingkat 8', 'Tingkat 9'];
-            $kelasPerTingkat = [0, 0, 0];
-            $siswaPerTingkat = [0, 0, 0];
+            $siswaLakiPerTingkat = [0, 0, 0];
+            $siswaPerempuanPerTingkat = [0, 0, 0];
         }
 
         return view('admin.dashboard', compact(
@@ -91,8 +94,8 @@ class DashboardController extends Controller
             'totalMapel',
             'userRoleCounts',
             'tingkatanLabels',
-            'siswaPerTingkat',
-            'kelasPerTingkat'
+            'siswaLakiPerTingkat',
+            'siswaPerempuanPerTingkat'
         ));
     }
 

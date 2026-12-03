@@ -3,13 +3,7 @@
     {{-- App Brand Logo --}}
     <div class="px-6 py-5 flex items-center justify-between border-b border-slate-100">
         <a href="{{ route('kepala_sekolah.dashboard') }}" class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-700 to-blue-500 flex items-center justify-center text-white shadow-md shadow-blue-500/25 shrink-0 ring-1 ring-white/20">
-                <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
-                    <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
-                    <circle cx="12" cy="15" r="1.5" fill="currentColor"></circle>
-                </svg>
-            </div>
+            <img src="{{ asset('images/logo_web_learnpoint.png') }}" alt="Logo LearnPoint" class="w-9 h-9 rounded-full object-contain shrink-0 shadow-sm">
 
             <div class="flex flex-col">
                 <div class="flex items-center gap-1 leading-none">

@@ -185,35 +185,42 @@
             </div>
         </div>
 
-        <!-- Right Chart: Siswa dan Kelas per Tingkat (Bar Chart) -->
+        <!-- Right Chart: Perbandingan Siswa Laki-laki & Perempuan per Tingkat -->
+        @php
+            $lakiCount = array_sum($siswaLakiPerTingkat);
+            $perempuanCount = array_sum($siswaPerempuanPerTingkat);
+            $totalGenderSiswa = $lakiCount + $perempuanCount;
+            $lakiPct = $totalGenderSiswa > 0 ? round(($lakiCount / $totalGenderSiswa) * 100, 1) : 0;
+            $perempuanPct = $totalGenderSiswa > 0 ? round(($perempuanCount / $totalGenderSiswa) * 100, 1) : 0;
+        @endphp
         <div class="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between shadow-2xs hover:shadow-md transition-shadow">
             <div class="flex items-center justify-between pb-3.5 border-b border-slate-100">
                 <div class="flex items-center gap-2.5 font-bold text-slate-800 text-sm">
                     <div class="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/80 shrink-0">
                         <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke-linecap="round" stroke-linejoin="round"></path>
+                            <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
                         </svg>
                     </div>
-                    <span>Siswa dan Kelas per Tingkat</span>
+                    <span>Siswa Laki-laki &amp; Perempuan per Tingkat</span>
                 </div>
-                <a class="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50/70 hover:bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100/80 flex items-center gap-1 group/link transition-colors" href="{{ route('kelas.index') }}">
+                <a class="text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50/70 hover:bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100/80 flex items-center gap-1 group/link transition-colors" href="{{ route('siswa.index') }}">
                     Lihat Detail <span class="group-hover/link:translate-x-0.5 transition-transform">&rarr;</span>
                 </a>
             </div>
 
-            <div class="flex justify-end gap-5 py-2 text-xs">
+            <div class="flex flex-wrap items-center justify-end gap-5 py-2 text-xs">
                 <div class="flex items-center gap-2">
                     <span class="w-3.5 h-3.5 rounded-sm shadow-xs bg-blue-600"></span>
-                    <span class="text-slate-600 font-medium">Jumlah Siswa</span>
+                    <span class="text-slate-600 font-medium">Laki-laki: <strong class="text-slate-900">{{ $lakiCount }}</strong> <span class="text-slate-400">({{ $lakiPct }}%)</span></span>
                 </div>
                 <div class="flex items-center gap-2">
-                    <span class="w-3.5 h-3.5 rounded-sm shadow-xs bg-amber-500"></span>
-                    <span class="text-slate-600 font-medium">Jumlah Kelas</span>
+                    <span class="w-3.5 h-3.5 rounded-sm shadow-xs bg-pink-500"></span>
+                    <span class="text-slate-600 font-medium">Perempuan: <strong class="text-slate-900">{{ $perempuanCount }}</strong> <span class="text-slate-400">({{ $perempuanPct }}%)</span></span>
                 </div>
             </div>
 
             <div class="w-full h-52 relative">
-                <canvas id="tingkatanChart" class="w-full h-full"></canvas>
+                <canvas id="siswaGenderChart" class="w-full h-full"></canvas>
             </div>
         </div>
     </section>
@@ -461,25 +468,25 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    // 2. Bar Chart Persebaran Siswa & Kelas
-    const tingkatanCtx = document.getElementById('tingkatanChart').getContext('2d');
-    new Chart(tingkatanCtx, {
+    // 2. Bar Chart Perbandingan Siswa Laki-laki & Perempuan per Tingkat
+    const genderCtx = document.getElementById('siswaGenderChart').getContext('2d');
+    new Chart(genderCtx, {
         type: 'bar',
         data: {
             labels: {!! json_encode($tingkatanLabels) !!},
             datasets: [
                 {
-                    label: 'Jumlah Siswa',
-                    data: {!! json_encode($siswaPerTingkat) !!},
+                    label: 'Laki-laki',
+                    data: {!! json_encode($siswaLakiPerTingkat) !!},
                     backgroundColor: '#2563EB',
                     borderRadius: 4,
                     barPercentage: 0.55,
                     categoryPercentage: 0.6
                 },
                 {
-                    label: 'Jumlah Kelas',
-                    data: {!! json_encode($kelasPerTingkat) !!},
-                    backgroundColor: '#F59E0B',
+                    label: 'Perempuan',
+                    data: {!! json_encode($siswaPerempuanPerTingkat) !!},
+                    backgroundColor: '#EC4899',
                     borderRadius: 4,
                     barPercentage: 0.55,
                     categoryPercentage: 0.6
@@ -498,14 +505,21 @@ document.addEventListener('DOMContentLoaded', function () {
                     titleFont: { size: 12, family: "'Plus Jakarta Sans', sans-serif" },
                     bodyFont: { size: 12, family: "'Plus Jakarta Sans', sans-serif" },
                     cornerRadius: 8,
-                    padding: 8
+                    padding: 8,
+                    callbacks: {
+                        label: function(context) {
+                            const label = context.dataset.label || '';
+                            const val = context.parsed.y || 0;
+                            return ` ${label}: ${val} Siswa`;
+                        }
+                    }
                 }
             },
             scales: {
                 y: {
                     beginAtZero: true,
                     ticks: {
-                        stepSize: 1,
+                        precision: 0,
                         color: '#94A3B8',
                         font: {
                             size: 11,

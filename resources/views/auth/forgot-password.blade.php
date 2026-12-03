@@ -4,6 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lupa Kata Sandi - LearnPoint SMP</title>
+    <link rel="shortcut icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="icon" type="image/png" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
+    <link rel="apple-touch-icon" href="{{ asset('images/logo_web_learnpoint_white.png') }}?v=2">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -106,9 +109,7 @@
     <!-- Top Header Bar -->
     <header class="w-full relative z-10 px-5 sm:px-10 py-4 sm:py-5 flex items-center justify-between">
         <a href="{{ route('login') }}" class="flex items-center gap-2.5 bg-white/85 backdrop-blur-md pl-2 pr-3.5 py-1.5 rounded-2xl border border-primary/10 shadow-[0_4px_16px_-4px_rgba(67,67,238,0.10)] hover:bg-white transition">
-            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-primary-container text-white flex items-center justify-center shadow-md shadow-primary/25">
-                <span class="material-symbols-outlined text-[20px]">school</span>
-            </div>
+            <img src="{{ asset('images/logo_web_learnpoint.png') }}" alt="Logo LearnPoint" class="w-9 h-9 rounded-full object-contain shrink-0 shadow-sm">
             <div class="flex flex-col">
                 <span class="font-bold text-[15px] tracking-tight text-on-surface leading-tight">LearnPoint</span>
                 <span class="text-[10px] font-semibold uppercase tracking-wider text-primary">Portal Belajar SMP</span>
