@@ -364,6 +364,30 @@
                         @endif
                     </div>
                 </div>
+
+                @if($siswa->waliMurid?->user)
+                    <div class="mt-3 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-xs space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Akun Mobile Wali Murid (Monitoring Nilai)</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                {{ $siswa->waliMurid->siswas->count() }} Anak Terhubung
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-slate-500 block">Username Login</span>
+                                <span class="font-bold text-slate-900">{{ $siswa->waliMurid->user->username }}</span>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-slate-500 block">Email Akun</span>
+                                <span class="font-bold text-slate-900 break-all">{{ $siswa->waliMurid->user->email }}</span>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-emerald-800/80">
+                            Password default: <strong class="font-mono">{{ \App\Models\User::defaultPasswordForRole('wali_murid') }}</strong> (hanya dapat masuk melalui aplikasi mobile).
+                        </p>
+                    </div>
+                @endif
             </div>
 
             <!-- Card: Akun Portal E-Learning -->

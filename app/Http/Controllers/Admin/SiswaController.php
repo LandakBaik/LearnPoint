@@ -199,13 +199,22 @@ class SiswaController extends Controller
         $statusSiswa = $validated['status'] ?? 'aktif';
         $activePeriod = AcademicPeriod::current();
 
-        DB::transaction(function () use ($validated, $statusSiswa, $activePeriod, $autoEmail) {
+        $createdWaliAccount = null;
+
+        DB::transaction(function () use ($validated, $statusSiswa, $activePeriod, $autoEmail, &$createdWaliAccount) {
             $wali = ! empty($validated['wali_murid_id'])
                 ? WaliMurid::lockForUpdate()->findOrFail($validated['wali_murid_id'])
                 : WaliMurid::firstOrCreate(
                     ['nomor_hp' => $validated['wali_baru_nomor_hp']],
                     ['nama' => $validated['wali_baru_nama']]
                 );
+
+            $hadWaliUser = $wali->user()->exists();
+            $waliUser = $wali->ensureUserAccount();
+            if (! $hadWaliUser) {
+                $createdWaliAccount = $waliUser;
+            }
+
             $siswa = Siswa::create([
                 'nama_siswa' => $validated['nama_siswa'],
                 'nis' => $validated['nis'],
@@ -239,7 +248,12 @@ class SiswaController extends Controller
             ]);
         });
 
-        return redirect()->route('siswa.index')->with('success', 'Data siswa dan akun pengguna berhasil ditambahkan secara otomatis!');
+        $successMessage = 'Data siswa dan akun pengguna berhasil ditambahkan secara otomatis!';
+        if ($createdWaliAccount) {
+            $successMessage .= ' Akun Mobile Wali Murid dibuat otomatis (Username: ' . $createdWaliAccount->username . ', Password default: ' . User::defaultPasswordForRole('wali_murid') . ').';
+        }
+
+        return redirect()->route('siswa.index')->with('success', $successMessage);
     }
 
     /**
@@ -247,7 +261,7 @@ class SiswaController extends Controller
      */
     public function show(Siswa $siswa)
     {
-        $siswa->load(['kelas.guru', 'user', 'waliMurid', 'anggotaKelases.kelas', 'anggotaKelases.academicPeriod']);
+        $siswa->load(['kelas.guru', 'user', 'waliMurid.user', 'waliMurid.siswas', 'anggotaKelases.kelas', 'anggotaKelases.academicPeriod']);
 
         return view('admin.kelola_siswa.show', compact('siswa'));
     }
@@ -359,6 +373,7 @@ class SiswaController extends Controller
                     ['nomor_hp' => $validated['wali_baru_nomor_hp']],
                     ['nama' => $validated['wali_baru_nama']]
                 );
+            $wali->ensureUserAccount();
             $updatePayload['wali_murid_id'] = $wali->id;
             $updatePayload['angkatan'] = (int) $validated['angkatan'];
             unset($updatePayload['wali_baru_nama'], $updatePayload['wali_baru_nomor_hp']);
@@ -743,6 +758,7 @@ class SiswaController extends Controller
                     ['nomor_hp' => $data['nohp_wali']],
                     ['nama' => $data['wali_murid']]
                 );
+                $wali->ensureUserAccount();
                 $siswaData = array_diff_key($data, ['kelas_id' => true, 'wali_murid' => true, 'nohp_wali' => true]);
                 $siswaData['wali_murid_id'] = $wali->id;
                 $siswa = Siswa::create($siswaData);

@@ -52,6 +52,10 @@ class ProfileController extends Controller
             ];
         }
 
+        if ($user->isWaliMurid() && $user->waliMurid) {
+            $user->waliMurid->load(['siswas.kelas']);
+        }
+
         return $this->successResponse([
             'user' => [
                 'id' => $user->id,
@@ -61,7 +65,9 @@ class ProfileController extends Controller
                 'role' => $user->role,
                 'status' => $user->status,
             ],
-            'detail' => $user->isSiswa() ? $user->siswa : null,
+            'detail' => $user->isSiswa()
+                ? $user->siswa
+                : ($user->isWaliMurid() ? $user->waliMurid : null),
             'google_email_policy' => $googleEmailPolicy,
         ]);
     }
