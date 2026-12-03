@@ -96,6 +96,12 @@ class SiswaSeeder extends Seeder
                     Inventory::initializeDefaultInventory($siswa);
                 }
             }
+
+            // Bersihkan data wali murid hasil seed lama yang tidak lagi memiliki siswa tertaut
+            \App\Models\WaliMurid::query()
+                ->where('nomor_hp', 'like', '081234%')
+                ->doesntHave('siswas')
+                ->delete();
         });
     }
 

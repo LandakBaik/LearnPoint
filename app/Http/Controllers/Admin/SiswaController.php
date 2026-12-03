@@ -106,7 +106,7 @@ class SiswaController extends Controller
     {
         $kelases = Kelas::all();
 
-        $waliMurids = WaliMurid::orderBy('nama')->get(['id', 'nama', 'nomor_hp']);
+        $waliMurids = WaliMurid::withCount('siswas')->orderBy('nama')->get(['id', 'nama', 'nomor_hp']);
 
         return view('admin.kelola_siswa.create', compact('kelases', 'waliMurids'));
     }
@@ -210,8 +210,8 @@ class SiswaController extends Controller
                 'nama_siswa' => $validated['nama_siswa'],
                 'nis' => $validated['nis'],
                 'angkatan' => (int) $validated['angkatan'],
-                'alamat' => $validated['alamat'],
-                'tanggal_lahir' => $validated['tanggal_lahir'],
+                'alamat' => $validated['alamat'] ?? null,
+                'tanggal_lahir' => $validated['tanggal_lahir'] ?? null,
                 'jenis_kelamin' => $validated['jenis_kelamin'],
                 'agama' => $validated['agama'] ?? null,
                 'wali_murid_id' => $wali->id,
@@ -259,7 +259,7 @@ class SiswaController extends Controller
     {
         $kelases = Kelas::all();
 
-        $waliMurids = WaliMurid::orderBy('nama')->get(['id', 'nama', 'nomor_hp']);
+        $waliMurids = WaliMurid::withCount('siswas')->orderBy('nama')->get(['id', 'nama', 'nomor_hp']);
 
         return view('admin.kelola_siswa.edit', compact('siswa', 'kelases', 'waliMurids'));
     }
