@@ -28,7 +28,7 @@ class RoleMiddleware
         }
 
         $user = Auth::user();
-        $user->loadMissing(['guru', 'siswa']);
+        $user->loadMissing(['guru', 'siswa', 'waliMurid']);
 
         if ($blockMessage = $user->getAccessBlockMessage()) {
             if ($request->expectsJson() || $request->is('api/*')) {

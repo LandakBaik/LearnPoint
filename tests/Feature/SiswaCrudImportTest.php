@@ -287,4 +287,73 @@ class SiswaCrudImportTest extends TestCase
         $storeInvalid->assertSessionHasErrors(['angkatan', 'wali_baru_nomor_hp']);
         $this->assertDatabaseMissing('siswas', ['nis' => '20249002']);
     }
+
+    public function test_existing_wali_murid_can_be_linked_to_multiple_students_and_new_wali_requires_fields(): void
+    {
+        $operator = $this->operator();
+
+        // 1. Halaman create merender selector wali murid searchable
+        $createPage = $this->actingAs($operator)->get(route('siswa.create'));
+        $createPage->assertOk();
+        $createPage->assertSee('Tambah Wali Murid Baru');
+        $createPage->assertSee('Cari nama atau nomor HP wali murid');
+
+        // 2. Opsi wali baru (wali_murid_id kosong) wajib mengisi nama & nomor HP wali baru
+        $emptyNewWali = $this->actingAs($operator)->post(route('siswa.store'), [
+            'nama_siswa' => 'Siswa Wali Kosong',
+            'nis' => '20249100',
+            'angkatan' => 2026,
+            'jenis_kelamin' => 'L',
+            'wali_murid_id' => '',
+            'wali_baru_nama' => '',
+            'wali_baru_nomor_hp' => '',
+        ]);
+        $emptyNewWali->assertSessionHasErrors(['wali_baru_nama', 'wali_baru_nomor_hp']);
+
+        // 3. Membuat siswa pertama dengan wali murid baru langsung membuat & menautkan wali
+        $createFirst = $this->actingAs($operator)->post(route('siswa.store'), [
+            'nama_siswa' => 'Anak Pertama',
+            'nis' => '20249101',
+            'angkatan' => 2026,
+            'jenis_kelamin' => 'L',
+            'wali_murid_id' => '',
+            'wali_baru_nama' => 'Bambang Wijaya',
+            'wali_baru_nomor_hp' => '081299887766',
+        ]);
+        $createFirst->assertRedirect(route('siswa.index'));
+
+        $wali = \App\Models\WaliMurid::where('nomor_hp', '081299887766')->firstOrFail();
+        $this->assertSame('Bambang Wijaya', $wali->nama);
+        $anakPertama = Siswa::where('nis', '20249101')->firstOrFail();
+        $this->assertSame($wali->id, $anakPertama->wali_murid_id);
+
+        // 4. Membuat siswa kedua dengan memilih wali yang sudah ada (tanpa mengisi form wali baru)
+        $createSecond = $this->actingAs($operator)->post(route('siswa.store'), [
+            'nama_siswa' => 'Anak Kedua',
+            'nis' => '20249102',
+            'angkatan' => 2026,
+            'jenis_kelamin' => 'P',
+            'wali_murid_id' => $wali->id,
+        ]);
+        $createSecond->assertRedirect(route('siswa.index'));
+
+        $anakKedua = Siswa::where('nis', '20249102')->firstOrFail();
+        $this->assertSame($wali->id, $anakKedua->wali_murid_id);
+        $this->assertSame(2, $wali->siswas()->count());
+    }
+
+    public function test_wali_murid_seeder_generates_unique_names_and_supports_multiple_children(): void
+    {
+        $this->seed(\Database\Seeders\WaliMuridSeeder::class);
+        $this->seed(\Database\Seeders\SiswaSeeder::class);
+
+        $totalWali = \App\Models\WaliMurid::count();
+        $distinctNames = \App\Models\WaliMurid::distinct('nama')->count('nama');
+
+        $this->assertGreaterThan(0, $totalWali);
+        $this->assertSame($totalWali, $distinctNames, 'Tidak boleh ada nama wali murid yang duplikat dari seeder.');
+
+        $multiChildWaliCount = \App\Models\WaliMurid::has('siswas', '>=', 2)->count();
+        $this->assertGreaterThan(0, $multiChildWaliCount, 'Seeder harus memiliki contoh wali murid dengan lebih dari 1 anak.');
+    }
 }
