@@ -168,6 +168,7 @@ class Materi extends Model
                     'resource_type'  => 'materi',
                     'resource_id'    => $mapelId,
                     'mapel_id'       => $mapelId,
+                    'materi_id'      => $this->id,
                     'id_grub_materi' => (string) $this->id,
                 ],
                 $mapel?->target_agama
