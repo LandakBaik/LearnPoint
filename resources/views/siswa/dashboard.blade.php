@@ -754,9 +754,9 @@
         </div>
 
         <!-- Bottom Split Section: Chart & Subject Score List -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 items-stretch">
             <!-- Left: Perkembangan Nilai Line Chart -->
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-100 p-5 md:p-6 flex flex-col justify-between shadow-[0_2px_8px_rgba(0,0,0,0.02)]" data-purpose="progression-chart">
+            <div class="lg:col-span-7 lg:h-[400px] bg-white rounded-2xl border border-slate-100 p-5 md:p-6 flex flex-col shadow-[0_2px_8px_rgba(0,0,0,0.02)]" data-purpose="progression-chart">
                 <!-- Chart Header & Legends -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-50 gap-3">
                     <div>
@@ -804,7 +804,7 @@
                 </div>
 
                 <!-- Line Chart SVG Graphic -->
-                <div class="relative w-full pt-2 pb-2" @mouseleave="hoveredMonthIdx = null">
+                <div class="relative w-full pt-2 pb-1 flex-1 flex items-center" @mouseleave="hoveredMonthIdx = null">
                     <svg class="w-full h-56 overflow-visible text-xs select-none" viewBox="0 0 540 220">
                         <!-- Horizontal Grid Lines -->
                         <g stroke="#F1F5F9" stroke-width="1">
@@ -904,14 +904,14 @@
             </div>
 
             <!-- Right: Nilai per Mata Pelajaran List -->
-            <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-100 p-5 md:p-6 flex flex-col justify-between shadow-[0_2px_8px_rgba(0,0,0,0.02)]" data-purpose="subject-scores-list">
-                <div class="flex items-center justify-between pb-3 border-b border-slate-50">
+            <div class="lg:col-span-5 lg:h-[400px] bg-white rounded-2xl border border-slate-100 p-5 md:p-6 flex flex-col overflow-hidden shadow-[0_2px_8px_rgba(0,0,0,0.02)]" data-purpose="subject-scores-list">
+                <div class="shrink-0 flex items-center justify-between pb-3 border-b border-slate-50">
                     <h3 class="text-base font-bold text-slate-900">Nilai per Mata Pelajaran</h3>
                     <span class="text-xs text-slate-400 font-medium">Semester {{ $statSemesterLabel }}</span>
                 </div>
-                <div class="divide-y divide-slate-50 mt-1 flex-1">
+                <div class="divide-y divide-slate-50 mt-1 flex-1 min-h-0 max-h-[340px] lg:max-h-none overflow-y-auto pr-1 [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent]">
                     @forelse($listNilaiMapel as $mapelNilai)
-                        <a href="{{ route('siswa.mapel.show', $mapelNilai['id']) }}" class="py-3 flex items-center justify-between gap-3 hover:bg-slate-50 rounded-xl px-2.5 -mx-2.5 transition-colors group">
+                        <a href="{{ route('siswa.mapel.show', $mapelNilai['id']) }}" class="py-3 flex items-center justify-between gap-3 hover:bg-slate-50 rounded-xl px-2 transition-colors group">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs text-white shadow-sm shrink-0"
                                      style="background-color: {{ $mapelNilai['color'] }};">

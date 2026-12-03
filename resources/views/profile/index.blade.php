@@ -138,6 +138,11 @@
                         </span>
                     </div>
 
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl bg-slate-50/70 border border-slate-100">
+                        <span class="text-xs font-semibold text-slate-400">Agama</span>
+                        <span class="font-semibold text-slate-800 mt-1 sm:mt-0">{{ $siswa->agama ?? '-' }}</span>
+                    </div>
+
                     <div class="flex flex-col p-3.5 rounded-2xl bg-slate-50/70 border border-slate-100">
                         <span class="text-xs font-semibold text-slate-400 mb-1">Alamat Domisili</span>
                         <span class="font-medium text-slate-800">{{ $siswa->alamat ?? '-' }}</span>
@@ -171,6 +176,11 @@
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl bg-slate-50/70 border border-slate-100">
                         <span class="text-xs font-semibold text-slate-400">Tahun Ajaran / Semester</span>
                         <span class="font-semibold text-slate-800 mt-1 sm:mt-0">{{ $tahunAjaran }} • {{ $semester }}</span>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl bg-slate-50/70 border border-slate-100">
+                        <span class="text-xs font-semibold text-slate-400">Angkatan (Tahun Masuk)</span>
+                        <span class="font-semibold text-slate-800 mt-1 sm:mt-0">{{ $siswa->angkatan ?? '-' }}</span>
                     </div>
 
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl bg-slate-50/70 border border-slate-100">
