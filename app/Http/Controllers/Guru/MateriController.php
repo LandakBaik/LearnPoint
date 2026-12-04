@@ -155,14 +155,35 @@ class MateriController extends Controller
 
         $materis = $materisQuery->get();
 
-        // Hitung statistik keseluruhan milik guru pada periode aktif (selaras dengan kartu statistik Ujian)
-        $baseStatsQuery = Materi::query()->where($materiOwnedScope);
+        // Hitung statistik keseluruhan & jumlah materi per mapel milik guru pada periode aktif
+        $allOwnedMateris = Materi::query()
+            ->where($materiOwnedScope)
+            ->with([
+                'guruMapel:id,mapel_id',
+                'pengampuKelases' => fn ($pk) => $pk->currentPeriod()->with('guruMapel:id,mapel_id'),
+            ])
+            ->get(['id', 'guru_mapel_id', 'status']);
+
+        $totalSemuaMateri = $allOwnedMateris->count();
+
+        $mapelMateriCounts = collect();
+        foreach ($allOwnedMateris as $item) {
+            $itemMapelIds = collect([$item->guruMapel?->mapel_id])
+                ->merge($item->pengampuKelases->map(fn ($pk) => $pk->guruMapel?->mapel_id))
+                ->filter()
+                ->unique();
+
+            foreach ($itemMapelIds as $itemMapelId) {
+                $key = (string) $itemMapelId;
+                $mapelMateriCounts[$key] = ($mapelMateriCounts[$key] ?? 0) + 1;
+            }
+        }
 
         $stats = [
-            'total'     => (clone $baseStatsQuery)->count(),
-            'published' => (clone $baseStatsQuery)->where('status', 'published')->count(),
-            'scheduled' => (clone $baseStatsQuery)->where('status', 'scheduled')->count(),
-            'draft'     => (clone $baseStatsQuery)->where('status', 'draft')->count(),
+            'total'     => $totalSemuaMateri,
+            'published' => $allOwnedMateris->where('status', 'published')->count(),
+            'scheduled' => $allOwnedMateris->where('status', 'scheduled')->count(),
+            'draft'     => $allOwnedMateris->where('status', 'draft')->count(),
         ];
 
         // Bentuk koleksi grup untuk kompatibilitas struktur view
@@ -172,6 +193,8 @@ class MateriController extends Controller
             'materis',
             'materiGroups',
             'mapels',
+            'totalSemuaMateri',
+            'mapelMateriCounts',
             'tingkatanOptions',
             'kelasOptions',
             'filters',

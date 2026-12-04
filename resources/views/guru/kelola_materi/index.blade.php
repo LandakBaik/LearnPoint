@@ -12,6 +12,17 @@
         'scheduled' => $materis->where('status', 'scheduled')->count(),
         'draft' => $materis->where('status', 'draft')->count(),
     ];
+    $totalSemuaMateri = $totalSemuaMateri ?? $stats['total'];
+    $mapelMateriCounts = $mapelMateriCounts ?? collect();
+
+    $colorSchemes = [
+        ['active' => 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20 border-blue-600', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-blue-50/60 hover:border-blue-300 hover:text-blue-700', 'iconBg' => 'bg-blue-50 text-blue-600 border border-blue-100'],
+        ['active' => 'bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20 border-emerald-600', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-emerald-50/60 hover:border-emerald-300 hover:text-emerald-700', 'iconBg' => 'bg-emerald-50 text-emerald-600 border border-emerald-100'],
+        ['active' => 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20 border-amber-500', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-amber-50/60 hover:border-amber-300 hover:text-amber-700', 'iconBg' => 'bg-amber-50 text-amber-600 border border-amber-100'],
+        ['active' => 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20 border-indigo-600', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-indigo-50/60 hover:border-indigo-300 hover:text-indigo-700', 'iconBg' => 'bg-indigo-50 text-indigo-600 border border-indigo-100'],
+        ['active' => 'bg-gradient-to-br from-rose-600 to-pink-600 text-white shadow-md shadow-rose-500/20 border-rose-600', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-rose-50/60 hover:border-rose-300 hover:text-rose-700', 'iconBg' => 'bg-rose-50 text-rose-600 border border-rose-100'],
+        ['active' => 'bg-gradient-to-br from-sky-600 to-blue-600 text-white shadow-md shadow-sky-500/20 border-sky-600', 'inactive' => 'bg-white text-slate-700 border-slate-200/80 hover:bg-sky-50/60 hover:border-sky-300 hover:text-sky-700', 'iconBg' => 'bg-sky-50 text-sky-600 border border-sky-100'],
+    ];
 @endphp
 
 <div class="space-y-6 max-w-7xl mx-auto text-slate-900">
@@ -128,6 +139,59 @@
     </section>
 
     {{-- =========================================================
+        PILIH MATA PELAJARAN (GAYA CARD SEPERTI DAFTAR TUGAS)
+    ========================================================== --}}
+    <div class="space-y-3.5">
+        <div class="flex items-center justify-between px-1">
+            <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                Pilih Mata Pelajaran
+            </h3>
+            <span class="text-xs text-slate-400 font-medium">{{ $mapels->count() }} Mapel Diampu</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3">
+            <button type="button"
+                onclick="setMateriMapelFilter('')"
+                class="flex items-center gap-2.5 p-3.5 rounded-xl border transition-all cursor-pointer text-left text-xs shadow-sm {{ empty($selectedMapelId) ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200/80 hover:bg-slate-50 hover:border-slate-300' }}">
+                <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 {{ empty($selectedMapelId) ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600' }}">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                    </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p class="truncate font-bold leading-tight">Semua Mapel</p>
+                    <p class="text-[11px] mt-0.5 opacity-80">{{ $totalSemuaMateri }} materi</p>
+                </div>
+            </button>
+
+            @foreach($mapels as $index => $mapel)
+                @php
+                    $isSelected = (string) $selectedMapelId === (string) $mapel->id;
+                    $scheme = $colorSchemes[$index % count($colorSchemes)];
+                    $jumlahMateriMapel = $mapelMateriCounts->get((string) $mapel->id, 0);
+                @endphp
+
+                <button type="button"
+                    onclick="setMateriMapelFilter('{{ $mapel->id }}')"
+                    class="flex items-center gap-2.5 p-3.5 rounded-xl border transition-all cursor-pointer text-left text-xs shadow-sm {{ $isSelected ? $scheme['active'] : $scheme['inactive'] }}">
+                    <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 {{ $isSelected ? 'bg-white/20 text-white' : $scheme['iconBg'] }}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-bold leading-tight">{{ $mapel->nama_mapel }}</p>
+                        <p class="text-[11px] mt-0.5 opacity-80">{{ $jumlahMateriMapel }} materi</p>
+                    </div>
+                </button>
+            @endforeach
+        </div>
+    </div>
+
+    {{-- =========================================================
         KARTU UTAMA: FILTER BAR & TABEL MATERI (GAYA UJIAN & TUGAS)
     ========================================================== --}}
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow overflow-hidden">
@@ -161,9 +225,10 @@
                 </span>
             </div>
 
-            {{-- Form Filter Pencarian, Mapel, Tingkatan, Kelas, Urutan --}}
+            {{-- Form Filter Pencarian, Tingkatan, Kelas, Urutan --}}
             <form id="materiFilterForm" method="GET" action="{{ route('guru.materi') }}"
                 class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <input type="hidden" name="mapel_id" id="filter_mapel_id" value="{{ $selectedMapelId }}">
                 <input type="hidden" name="status" value="{{ $statusAktif }}">
 
                 {{-- Input Pencarian --}}
@@ -179,17 +244,6 @@
                 </div>
 
                 <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                    {{-- Dropdown Mapel --}}
-                    <select name="mapel_id" id="filter_mapel_id" onchange="onMapelChange()"
-                        class="h-10 px-3.5 rounded-xl border border-slate-200/80 bg-slate-50/60 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition cursor-pointer">
-                        <option value="">Semua Mata Pelajaran</option>
-                        @foreach($mapels as $mapel)
-                            <option value="{{ $mapel->id }}" @selected((string)$selectedMapelId === (string)$mapel->id)>
-                                {{ $mapel->nama_mapel }}
-                            </option>
-                        @endforeach
-                    </select>
-
                     {{-- Dropdown Tingkatan --}}
                     <select name="tingkatan" id="filter_tingkatan" onchange="onTingkatanChange()"
                         class="h-10 px-3.5 rounded-xl border border-slate-200/80 bg-slate-50/60 text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition cursor-pointer">
@@ -236,7 +290,8 @@
         </div>
 
         <script>
-            function onMapelChange() {
+            function setMateriMapelFilter(mapelId) {
+                document.getElementById('filter_mapel_id').value = mapelId;
                 document.getElementById('filter_tingkatan').value = '';
                 document.getElementById('filter_kelas_id').value = '';
                 document.getElementById('materiFilterForm').submit();
