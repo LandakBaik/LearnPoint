@@ -309,24 +309,23 @@ class DashboardController extends Controller
         $tugasTerbaru = null;
 
         if ($siswaId && $kelasId) {
-            $tugasTerbaru = Tugas::whereHas('pengampuKelas', function ($q) use ($kelasId, $siswa) {
-                $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa);
+            $tugasTerbaru = Tugas::where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', 'draft');
             })
+                ->whereNotNull('waktu_mulai')
+                ->where('waktu_mulai', '<=', now())
+                ->whereHas('pengampuKelas', function ($q) use ($kelasId, $siswa) {
+                    $q->currentPeriod()
+                        ->where('kelas_id', $kelasId)
+                        ->forSiswa($siswa);
+                })
                 ->whereDoesntHave('nilais', function ($q) use ($siswaId) {
                     $q->where('siswa_id', $siswaId);
                 })
                 ->where('deadline', '>=', now())
                 ->orderBy('deadline', 'asc')
                 ->first();
-
-            if (!$tugasTerbaru) {
-                $tugasTerbaru = Tugas::whereHas('pengampuKelas', fn($q) => $q->currentPeriod()->where('kelas_id', $kelasId)->forSiswa($siswa))
-                    ->whereDoesntHave('nilais', function ($q) use ($siswaId) {
-                        $q->where('siswa_id', $siswaId);
-                    })
-                    ->latest()
-                    ->first();
-            }
         }
 
         // Materi terbaru (hanya yang sudah terbit)
