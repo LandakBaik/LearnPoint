@@ -441,6 +441,10 @@
                 isLocked: {{ ($sesi->status ?? '') === 'terkunci' ? 'true' : 'false' }},
                 cooldownPelanggaran: false,
 
+                // Variabel Audio Peringatan (Web Audio API — tanpa file MP3)
+                audioCtx: null,
+                pendingAlarmType: null,
+
                 // Variabel Unlock Code
                 inputUnlockCode: '',
                 unlockError: '',
@@ -452,10 +456,73 @@
 
                 init() {
                     this.isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+
+                    // Buka kunci AudioContext pada interaksi pertama siswa (aturan autoplay browser)
+                    const unlockAudio = () => this.siapkanAudio();
+                    document.addEventListener('pointerdown', unlockAudio, { once: true });
+                    document.addEventListener('keydown', unlockAudio, { once: true });
+
                     this.pasangListenerFullscreen();
                     this.pasangDeteksiKecurangan();
                     this.mulaiHeartbeatSesi();
                     this.initTimer();
+                },
+
+                siapkanAudio() {
+                    try {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return null;
+                        if (!this.audioCtx) {
+                            this.audioCtx = new AudioCtx();
+                        }
+                        if (this.audioCtx.state === 'suspended') {
+                            this.audioCtx.resume();
+                        }
+                        return this.audioCtx;
+                    } catch (e) {
+                        return null;
+                    }
+                },
+
+                bunyikanAlarm(tipe = 'warning') {
+                    // Jika tab sedang tersembunyi, simpan agar langsung berbunyi saat siswa kembali melihat modal
+                    if (document.hidden) {
+                        this.pendingAlarmType = tipe;
+                    }
+
+                    const ctx = this.siapkanAudio();
+                    if (!ctx) return;
+
+                    const pola = tipe === 'locked'
+                        ? [
+                            { freq: 1100, start: 0.00, dur: 0.22, gain: 0.45 },
+                            { freq: 820,  start: 0.30, dur: 0.22, gain: 0.45 },
+                            { freq: 1100, start: 0.60, dur: 0.35, gain: 0.50 },
+                        ]
+                        : [
+                            { freq: 1050, start: 0.00, dur: 0.14, gain: 0.38 },
+                            { freq: 1050, start: 0.22, dur: 0.14, gain: 0.38 },
+                        ];
+
+                    const baseTime = ctx.currentTime + 0.02;
+
+                    pola.forEach(nada => {
+                        const osc = ctx.createOscillator();
+                        const gainNode = ctx.createGain();
+
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(nada.freq, baseTime + nada.start);
+
+                        gainNode.gain.setValueAtTime(0.001, baseTime + nada.start);
+                        gainNode.gain.exponentialRampToValueAtTime(nada.gain, baseTime + nada.start + 0.015);
+                        gainNode.gain.exponentialRampToValueAtTime(0.001, baseTime + nada.start + nada.dur);
+
+                        osc.connect(gainNode);
+                        gainNode.connect(ctx.destination);
+
+                        osc.start(baseTime + nada.start);
+                        osc.stop(baseTime + nada.start + nada.dur + 0.02);
+                    });
                 },
 
                 // ==========================================
@@ -480,6 +547,7 @@
                 // MANAJEMEN MODE FULLSCREEN
                 // ==========================================
                 masukFullscreen() {
+                    this.siapkanAudio();
                     const el = document.documentElement;
                     if (el.requestFullscreen) {
                         el.requestFullscreen().catch(err => console.error(err));
@@ -630,7 +698,15 @@
                                 return;
                             }
 
+                            if (data.sisa_detik !== undefined && data.sisa_detik !== null) {
+                                const serverDetik = Math.max(0, Math.floor(Number(data.sisa_detik) || 0));
+                                if (Math.abs(this.sisaDetik - serverDetik) > 1) {
+                                    this.sisaDetik = serverDetik;
+                                }
+                            }
+
                             if (data.is_timeout) {
+                                this.sisaDetik = 0;
                                 this.eksekusiSubmitOtomatis(
                                     'Waktu sesi ujian telah berakhir! Jawaban Anda otomatis dikumpulkan.');
                                 return;
@@ -639,6 +715,7 @@
                             if (data.status === 'terkunci' && !this.isLocked) {
                                 this.isLocked = true;
                                 this.showWarningModal = false;
+                                this.bunyikanAlarm('locked');
                             }
 
                             if (data.status === 'sedang_mengerjakan' && this.isLocked) {
@@ -766,6 +843,10 @@
                     document.addEventListener('visibilitychange', () => {
                         if (document.hidden && !this.isLocked && this.hasStartedFullscreen) {
                             this.kirimPelanggaran('Pindah tab atau meminimalkan browser');
+                        } else if (!document.hidden && this.pendingAlarmType) {
+                            const tipe = this.pendingAlarmType;
+                            this.pendingAlarmType = null;
+                            this.bunyikanAlarm(tipe);
                         }
                     });
 
@@ -806,8 +887,10 @@
                             if (data.is_locked) {
                                 this.isLocked = true;
                                 this.showWarningModal = false;
+                                this.bunyikanAlarm('locked');
                             } else {
                                 this.showWarningModal = true;
+                                this.bunyikanAlarm('warning');
                             }
                         }
                     } catch (e) {
