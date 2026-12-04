@@ -140,7 +140,7 @@ return md5(json_encode([
                 </div>
             </div>
             <p class="mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-400 truncate">
-                Belum melewati deadline
+                Sudah dimulai dan deadline masih lebih dari 24 jam
             </p>
         </a>
 
@@ -326,15 +326,17 @@ return md5(json_encode([
                     <div class="flex items-center gap-2 overflow-x-auto pb-1">
                         @foreach([
                         'semua' => 'Semua Tugas',
+                        'draft' => 'Draft',
                         'aktif' => 'Tugas Aktif',
                         'perlu_dinilai' => 'Perlu Dinilai',
-                        'deadline_terdekat' => 'Deadline < 24 Jam', 'selesai'=> 'Riwayat / Selesai',
-                            ] as $statusKey => $statusLabel)
-                            <a href="{{ $statusUrl($statusKey) }}"
-                                class="whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition {{ $selectedStatus === $statusKey ? 'bg-blue-700 text-white shadow-2xs' : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700' }}">
-                                {{ $statusLabel }}
-                            </a>
-                            @endforeach
+                        'deadline_terdekat' => 'Segera Berakhir',
+                        'selesai' => 'Riwayat / Selesai',
+                        ] as $statusKey => $statusLabel)
+                        <a href="{{ $statusUrl($statusKey) }}"
+                            class="whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition {{ $selectedStatus === $statusKey ? 'bg-blue-700 text-white shadow-2xs' : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-700' }}">
+                            {{ $statusLabel }}
+                        </a>
+                        @endforeach
                     </div>
 
                     <div class="flex items-center gap-2 shrink-0">
@@ -351,7 +353,7 @@ return md5(json_encode([
                             title="Reset Filter"
                             class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
                             </svg>
                             Reset
                         </a>
@@ -367,7 +369,7 @@ return md5(json_encode([
             <table class="w-full min-w-[850px] border-collapse text-left">
                 <thead>
                     <tr class="bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200/60">
-                        <th class="py-3.5 pl-6 pr-4 w-[32%]">Tugas</th>
+                        <th class="py-3.5 pl-6 pr-4 w-[32%]">Judul Tugas</th>
                         <th class="py-3.5 px-4 whitespace-nowrap">Pengumpulan</th>
                         <th class="py-3.5 px-4 whitespace-nowrap">Mata Pelajaran</th>
                         <th class="py-3.5 px-4">Kelas</th>
@@ -391,18 +393,39 @@ return md5(json_encode([
                     ? \Carbon\Carbon::parse($tugas->deadline)
                     : null;
 
-                    $isDeadlineSoon = $deadlineCarbon
-                    && $deadlineCarbon->isFuture()
-                    && $deadlineCarbon->lessThanOrEqualTo(now()->addHours(24));
+                    $waktuMulaiCarbon = $tugas->waktu_mulai
+                    ? \Carbon\Carbon::parse($tugas->waktu_mulai)
+                    : null;
 
-                    $isDeadlinePassed = $deadlineCarbon && $deadlineCarbon->isPast();
+                    $isDraft = ($tugas->status ?? 'published') === 'draft';
+
+                    $isNotStarted = !$isDraft
+                    && $waktuMulaiCarbon
+                    && $waktuMulaiCarbon->isFuture();
+
+                    $isDeadlineSoon = !$isDraft
+                    && !$isNotStarted
+                    && $deadlineCarbon
+                    && $deadlineCarbon->isFuture()
+                    && $deadlineCarbon->lessThanOrEqualTo(now()->copy()->addHours(24));
+
+                    $isDeadlinePassed = !$isDraft
+                    && !$isNotStarted
+                    && $deadlineCarbon
+                    && $deadlineCarbon->isPast();
+
+                    $isActive = !$isDraft
+                    && !$isNotStarted
+                    && $deadlineCarbon
+                    && $deadlineCarbon->isFuture()
+                    && $deadlineCarbon->greaterThan(now()->copy()->addHours(24));
 
                     $modalId = 'kelas-modal-' . $tugas->id;
                     @endphp
 
                     <tr class="group transition-colors hover:bg-slate-50/60">
 
-                        {{-- Tugas dan Status --}}
+                        {{-- Judul Tugas dan Status --}}
                         <td class="py-4 pl-6 pr-4 align-middle min-w-[260px]">
                             <div class="min-w-0">
                                 <div class="flex flex-wrap items-center gap-2">
@@ -410,7 +433,17 @@ return md5(json_encode([
                                         {{ $tugas->judul }}
                                     </h3>
 
-                                    @if($isDeadlinePassed)
+                                    @if($isDraft)
+                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                                        Draft
+                                    </span>
+                                    @elseif($isNotStarted)
+                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                        Belum Dimulai
+                                    </span>
+                                    @elseif($isDeadlinePassed)
                                     <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
                                         <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                                         Terlewati
@@ -420,20 +453,27 @@ return md5(json_encode([
                                         <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                                         Segera Berakhir
                                     </span>
-                                    @elseif($deadlineCarbon)
+                                    @elseif($isActive)
                                     <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                         Aktif
                                     </span>
                                     @else
-                                    <span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
-                                        Tanpa Deadline
+                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                        Aktif
                                     </span>
                                     @endif
                                 </div>
 
                                 <p class="mt-1 text-[11px] text-slate-400">
+                                    @if($isDraft)
+                                    Belum diterbitkan
+                                    @elseif($isNotStarted)
+                                    Dimulai {{ $waktuMulaiCarbon->locale('id')->translatedFormat('d M Y, H:i') }} WIB
+                                    @else
                                     {{ $deadlineCarbon ? $deadlineCarbon->locale('id')->translatedFormat('d M Y, H:i') . ' WIB' : 'Tidak ada batas waktu' }}
+                                    @endif
                                 </p>
 
                                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -660,8 +700,8 @@ return md5(json_encode([
 
             <p class="mt-1 text-sm leading-relaxed text-slate-500 max-w-sm mx-auto">
                 {{ $hasActiveFilter
-                        ? 'Tidak ada tugas yang sesuai dengan pencarian atau filter yang dipilih. Coba ubah atau reset filter.'
-                        : 'Belum ada tugas yang diterbitkan. Buat tugas untuk mulai memberikan penugasan kepada siswa.' }}
+                    ? 'Tidak ada tugas yang sesuai dengan pencarian atau filter yang dipilih. Coba ubah atau reset filter.'
+                    : 'Belum ada tugas yang diterbitkan. Buat tugas untuk mulai memberikan penugasan kepada siswa.' }}
             </p>
 
             @if($hasActiveFilter)
