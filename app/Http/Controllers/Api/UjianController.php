@@ -875,7 +875,7 @@ class UjianController extends Controller
             if (!$sudahSelesai) {
                 $durasiMenit = (int) ($ujianSiswa?->durasi_menit ?? 60);
                 $waktuAwalSesi = $ujianSiswa?->waktu_mulai_sesi ?? $ujianSiswa?->waktu_mulai ?? $sesi->waktu_mulai ?? now();
-                $batasAkhirSesi = Carbon::parse($waktuAwalSesi)->addMinutes($durasiMenit);
+                $batasAkhirSesi = $this->hitungBatasAkhirSesi($ujianSiswa, $sesi ?? null);
                 $sisaDetik = max(0, (int) now()->diffInSeconds($batasAkhirSesi, false));
             }
 
@@ -2195,7 +2195,7 @@ class UjianController extends Controller
         }
 
         $waktuMulaiSesi = Carbon::parse($ujian->waktu_mulai_sesi ?? $ujian->waktu_mulai ?? now());
-        $batasAkhirSesi = $waktuMulaiSesi->copy()->addMinutes((int) $ujian->durasi_menit);
+        $batasAkhirSesi = $this->hitungBatasAkhirSesi($ujian, $sesi ?? null);
 
         if (now()->lt($waktuMulaiSesi)) {
             return $this->errorResponse("Sesi {$nomorSesiKelas} belum dimulai. Jadwal sesi Anda dibuka pada pukul " . $waktuMulaiSesi->format('H:i') . " WIB.", 422);
@@ -2273,7 +2273,7 @@ class UjianController extends Controller
         }
 
         $waktuMulaiSesi = Carbon::parse($ujian->waktu_mulai_sesi ?? $ujian->waktu_mulai ?? $sesi->waktu_mulai ?? now());
-        $batasAkhirSesi = $waktuMulaiSesi->copy()->addMinutes((int) $ujian->durasi_menit);
+        $batasAkhirSesi = $this->hitungBatasAkhirSesi($ujian, $sesi ?? null);
         $sisaDetik = max(0, (int) now()->diffInSeconds($batasAkhirSesi, false));
 
         $soalsRaw = $ujian->soals()->orderBy('urutan', 'asc')->orderBy('id', 'asc')->get()->values();
@@ -2471,7 +2471,7 @@ class UjianController extends Controller
         }
 
         $waktuMulaiSesi = Carbon::parse($ujian->waktu_mulai_sesi ?? $ujian->waktu_mulai ?? $sesi->waktu_mulai ?? now());
-        $batasAkhirSesi = $waktuMulaiSesi->copy()->addMinutes((int) $ujian->durasi_menit);
+       $batasAkhirSesi = $this->hitungBatasAkhirSesi($ujian, $sesi ?? null);
         $sisaDetik = max(0, (int) now()->diffInSeconds($batasAkhirSesi, false));
 
         return $this->successResponse([
@@ -2954,4 +2954,21 @@ class UjianController extends Controller
             ->values()
             ->all();
     }
+
+    private function hitungBatasAkhirSesi(Ujian $ujian, ?SeleksiUjian $sesi = null): Carbon
+    {
+        $waktuMulaiSesi = Carbon::parse($ujian->waktu_mulai_sesi ?? $ujian->waktu_mulai ?? $sesi?->waktu_mulai ?? now());
+        $batasAkhirSesi = $waktuMulaiSesi->copy()->addMinutes((int) ($ujian->durasi_menit ?? 60));
+
+        if ($ujian->deadline) {
+            $deadline = Carbon::parse($ujian->deadline);
+            if ($deadline->lt($batasAkhirSesi)) {
+                return $deadline;
+            }
+        }
+
+        return $batasAkhirSesi;
+    }
+
+
 }
