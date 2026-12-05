@@ -9,7 +9,7 @@
         font-family: 'Press Start 2P', monospace;
     }
 
-    /* Styling Animasi & Efek Genshin Impact Wish */
+    /* Styling Animasi & Efek Impact Wish */
     @keyframes starPulse {
         0%, 100% { opacity: 0.8; transform: scale(1); }
         50% { opacity: 1; transform: scale(1.08); filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.85)); }
@@ -115,7 +115,7 @@
 @section('content')
 <div x-data="genshinWishSystem()" class="space-y-6 pb-16 select-none">
 
-    {{-- 1. TOP HEADER & CURRENCY BAR (Genshin Style) --}}
+    {{-- 1. TOP HEADER & CURRENCY BAR (Gaming Style) --}}
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-3xl p-5 shadow-xl backdrop-blur-md">
         <div class="flex items-center gap-3.5">
             <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-yellow-400 text-white flex items-center justify-center text-xl shadow-lg shadow-amber-500/30 shrink-0">

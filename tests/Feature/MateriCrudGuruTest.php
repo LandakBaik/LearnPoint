@@ -225,4 +225,53 @@ class MateriCrudGuruTest extends TestCase
         $response2->assertSessionHasErrors('pengampu_kelas_ids');
         $this->assertDatabaseCount('materis', 1);
     }
+
+    public function test_guru_materi_index_renders_mapel_filter_cards_with_counts(): void
+    {
+        $data = $this->createGuruWithClasses();
+
+        $mapelIpa = Mapel::create(['nama_mapel' => 'IPA', 'kkm' => 75]);
+        $gmIpa = GuruMapel::create(['guru_id' => $data['guru']->id, 'mapel_id' => $mapelIpa->id]);
+        $pkIpa = PengampuKelas::create(['guru_mapel_id' => $gmIpa->id, 'kelas_id' => $data['kelasA']->id]);
+
+        $materiMtk = Materi::create([
+            'guru_id' => $data['guru']->id,
+            'guru_mapel_id' => $data['guruMapel']->id,
+            'tingkatan' => 7,
+            'judul' => 'Aljabar Bab 1',
+            'file_materi' => 'materi_files/aljabar.pdf',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+        $materiMtk->pengampuKelases()->sync([$data['pkA']->id]);
+
+        $materiIpa = Materi::create([
+            'guru_id' => $data['guru']->id,
+            'guru_mapel_id' => $gmIpa->id,
+            'tingkatan' => 7,
+            'judul' => 'Ekosistem Bab 1',
+            'file_materi' => 'materi_files/ekosistem.pdf',
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+        $materiIpa->pengampuKelases()->sync([$pkIpa->id]);
+
+        $responseAll = $this->actingAs($data['user'])->get(route('guru.materi'));
+        $responseAll->assertOk()
+            ->assertSee('Pilih Mata Pelajaran')
+            ->assertSee('2 Mapel Diampu')
+            ->assertSee('Semua Mapel')
+            ->assertSee('2 materi')
+            ->assertSee('1 materi')
+            ->assertSee("setMateriMapelFilter('{$data['mapel']->id}')", false)
+            ->assertSee("setMateriMapelFilter('{$mapelIpa->id}')", false)
+            ->assertSee('Aljabar Bab 1')
+            ->assertSee('Ekosistem Bab 1');
+
+        $responseFiltered = $this->actingAs($data['user'])->get(route('guru.materi', ['mapel_id' => $data['mapel']->id]));
+        $responseFiltered->assertOk()
+            ->assertSee('Aljabar Bab 1')
+            ->assertDontSee('Ekosistem Bab 1')
+            ->assertSee('2 materi');
+    }
 }
