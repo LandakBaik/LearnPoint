@@ -4,18 +4,12 @@
 
 @push('styles')
 <style>
-    /* Styling khusus pengerjaan kuis */
-    .option-card input[type="radio"]:checked + label {
-        border-color: #2563eb;
-        background-color: #eff6ff;
+    @keyframes pulse-urgent {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.03); }
     }
-    .option-card input[type="radio"]:checked + label .option-badge {
-        background-color: #2563eb;
-        color: #ffffff;
-        border-color: #2563eb;
-    }
-    .option-card input[type="radio"]:disabled + label {
-        cursor: not-allowed;
+    .timer-urgent {
+        animation: pulse-urgent 0.8s ease-in-out infinite;
     }
 </style>
 @endpush
@@ -37,79 +31,234 @@
     }
 @endphp
 
-<div x-data="quizPlayer()" x-init="initTimer(); initPowerBackend()" class="max-w-5xl mx-auto space-y-6 pb-12">
+<div x-data="quizPlayer()" x-init="initPlayer()" class="max-w-3xl mx-auto space-y-5 pb-12">
 
     {{-- Komponen Modal & Toast Power (Terpisah di Partial) --}}
     @include('siswa.kuis.partials.power-panel')
 
-    {{-- 1. Sticky Header Bar Pengerjaan --}}
-    <div class="sticky top-16 z-30 bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/90 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {{-- Info Kuis & Mapel --}}
-        <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center text-lg font-bold shadow-md shadow-blue-500/20 shrink-0">
-                <i class="fa-solid fa-gamepad"></i>
+    {{-- MODAL 1: KONFIRMASI SIAP MEMULAI KUIS (SEPERTI MOBILE) --}}
+    <div
+        x-show="showReadyModal"
+        x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center p-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="fixed inset-0 bg-slate-900/65 backdrop-blur-sm"></div>
+
+        <div
+            x-show="showReadyModal"
+            x-transition:enter="transition ease-out duration-200"
+            x-transition:enter-start="opacity-0 scale-95 translate-y-2"
+            x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+            class="relative w-full max-w-md bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-2xl z-10 text-center space-y-5"
+        >
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-blue-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-blue-500/25">
+                <i class="fa-solid fa-rocket"></i>
             </div>
-            <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h2 class="text-sm md:text-base font-extrabold text-slate-800 leading-tight truncate max-w-xs md:max-w-md">
-                        {{ $quiz->judul }}
-                    </h2>
-                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
-                        {{ $selectedArc ?? 'Mudah' }} • Level {{ $selectedLevel ?? 1 }}
-                    </span>
+
+            <div class="space-y-1.5">
+                <h2 class="text-xl font-black text-slate-900">Siap Memulai Kuis?</h2>
+                <p class="text-xs font-extrabold text-blue-600 uppercase tracking-wider">
+                    {{ $quiz->judul }} • {{ $selectedArc ?? 'Mudah' }} • Level {{ $selectedLevel ?? 1 }}
+                </p>
+                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
+                    Setiap soal memiliki batas waktu <strong>60 detik</strong> (hitung mundur). Kamu harus menjawab soal saat ini untuk lanjut ke soal berikutnya dan tidak dapat kembali ke soal sebelumnya.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                <div class="flex flex-col items-center justify-center gap-1 border-r border-slate-200 pr-2">
+                    <div class="flex items-center gap-1.5 text-blue-600">
+                        <i class="fa-solid fa-list-check text-sm"></i>
+                        <span class="text-[11px] font-bold text-slate-500 uppercase">Jumlah Soal</span>
+                    </div>
+                    <span class="text-lg font-black text-slate-900">{{ $soals->count() }} Soal</span>
                 </div>
-                <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
-                    <span class="font-semibold text-blue-600">{{ $quiz->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran' }}</span>
-                    <span>•</span>
-                    <span>Total <strong class="text-slate-700" x-text="totalQuestions"></strong> Soal pada Level Ini</span>
+                <div class="flex flex-col items-center justify-center gap-1 pl-2">
+                    <div class="flex items-center gap-1.5 text-amber-600">
+                        <i class="fa-solid fa-stopwatch text-sm"></i>
+                        <span class="text-[11px] font-bold text-slate-500 uppercase">Waktu / Soal</span>
+                    </div>
+                    <span class="text-lg font-black text-slate-900">60 Detik</span>
                 </div>
+            </div>
+
+            <div class="flex items-center gap-3 pt-1">
+                <a
+                    href="{{ route('siswa.kuis.show', $quiz->id) }}"
+                    class="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition text-center"
+                >
+                    Batal
+                </a>
+                <button
+                    type="button"
+                    @click="startQuiz()"
+                    class="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-md shadow-blue-500/25 transition cursor-pointer flex items-center justify-center gap-2"
+                >
+                    <span>Mulai!</span>
+                    <i class="fa-solid fa-play text-[11px]"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- MODAL 2: PERINGATAN TINGGALKAN KUIS (SEPERTI MOBILE) --}}
+    <div
+        x-show="showExitModal"
+        x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center p-4"
+        role="dialog"
+        aria-modal="true"
+    >
+        <div class="fixed inset-0 bg-slate-900/65 backdrop-blur-sm"></div>
+
+        <div
+            x-show="showExitModal"
+            x-transition:enter="transition ease-out duration-200"
+            x-transition:enter-start="opacity-0 scale-95 translate-y-2"
+            x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+            class="relative w-full max-w-md bg-white rounded-3xl border border-slate-200 p-6 sm:p-7 shadow-2xl z-10 text-center space-y-5"
+        >
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-rose-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-rose-500/25">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+
+            <div class="space-y-2">
+                <h2 class="text-xl font-black text-slate-900">Tinggalkan Kuis?</h2>
+                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed" x-show="unansweredCount() > 0">
+                    Kuis belum selesai! Masih ada <strong class="text-rose-600" x-text="unansweredCount()"></strong> soal yang belum terjawab.
+                    Jika kamu tetap keluar, permainan langsung berakhir dan semua sisa soal yang belum terjawab akan dianggap <strong>salah</strong>.
+                </p>
+                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed" x-show="unansweredCount() === 0">
+                    Kuis belum selesai! Jika kamu tetap keluar sekarang, permainan langsung berakhir dan skor dihitung dari jawaban yang sudah masuk.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-3 pt-1">
+                <button
+                    type="button"
+                    @click="forfeitAndSubmitQuiz()"
+                    class="flex-1 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-xs sm:text-sm transition cursor-pointer"
+                >
+                    Keluar &amp; Akhiri
+                </button>
+                <button
+                    type="button"
+                    @click="cancelLeaveQuiz()"
+                    class="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-md shadow-blue-500/25 transition cursor-pointer"
+                >
+                    Kembali
+                </button>
+            </div>
+        </div>
+    </div>
+
+    {{-- 1. Sticky Header Bar Pengerjaan (Gaya Mobile: Fokus 1 Soal + Timer 60 Detik) --}}
+    <div class="sticky top-16 z-30 bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/90 shadow-sm space-y-3.5">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+            {{-- Kiri: Tombol Keluar + Info Soal X/Y --}}
+            <div class="flex items-center gap-3 min-w-0">
+                <button
+                    type="button"
+                    @click="attemptLeaveQuiz()"
+                    class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition cursor-pointer shrink-0"
+                    title="Keluar dari Kuis"
+                >
+                    <i class="fa-solid fa-arrow-left text-sm"></i>
+                </button>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+                            SOAL <span x-text="currentIndex + 1">1</span>/<span x-text="totalQuestions">{{ $soals->count() }}</span>
+                        </span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                            {{ $selectedArc ?? 'Mudah' }} • Level {{ $selectedLevel ?? 1 }}
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 font-medium truncate max-w-[220px] sm:max-w-sm">
+                        {{ $quiz->judul }} • <span class="text-blue-600 font-semibold">{{ $quiz->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? 'Mata Pelajaran' }}</span>
+                    </p>
+                </div>
+            </div>
+
+            {{-- Kanan: Countdown 60 Detik/Soal + Power + Deadline (jika ada) --}}
+            <div class="flex items-center gap-2.5 flex-wrap shrink-0">
+                {{-- Countdown Per Soal (60 Detik) --}}
+                <div
+                    class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-black transition border"
+                    :class="questionRemainingSeconds <= 10
+                        ? 'bg-rose-50 text-rose-600 border-rose-300 timer-urgent'
+                        : (questionRemainingSeconds <= 20
+                            ? 'bg-amber-50 text-amber-700 border-amber-300'
+                            : 'bg-blue-50 text-blue-700 border-blue-200')"
+                    title="Sisa waktu pengerjaan untuk soal ini (maksimal 60 detik)"
+                >
+                    <i class="fa-solid fa-stopwatch"></i>
+                    <span class="font-mono" x-text="formatQuestionCountdown()">01:00</span>
+                </div>
+
+                {{-- Tombol Power --}}
+                <button
+                    type="button"
+                    @click="openPowerPanel()"
+                    :disabled="!isQuizStarted || isAnswerLocked || isVerifyingSecondChance || isQuizFinished"
+                    class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition shadow-sm"
+                    :class="(!isQuizStarted || isAnswerLocked || isVerifyingSecondChance || isQuizFinished)
+                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                        : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-blue-500/20'"
+                    title="Buka Tas Power Petualangan (Maks 1 Power per soal)"
+                >
+                    <i class="fa-solid fa-wand-magic-sparkles" :class="(!isQuizStarted || isAnswerLocked) ? 'text-slate-400' : 'text-amber-300'"></i>
+                    <span>Power</span>
+                    <span
+                        class="px-1.5 py-0.2 rounded-md text-[11px] font-black"
+                        :class="(!isQuizStarted || isAnswerLocked) ? 'bg-slate-300/60 text-slate-500' : 'bg-white/20 text-white'"
+                        x-text="totalPowerRemaining()"
+                    ></span>
+                </button>
+
+                {{-- Countdown Jadwal Kuis (jika waktu_selesai ditentukan guru) --}}
+                @if(isset($remainingSeconds) && $remainingSeconds !== null)
+                    <div
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition border"
+                        :class="remainingSeconds < 300 ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-slate-50 text-slate-600 border-slate-200'"
+                        title="Batas akhir jadwal kuis"
+                    >
+                        <i class="fa-regular fa-clock"></i>
+                        <span class="hidden sm:inline">Jadwal:</span>
+                        <span class="font-mono" x-text="formatRemainingTime()">--:--</span>
+                    </div>
+                @endif
             </div>
         </div>
 
-        {{-- Live Timer, Tombol Power & Progress Summary --}}
-        <div class="flex items-center justify-between md:justify-end gap-2.5 flex-wrap shrink-0">
-            {{-- TOMBOL POWER UTAMA --}}
-            <button 
-                type="button" 
-                @click="openPowerPanel()"
-                class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-extrabold transition cursor-pointer shadow-sm shadow-blue-500/20"
-                title="Buka Tas Power Petualangan"
-            >
-                <i class="fa-solid fa-wand-magic-sparkles text-amber-300"></i>
-                <span>Power</span>
-                <span 
-                    class="px-1.5 py-0.2 rounded-md bg-white/20 text-white text-[11px] font-black"
-                    x-text="totalPowerRemaining()"
-                ></span>
-            </button>
-
-            {{-- Elapsed Time Counter --}}
-            <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                <i class="fa-regular fa-clock text-blue-600"></i>
-                <span class="hidden sm:inline">Durasi:</span>
-                <span class="font-mono font-bold text-slate-800" x-text="formatElapsedTime()">00:00</span>
+        {{-- Progress Indikator Soal (Non-Clickable, sama seperti Mobile) --}}
+        <div class="space-y-2">
+            <div class="flex items-center gap-1.5">
+                @foreach($soals as $index => $soal)
+                    <div
+                        class="h-2 flex-1 rounded-full transition-all duration-300"
+                        :class="{
+                            'bg-blue-600 ring-2 ring-blue-200': currentIndex === {{ $index }},
+                            'bg-emerald-500': currentIndex > {{ $index }} && questionStatus[{{ $soal->id }}] === 'answered',
+                            'bg-rose-400': currentIndex > {{ $index }} && questionStatus[{{ $soal->id }}] === 'timeout',
+                            'bg-emerald-400': currentIndex > {{ $index }} && !questionStatus[{{ $soal->id }}],
+                            'bg-slate-200': currentIndex < {{ $index }}
+                        }"
+                    ></div>
+                @endforeach
             </div>
 
-            {{-- Countdown Deadline Timer (jika waktu_selesai ditentukan) --}}
-            @if(isset($remainingSeconds) && $remainingSeconds !== null)
-                <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition border"
-                     :class="remainingSeconds < 300 ? 'bg-rose-50 text-rose-600 border-rose-200 animate-pulse' : 'bg-amber-50 text-amber-700 border-amber-200'">
-                    <i class="fa-solid fa-stopwatch"></i>
-                    <span>Sisa Waktu:</span>
-                    <span class="font-mono" x-text="formatRemainingTime()">--:--</span>
-                </div>
-            @endif
-
-            {{-- Flagged / Ditandai Counter --}}
-            <div x-show="countFlagged() > 0" x-cloak class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 transition">
-                <i class="fa-solid fa-bookmark text-[11px] text-amber-600"></i>
-                <span x-text="countFlagged()"></span> Ditandai
-            </div>
-
-            {{-- Progress Counter --}}
-            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-700">
-                <i class="fa-solid fa-check-double text-[11px]"></i>
-                <span x-text="countAnswered()"></span>/<span x-text="totalQuestions"></span> Terjawab
+            {{-- Bar Waktu Hitung Mundur 60 Detik per Soal --}}
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div
+                    class="h-full rounded-full transition-all duration-1000 ease-linear"
+                    :class="questionRemainingSeconds <= 10
+                        ? 'bg-rose-500'
+                        : (questionRemainingSeconds <= 20 ? 'bg-amber-500' : 'bg-blue-600')"
+                    :style="'width: ' + questionTimerPercent() + '%'"
+                ></div>
             </div>
         </div>
     </div>
@@ -122,437 +271,278 @@
         <input type="hidden" name="level" value="{{ $selectedLevel ?? 1 }}" />
         <input type="hidden" name="step" value="{{ $selectedStep ?? 1 }}" />
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {{-- Hidden Inputs Jawaban (menjamin seluruh jawaban terkirim meski tombol opsi dikunci) --}}
+        @foreach($soals as $soal)
+            <input type="hidden" name="jawaban[{{ $soal->id }}]" :value="answers[{{ $soal->id }}] || '-'" />
+        @endforeach
 
-            {{-- 2. Area Lembar Pertanyaan (8 Cols) --}}
-            <div class="lg:col-span-8 space-y-5">
-                @foreach($soals as $index => $soal)
-                    @php
-                        $bobotSoal = (int) ($soal->bobot ?: 10);
-                    @endphp
-                    <div 
-                        x-show="currentIndex === {{ $index }}" 
-                        x-transition:enter="transition ease-out duration-200"
-                        x-transition:enter-start="opacity-0 translate-y-2"
-                        x-transition:enter-end="opacity-100 translate-y-0"
-                        class="bg-white rounded-3xl border p-6 md:p-8 shadow-xs space-y-6 transition-all"
-                        :class="getActivePowersForQuestion({{ $soal->id }}).length > 0 ? 'border-blue-300 ring-2 ring-blue-100/80' : 'border-slate-200/90'"
-                        style="{{ $index !== 0 ? 'display: none;' : '' }}"
-                    >
-                        {{-- Question Header Badges --}}
-                        <div class="flex items-center justify-between gap-2 pb-4 border-b border-slate-100 flex-wrap">
-                            <div class="flex items-center gap-2">
-                                <span class="w-8 h-8 rounded-xl bg-blue-600 text-white font-extrabold text-sm flex items-center justify-center shadow-xs">
-                                    {{ $index + 1 }}
-                                </span>
-                                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                                    Pertanyaan No. {{ $index + 1 }}
-                                </span>
-                            </div>
-
-                            <div class="flex items-center gap-2 flex-wrap">
-                                {{-- Tombol Pintas Gunakan Power pada Soal Ini --}}
-                                <button 
-                                    type="button" 
-                                    @click="openPowerPanel()"
-                                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer select-none border bg-[#EFF6FF] hover:bg-blue-100/80 text-[#2563EB] border-blue-200"
-                                    title="Gunakan item Power pada soal ini"
-                                >
-                                    <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
-                                    <span>Gunakan Power</span>
-                                    <span class="px-1.5 py-0.2 rounded-md bg-blue-600 text-white text-[10px] font-black" x-text="totalPowerRemaining()"></span>
-                                </button>
-
-                                {{-- Tombol Tandai Soal (Penanda / Ragu-ragu) --}}
-                                <button 
-                                    type="button" 
-                                    @click="toggleFlag({{ $soal->id }})"
-                                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer select-none border"
-                                    :class="isFlagged({{ $soal->id }}) 
-                                        ? 'bg-amber-500 text-white border-amber-600 shadow-xs ring-2 ring-amber-300/40' 
-                                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'"
-                                    :title="isFlagged({{ $soal->id }}) ? 'Hapus penanda ragu-ragu pada soal ini' : 'Tandai soal ini sebagai ragu-ragu'"
-                                >
-                                    <i :class="isFlagged({{ $soal->id }}) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'" class="text-xs"></i>
-                                    <span x-text="isFlagged({{ $soal->id }}) ? 'Ditandai (Ragu)' : 'Tandai Soal'"></span>
-                                </button>
-
-                                @if($soal->kesulitan)
-                                    <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider
-                                        {{ $soal->kesulitan === 'Mudah' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                                           ($soal->kesulitan === 'Sedang' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                                           'bg-rose-50 text-rose-700 border border-rose-200') }}">
-                                        {{ $soal->kesulitan }}
-                                    </span>
-                                @endif
-
-                                {{-- Badge Bobot Soal (Berubah Dinamis Jika Power Pengganda Skor Aktif) --}}
-                                <template x-if="!getQuestionMultiplier({{ $soal->id }})">
-                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
-                                        Bobot: {{ $bobotSoal }} Poin
-                                    </span>
-                                </template>
-                                <template x-if="getQuestionMultiplier({{ $soal->id }}) === 'two_x_score'">
-                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-300 flex items-center gap-1 animate-pulse">
-                                        <i class="fa-solid fa-bolt text-[10px]"></i>
-                                        <span>Bobot 2X: {{ $bobotSoal * 2 }} Poin</span>
-                                    </span>
-                                </template>
-                                <template x-if="getQuestionMultiplier({{ $soal->id }}) === 'double_side_knife'">
-                                    <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-300 flex items-center gap-1">
-                                        <i class="fa-solid fa-khanda text-[10px]"></i>
-                                        <span>Benar +{{ $bobotSoal * 2 }} | Salah -{{ round($bobotSoal * 0.5) }} Poin</span>
-                                    </span>
-                                </template>
-                            </div>
+        {{-- 2. Area Lembar Pertanyaan (Fokus 1 Soal per Layar, sama seperti Mobile) --}}
+        <div x-show="isQuizStarted" x-cloak class="space-y-5">
+            @foreach($soals as $index => $soal)
+                @php
+                    $bobotSoal = (int) ($soal->bobot ?: 10);
+                    $pilihanMap = $soal->pilihan_shuffled ?? $soal->pilihan;
+                    $displayLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+                @endphp
+                <div
+                    x-show="currentIndex === {{ $index }}"
+                    x-transition:enter="transition ease-out duration-250"
+                    x-transition:enter-start="opacity-0 translate-y-3"
+                    x-transition:enter-end="opacity-100 translate-y-0"
+                    class="bg-white rounded-3xl border p-6 md:p-8 shadow-xs space-y-6 transition-all"
+                    :class="getActivePowersForQuestion({{ $soal->id }}).length > 0 ? 'border-blue-300 ring-2 ring-blue-100/80' : 'border-slate-200/90'"
+                    style="{{ $index !== 0 ? 'display: none;' : '' }}"
+                >
+                    {{-- Question Header Badges --}}
+                    <div class="flex items-center justify-between gap-2 pb-4 border-b border-slate-100 flex-wrap">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-8 h-8 rounded-xl bg-blue-600 text-white font-extrabold text-sm flex items-center justify-center shadow-xs">
+                                {{ $index + 1 }}
+                            </span>
+                            <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                                Pertanyaan No. {{ $index + 1 }}
+                            </span>
                         </div>
 
-                        {{-- BANNER INDIKATOR POWER AKTIF PADA SOAL INI --}}
-                        <div 
-                            x-show="getActivePowersForQuestion({{ $soal->id }}).length > 0" 
-                            x-cloak
-                            x-transition
-                            class="p-3.5 rounded-2xl bg-[#EFF6FF] border border-blue-200 space-y-2"
-                        >
-                            <div class="flex items-center justify-between gap-2 flex-wrap">
-                                <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5">
-                                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                    <span>Efek Power Aktif pada Soal Ini:</span>
-                                </span>
-                                <div class="flex items-center gap-1.5 flex-wrap">
-                                    <template x-for="actPower in getActivePowersForQuestion({{ $soal->id }})" :key="actPower.id">
-                                        <span 
-                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border shadow-2xs"
-                                            :class="actPower.activePillClass"
-                                        >
-                                            <i :class="actPower.icon" class="text-[10px]"></i>
-                                            <span x-text="actPower.name"></span>
-                                        </span>
-                                    </template>
-                                </div>
-                            </div>
-
-                            {{-- Detail Status Second Chance यदि Aktif --}}
-                            <template x-if="isSecondChanceArmed({{ $soal->id }})">
-                                <div class="text-xs font-semibold text-emerald-800 bg-emerald-50/90 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2">
-                                    <i class="fa-solid fa-shield-heart text-emerald-600"></i>
-                                    <span><strong>Perisai Second Chance Siaga:</strong> Jika pilihan jawaban pertamamu salah, sistem otomatis menahan kesalahan tersebut dan memberimu kesempatan memilih ulang!</span>
-                                </div>
-                            </template>
-
-                            <template x-if="isSecondChanceUsed({{ $soal->id }})">
-                                <div class="text-xs font-semibold text-emerald-800 bg-emerald-100/80 border border-emerald-300 rounded-xl px-3 py-2 flex items-center gap-2">
-                                    <i class="fa-solid fa-circle-check text-emerald-600"></i>
-                                    <span><strong>Second Chance Telah Melindungimu!</strong> Pilihan yang kurang tepat sudah dicoret. Silakan pilih jawaban yang benar!</span>
-                                </div>
-                            </template>
-                        </div>
-
-                        {{-- Question Text --}}
-                        <div class="space-y-3">
-                            <h3 class="text-base md:text-lg font-bold text-slate-800 leading-relaxed whitespace-pre-line">
-                                {{ $soal->pertanyaan }}
-                            </h3>
-
-                            {{-- Gambar Soal (jika ada) --}}
-                            @if($soal->gambar)
-                                <div class="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 max-h-80 flex items-center justify-center p-2">
-                                    <img 
-                                        src="{{ asset('storage/' . $soal->gambar) }}" 
-                                        alt="Gambar Soal {{ $index + 1 }}" 
-                                        class="max-h-72 w-auto object-contain rounded-xl hover:scale-105 transition-transform cursor-pointer"
-                                        onclick="previewImage(this.src)"
-                                    />
-                                </div>
-                            @endif
-
-                            {{-- KARTU BANTUAN COMPASS (EFEK PIRATES COMPASS) --}}
-                            <div 
-                                x-show="getQuestionHint({{ $soal->id }})" 
-                                x-cloak
-                                x-transition
-                                class="p-4 rounded-2xl bg-teal-50/90 border border-teal-200 text-teal-900 flex items-start gap-3 shadow-2xs"
-                            >
-                                <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 text-sm shadow-xs">
-                                    <i class="fa-solid fa-compass"></i>
-                                </div>
-                                <div class="space-y-0.5 text-xs sm:text-sm">
-                                    <span class="font-extrabold text-teal-800 uppercase tracking-wider text-[11px] block">
-                                        Petunjuk Pirates Compass
-                                    </span>
-                                    <p class="font-semibold text-teal-900 leading-relaxed" x-text="getQuestionHint({{ $soal->id }})"></p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {{-- Choice Options (Pilihan Jawaban 2-6) --}}
-                        <div class="space-y-3 pt-2">
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                                    Pilihan Jawaban:
-                                </span>
-                                <template x-if="questionPowerState[{{ $soal->id }}] && questionPowerState[{{ $soal->id }}].eliminatedOptions.length > 0">
-                                    <span class="text-[11px] font-bold text-indigo-600">
-                                        <span x-text="questionPowerState[{{ $soal->id }}].eliminatedOptions.length"></span> Opsi Salah Dieliminasi
-                                    </span>
-                                </template>
-                            </div>
-
-                            @php
-                                $pilihanMap = $soal->pilihan_shuffled ?? $soal->pilihan;
-                                $displayLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
-                            @endphp
-
-                            @if(is_array($pilihanMap) && count($pilihanMap) > 0)
-                                <div class="space-y-2.5">
-                                    @foreach($pilihanMap as $optKey => $optVal)
-                                        @php
-                                            $optKeyLower = strtolower((string) $optKey);
-                                            $displayLetter = $displayLetters[$loop->index] ?? strtoupper((string) $optKey);
-                                        @endphp
-                                        <div class="option-card relative">
-                                            <input 
-                                                type="radio" 
-                                                id="opt_{{ $soal->id }}_{{ $optKey }}" 
-                                                name="jawaban[{{ $soal->id }}]" 
-                                                value="{{ $optKey }}"
-                                                :disabled="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')"
-                                                :checked="answers[{{ $soal->id }}] === '{{ $optKey }}'"
-                                                @change="recordAnswer({{ $soal->id }}, '{{ $optKey }}')"
-                                                class="sr-only"
-                                            />
-                                            <label 
-                                                for="opt_{{ $soal->id }}_{{ $optKey }}"
-                                                class="flex items-center justify-between gap-3.5 p-4 rounded-2xl border-2 transition select-none group"
-                                                :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')
-                                                    ? 'border-slate-200 bg-slate-100/80 opacity-55 cursor-not-allowed'
-                                                    : (answers[{{ $soal->id }}] === '{{ $optKey }}'
-                                                        ? 'border-blue-600 bg-blue-50/70 cursor-pointer'
-                                                        : 'border-slate-200/80 bg-white hover:border-blue-400 hover:bg-slate-50/50 cursor-pointer')"
-                                            >
-                                                <div class="flex items-center gap-3.5 min-w-0 flex-1">
-                                                    {{-- Letter Badge (A, B, C, D) --}}
-                                                    <span 
-                                                        class="option-badge w-8 h-8 rounded-xl border-2 font-extrabold text-xs uppercase flex items-center justify-center shrink-0 transition"
-                                                        :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')
-                                                            ? 'border-slate-300 bg-slate-200 text-slate-400'
-                                                            : (answers[{{ $soal->id }}] === '{{ $optKey }}'
-                                                                ? 'border-blue-600 bg-blue-600 text-white'
-                                                                : 'border-slate-300 text-slate-600 group-hover:border-blue-500 group-hover:text-blue-600')"
-                                                    >
-                                                        {{ $displayLetter }}
-                                                    </span>
-
-                                                    <span 
-                                                        class="text-sm font-semibold flex-1 leading-snug"
-                                                        :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}') ? 'line-through text-slate-400' : 'text-slate-700'"
-                                                    >
-                                                        {{ $optVal }}
-                                                    </span>
-                                                </div>
-
-                                                {{-- Badge Keterangan jika Opsi Dieliminasi oleh Power --}}
-                                                <template x-if="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')">
-                                                    <span 
-                                                        class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 border"
-                                                        :class="isOptionBlockedBySecondChance({{ $soal->id }}, '{{ $optKeyLower }}')
-                                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                                            : 'bg-slate-200/80 text-slate-600 border-slate-300'"
-                                                        x-text="isOptionBlockedBySecondChance({{ $soal->id }}, '{{ $optKeyLower }}') ? 'Salah • Ditahan Second Chance' : 'Dieliminasi Power'"
-                                                    ></span>
-                                                </template>
-                                            </label>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            @else
-                                <div class="p-4 rounded-xl bg-slate-50 text-slate-400 text-xs text-center">
-                                    Pilihan jawaban tidak tersedia.
-                                </div>
-                            @endif
-                        </div>
-
-                        {{-- Navigation Step Buttons --}}
-                        <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
-                            <button 
-                                type="button" 
-                                @click="prevQuestion()"
-                                :disabled="currentIndex === 0"
-                                :class="currentIndex === 0 ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'"
-                                class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition"
-                            >
-                                <i class="fa-solid fa-arrow-left text-[11px]"></i>
-                                <span>Sebelumnya</span>
-                            </button>
-
-                            {{-- Quick Toggle Penanda --}}
+                        <div class="flex items-center gap-2 flex-wrap">
+                            {{-- Tombol Pintas Gunakan Power pada Soal Ini --}}
                             <button
                                 type="button"
-                                @click="toggleFlag({{ $soal->id }})"
-                                class="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer select-none border"
-                                :class="isFlagged({{ $soal->id }}) 
-                                    ? 'bg-amber-500 text-white border-amber-600 shadow-xs' 
-                                    : 'bg-amber-50/70 hover:bg-amber-100 text-amber-800 border-amber-200'"
+                                @click="openPowerPanel()"
+                                :disabled="isAnswerLocked || isVerifyingSecondChance || isQuizFinished"
+                                class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition select-none border"
+                                :class="(isAnswerLocked || isVerifyingSecondChance || isQuizFinished)
+                                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                    : 'bg-[#EFF6FF] hover:bg-blue-100/80 text-[#2563EB] border-blue-200 cursor-pointer'"
+                                title="Gunakan item Power pada soal ini (maks 1 Power/soal)"
                             >
-                                <i :class="isFlagged({{ $soal->id }}) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'" class="text-xs"></i>
-                                <span x-text="isFlagged({{ $soal->id }}) ? 'Soal Ditandai (Ragu)' : 'Tandai Soal (Ragu)'"></span>
+                                <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
+                                <span>Gunakan Power</span>
+                                <span
+                                    class="px-1.5 py-0.2 rounded-md text-[10px] font-black"
+                                    :class="(isAnswerLocked || isVerifyingSecondChance || isQuizFinished) ? 'bg-slate-300 text-slate-500' : 'bg-blue-600 text-white'"
+                                    x-text="totalPowerRemaining()"
+                                ></span>
                             </button>
 
-                            <button 
-                                type="button" 
-                                @click="nextQuestion()"
-                                x-show="currentIndex < totalQuestions - 1"
-                                class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-xs"
-                            >
-                                <span>Selanjutnya</span>
-                                <i class="fa-solid fa-arrow-right text-[11px]"></i>
-                            </button>
+                            @if($soal->kesulitan)
+                                <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider
+                                    {{ $soal->kesulitan === 'Mudah' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                       ($soal->kesulitan === 'Sedang' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                                       'bg-rose-50 text-rose-700 border border-rose-200') }}">
+                                    {{ $soal->kesulitan }}
+                                </span>
+                            @endif
 
-                            <button 
-                                type="button" 
-                                @click="confirmSubmit()"
-                                x-show="currentIndex === totalQuestions - 1"
-                                class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-md shadow-emerald-600/20"
-                            >
-                                <i class="fa-solid fa-paper-plane text-[11px]"></i>
-                                <span>Selesaikan Kuis</span>
-                            </button>
+                            {{-- Badge Bobot Soal (Berubah Dinamis Jika Power Pengganda Skor Aktif) --}}
+                            <template x-if="!getQuestionMultiplier({{ $soal->id }})">
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-100">
+                                    Bobot: {{ $bobotSoal }} Poin
+                                </span>
+                            </template>
+                            <template x-if="getQuestionMultiplier({{ $soal->id }}) === 'two_x_score'">
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-300 flex items-center gap-1 animate-pulse">
+                                    <i class="fa-solid fa-bolt text-[10px]"></i>
+                                    <span>Bobot 2X: {{ $bobotSoal * 2 }} Poin</span>
+                                </span>
+                            </template>
+                            <template x-if="getQuestionMultiplier({{ $soal->id }}) === 'double_side_knife'">
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-300 flex items-center gap-1">
+                                    <i class="fa-solid fa-khanda text-[10px]"></i>
+                                    <span>Benar +{{ $bobotSoal * 2 }} | Salah -{{ round($bobotSoal * 0.5) }} Poin</span>
+                                </span>
+                            </template>
                         </div>
                     </div>
-                @endforeach
-            </div>
 
-            {{-- 3. Sidebar Navigasi Nomor Soal & Widget Power (4 Cols) --}}
-            <div class="lg:col-span-4 space-y-5">
-                <div class="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-xs sticky top-36 space-y-5">
-                    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                        <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                            <i class="fa-solid fa-table-cells-large text-blue-600"></i>
-                            <span>Nomor Soal</span>
-                        </h4>
-                        <span class="text-[11px] font-semibold text-slate-400">
-                            Pilih untuk melompat
+                    {{-- BANNER INDIKATOR POWER AKTIF PADA SOAL INI --}}
+                    <div
+                        x-show="getActivePowersForQuestion({{ $soal->id }}).length > 0"
+                        x-cloak
+                        x-transition
+                        class="p-3.5 rounded-2xl bg-[#EFF6FF] border border-blue-200 space-y-2"
+                    >
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                                <span>Efek Power Aktif pada Soal Ini:</span>
+                            </span>
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <template x-for="actPower in getActivePowersForQuestion({{ $soal->id }})" :key="actPower.id">
+                                    <span
+                                        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold border shadow-2xs"
+                                        :class="actPower.activePillClass"
+                                    >
+                                        <i :class="actPower.icon" class="text-[10px]"></i>
+                                        <span x-text="actPower.name"></span>
+                                    </span>
+                                </template>
+                            </div>
+                        </div>
+
+                        <template x-if="isSecondChanceArmed({{ $soal->id }})">
+                            <div class="text-xs font-semibold text-emerald-800 bg-emerald-50/90 border border-emerald-200 rounded-xl px-3 py-2 flex items-center gap-2">
+                                <i class="fa-solid fa-shield-heart text-emerald-600"></i>
+                                <span><strong>Perisai Second Chance Siaga:</strong> Jika pilihan jawaban pertamamu salah, sistem otomatis menahan kesalahan tersebut dan memberimu kesempatan memilih ulang!</span>
+                            </div>
+                        </template>
+
+                        <template x-if="isSecondChanceUsed({{ $soal->id }})">
+                            <div class="text-xs font-semibold text-emerald-800 bg-emerald-100/80 border border-emerald-300 rounded-xl px-3 py-2 flex items-center gap-2">
+                                <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                                <span><strong>Second Chance Telah Melindungimu!</strong> Pilihan yang kurang tepat sudah dicoret. Silakan pilih jawaban yang benar!</span>
+                            </div>
+                        </template>
+                    </div>
+
+                    {{-- Question Text --}}
+                    <div class="space-y-3">
+                        <h3 class="text-base md:text-lg font-bold text-slate-800 leading-relaxed whitespace-pre-line">
+                            {{ $soal->pertanyaan }}
+                        </h3>
+
+                        {{-- Gambar Soal (jika ada) --}}
+                        @if($soal->gambar)
+                            <div class="mt-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 max-h-80 flex items-center justify-center p-2">
+                                <img
+                                    src="{{ asset('storage/' . $soal->gambar) }}"
+                                    alt="Gambar Soal {{ $index + 1 }}"
+                                    class="max-h-72 w-auto object-contain rounded-xl hover:scale-105 transition-transform cursor-pointer"
+                                    onclick="previewImage(this.src)"
+                                />
+                            </div>
+                        @endif
+
+                        {{-- KARTU BANTUAN COMPASS (EFEK PIRATES COMPASS) --}}
+                        <div
+                            x-show="getQuestionHint({{ $soal->id }})"
+                            x-cloak
+                            x-transition
+                            class="p-4 rounded-2xl bg-teal-50/90 border border-teal-200 text-teal-900 flex items-start gap-3 shadow-2xs"
+                        >
+                            <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 text-sm shadow-xs">
+                                <i class="fa-solid fa-compass"></i>
+                            </div>
+                            <div class="space-y-0.5 text-xs sm:text-sm">
+                                <span class="font-extrabold text-teal-800 uppercase tracking-wider text-[11px] block">
+                                    Petunjuk Pirates Compass
+                                </span>
+                                <p class="font-semibold text-teal-900 leading-relaxed" x-text="getQuestionHint({{ $soal->id }})"></p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Choice Options (Klik Langsung Mengunci Jawaban & Lanjut Otomatis Seperti Mobile) --}}
+                    <div class="space-y-3 pt-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+                                Pilih Jawaban (Langsung Terkunci):
+                            </span>
+                            <template x-if="questionPowerState[{{ $soal->id }}] && questionPowerState[{{ $soal->id }}].eliminatedOptions.length > 0">
+                                <span class="text-[11px] font-bold text-indigo-600">
+                                    <span x-text="questionPowerState[{{ $soal->id }}].eliminatedOptions.length"></span> Opsi Salah Dieliminasi
+                                </span>
+                            </template>
+                        </div>
+
+                        @if(is_array($pilihanMap) && count($pilihanMap) > 0)
+                            <div class="space-y-2.5">
+                                @foreach($pilihanMap as $optKey => $optVal)
+                                    @php
+                                        $optKeyLower = strtolower((string) $optKey);
+                                        $displayLetter = $displayLetters[$loop->index] ?? strtoupper((string) $optKey);
+                                    @endphp
+                                    <button
+                                        type="button"
+                                        @click="selectOption({{ $soal->id }}, '{{ $optKey }}')"
+                                        :disabled="isAnswerLocked || isVerifyingSecondChance || isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')"
+                                        class="w-full text-left flex items-center justify-between gap-3.5 p-4 rounded-2xl border-2 transition select-none group"
+                                        :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')
+                                            ? 'border-slate-200 bg-slate-100/80 opacity-55 cursor-not-allowed'
+                                            : (isAnswerLocked && answers[{{ $soal->id }}] === '{{ $optKey }}'
+                                                ? 'border-amber-400 bg-amber-50/90 ring-2 ring-amber-200/70 cursor-default'
+                                                : (isAnswerLocked
+                                                    ? 'border-slate-200/70 bg-slate-50/60 opacity-65 cursor-not-allowed'
+                                                    : 'border-slate-200/90 bg-white hover:border-blue-500 hover:bg-blue-50/40 cursor-pointer'))"
+                                    >
+                                        <div class="flex items-center gap-3.5 min-w-0 flex-1">
+                                            {{-- Letter Badge (A, B, C, D) --}}
+                                            <span
+                                                class="w-9 h-9 rounded-xl border-2 font-extrabold text-xs uppercase flex items-center justify-center shrink-0 transition"
+                                                :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')
+                                                    ? 'border-slate-300 bg-slate-200 text-slate-400'
+                                                    : (isAnswerLocked && answers[{{ $soal->id }}] === '{{ $optKey }}'
+                                                        ? 'border-amber-500 bg-amber-500 text-white'
+                                                        : 'border-slate-300 text-slate-600 group-hover:border-blue-500 group-hover:text-blue-600')"
+                                            >
+                                                {{ $displayLetter }}
+                                            </span>
+
+                                            <span
+                                                class="text-sm font-semibold flex-1 leading-snug"
+                                                :class="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}') ? 'line-through text-slate-400' : 'text-slate-700'"
+                                            >
+                                                {{ $optVal }}
+                                            </span>
+                                        </div>
+
+                                        {{-- Status Terkunci saat opsi ini dipilih (seperti icon lock_clock kuning di Mobile) --}}
+                                        <template x-if="isAnswerLocked && answers[{{ $soal->id }}] === '{{ $optKey }}'">
+                                            <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold shrink-0 bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1.5">
+                                                <i class="fa-solid fa-lock text-[10px]"></i>
+                                                <span>Terkunci</span>
+                                            </span>
+                                        </template>
+
+                                        {{-- Badge Keterangan jika Opsi Dieliminasi oleh Power --}}
+                                        <template x-if="isOptionEliminated({{ $soal->id }}, '{{ $optKeyLower }}')">
+                                            <span
+                                                class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 border"
+                                                :class="isOptionBlockedBySecondChance({{ $soal->id }}, '{{ $optKeyLower }}')
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : 'bg-slate-200/80 text-slate-600 border-slate-300'"
+                                                x-text="isOptionBlockedBySecondChance({{ $soal->id }}, '{{ $optKeyLower }}') ? 'Salah • Ditahan Second Chance' : 'Dieliminasi Power'"
+                                            ></span>
+                                        </template>
+                                    </button>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="p-4 rounded-xl bg-slate-50 text-slate-400 text-xs text-center">
+                                Pilihan jawaban tidak tersedia.
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- Footer Status Transisi / Panduan Singkat (Tanpa tombol Sebelumnya/Lompat) --}}
+                    <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap text-xs">
+                        <template x-if="isVerifyingSecondChance">
+                            <div class="flex items-center gap-2 text-emerald-700 font-bold">
+                                <i class="fa-solid fa-spinner fa-spin"></i>
+                                <span>Memverifikasi Perisai Second Chance...</span>
+                            </div>
+                        </template>
+
+                        <template x-if="!isVerifyingSecondChance && isAnswerLocked">
+                            <div class="flex items-center gap-2 font-bold" :class="questionStatus[{{ $soal->id }}] === 'timeout' ? 'text-rose-600' : 'text-blue-600'">
+                                <i class="fa-solid fa-circle-notch fa-spin"></i>
+                                <span x-text="currentIndex < totalQuestions - 1 ? 'Melanjutkan ke soal berikutnya...' : 'Menyimpan jawaban & menyelesaikan kuis...'"></span>
+                            </div>
+                        </template>
+
+                        <template x-if="!isVerifyingSecondChance && !isAnswerLocked">
+                            <div class="flex items-center gap-2 text-slate-500 font-medium">
+                                <i class="fa-solid fa-circle-info text-blue-500"></i>
+                                <span>Pilih jawaban sebelum waktu 60 detik habis untuk lanjut ke soal berikutnya.</span>
+                            </div>
+                        </template>
+
+                        <span class="text-[11px] font-bold text-slate-400">
+                            Durasi Total: <span class="font-mono text-slate-600" x-text="formatElapsedTime()">00:00</span>
                         </span>
                     </div>
-
-                    {{-- Grid Tombol Nomor Soal --}}
-                    <div class="grid grid-cols-5 gap-2.5">
-                        @foreach($soals as $index => $soal)
-                            <button 
-                                type="button" 
-                                @click="goToQuestion({{ $index }})"
-                                class="relative h-10 rounded-xl font-bold text-xs flex items-center justify-center transition border-2"
-                                :class="{
-                                    'border-blue-600 bg-blue-600 text-white shadow-sm ring-2 ring-blue-400/40': currentIndex === {{ $index }},
-                                    'border-amber-400 bg-amber-50 text-amber-800': currentIndex !== {{ $index }} && isFlagged({{ $soal->id }}),
-                                    'border-emerald-500 bg-emerald-50 text-emerald-700': currentIndex !== {{ $index }} && !isFlagged({{ $soal->id }}) && isAnswered({{ $soal->id }}),
-                                    'border-slate-200 bg-white text-slate-600 hover:border-slate-300': currentIndex !== {{ $index }} && !isFlagged({{ $soal->id }}) && !isAnswered({{ $soal->id }})
-                                }"
-                            >
-                                <span>{{ $index + 1 }}</span>
-
-                                {{-- Badge petir kecil di pojok kiri atas jika soal ini memiliki Power aktif --}}
-                                <span 
-                                    x-show="getActivePowersForQuestion({{ $soal->id }}).length > 0" 
-                                    x-cloak
-                                    class="absolute -top-1.5 -left-1.5 w-4 h-4 rounded-full bg-blue-600 text-white flex items-center justify-center text-[8px] shadow-xs ring-1 ring-white"
-                                    title="Power aktif pada soal ini"
-                                >
-                                    <i class="fa-solid fa-bolt"></i>
-                                </span>
-
-                                {{-- Icon Penanda (Badge bookmark kecil di pojok kanan atas) --}}
-                                <span 
-                                    x-show="isFlagged({{ $soal->id }})" 
-                                    x-cloak
-                                    class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white flex items-center justify-center text-[8px] shadow-xs ring-1 ring-white"
-                                    title="Soal ini ditandai ragu-ragu"
-                                >
-                                    <i class="fa-solid fa-bookmark"></i>
-                                </span>
-
-                                {{-- Icon Centang Sudah Dijawab jika tidak ditandai dan tidak aktif --}}
-                                <span x-show="isAnswered({{ $soal->id }}) && !isFlagged({{ $soal->id }}) && currentIndex !== {{ $index }}" class="ml-0.5 text-[9px]">
-                                    <i class="fa-solid fa-check"></i>
-                                </span>
-                            </button>
-                        @endforeach
-                    </div>
-
-                    {{-- WIDGET STATUS & SIMULASI POWER (PROTOTYPE) --}}
-                    <div class="p-4 rounded-2xl bg-[#EFF5FF] border border-[#DCE9FE] space-y-3">
-                        <div class="flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2">
-                                <div class="w-7 h-7 rounded-lg bg-[#2563EB] text-white flex items-center justify-center text-xs shadow-2xs">
-                                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                </div>
-                                <div>
-                                    <h5 class="text-xs font-extrabold text-slate-900 leading-none">Item Power</h5>
-                                    <span class="text-[10px] font-semibold text-slate-500"><span x-text="totalPowerRemaining()"></span> Power Tersedia</span>
-                                </div>
-                            </div>
-                            <button 
-                                type="button" 
-                                @click="openPowerPanel()"
-                                class="px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-extrabold transition cursor-pointer shadow-2xs"
-                            >
-                                Buka Panel
-                            </button>
-                        </div>
-
-                        {{-- Ringkasan Efek Power yang Sedang Berjalan --}}
-                        <div class="bg-white/90 rounded-xl p-3 border border-blue-100 space-y-1.5 text-[11px]">
-                            <div class="flex items-center justify-between text-slate-500 font-semibold">
-                                <span>Power Digunakan:</span>
-                                <strong class="text-slate-800" x-text="powerUsageLog.length + ' Item'"></strong>
-                            </div>
-                            <div class="flex items-center justify-between text-slate-500 font-semibold">
-                                <span>Pengganda Skor Aktif:</span>
-                                <strong class="text-blue-600" x-text="calculatePowerScoreSummary().activeMultiplierCount + ' Soal'"></strong>
-                            </div>
-                            <div class="pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 leading-relaxed">
-                                <i class="fa-solid fa-shield-halved text-blue-500 mr-1"></i>
-                                Skor akhir & efek Power dihitung otomatis oleh sistem setelah level dikumpulkan.
-                            </div>
-                        </div>
-                    </div>
-
-                    {{-- Legend Keterangan --}}
-                    <div class="pt-3 border-t border-slate-100 space-y-2 text-[11px] text-slate-500">
-                        <div class="flex items-center gap-2">
-                            <span class="w-3.5 h-3.5 rounded-md bg-blue-600 border border-blue-600 shrink-0"></span>
-                            <span>Soal Sedang Dibuka</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-3.5 h-3.5 rounded-md bg-amber-50 border border-amber-400 text-amber-600 shrink-0 flex items-center justify-center text-[8px] font-bold">
-                                <i class="fa-solid fa-bookmark text-[8px]"></i>
-                            </span>
-                            <span>Ditandai (Ragu-ragu)</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-3.5 h-3.5 rounded-md bg-emerald-50 border border-emerald-500 text-emerald-600 shrink-0 flex items-center justify-center text-[8px] font-bold">✓</span>
-                            <span>Sudah Dijawab</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-3.5 h-3.5 rounded-md bg-white border border-slate-300 shrink-0"></span>
-                            <span>Belum Dijawab</span>
-                        </div>
-                    </div>
-
-                    {{-- Tombol Aksi Kuis (Tanpa Fitur Simpan Draft: 1 Sesi Langsung Submit Level) --}}
-                    <div class="pt-2">
-                        <button 
-                            type="button" 
-                            @click="confirmSubmit()"
-                            class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-md shadow-emerald-600/20 cursor-pointer"
-                        >
-                            <i class="fa-solid fa-paper-plane text-xs"></i>
-                            <span>Kumpulkan & Selesaikan Level</span>
-                        </button>
-                    </div>
                 </div>
-            </div>
-
+            @endforeach
         </div>
     </form>
 
@@ -576,55 +566,129 @@ function quizPlayer() {
         secondChanceUrl: "{{ route('siswa.kuis.powers.second-chance', $quiz->id) }}"
     });
 
+    const draftUrl = "{{ route('siswa.kuis.simpan-draft', $quiz->id) }}";
+    const showQuizUrl = "{{ route('siswa.kuis.show', $quiz->id) }}";
+    const csrfToken = '{{ csrf_token() }}';
+    const allQuestionIds = @json($powerQuestionIds);
+
     return {
         ...powerSystem,
         currentIndex: 0,
         totalQuestions: {{ $soals->count() }},
-        answers: @json((object)($savedAnswers ?? [])),
-        flagged: (function() {
-            try {
-                return JSON.parse(localStorage.getItem('lp_quiz_{{ $quiz->id }}_flagged') || '{}');
-            } catch(e) {
-                return {};
-            }
-        })(),
+        answers: {},
+        questionStatus: {}, // { [soalId]: 'answered' | 'timeout' }
+
+        // Batas waktu pengerjaan per soal: 60 detik (sama mekanismenya seperti Mobile)
+        questionTimeLimitSeconds: 60,
+        questionRemainingSeconds: 60,
+
+        // Durasi total berjalan maju & sisa jadwal kuis (jika waktu_selesai diset)
         elapsedSeconds: 0,
         remainingSeconds: {{ $remainingSeconds !== null ? $remainingSeconds : 'null' }},
+
+        // State sesi pengerjaan
+        showReadyModal: true,
+        showExitModal: false,
+        isQuizStarted: false,
+        isQuizFinished: false,
+        isAnswerLocked: false,
+        isVerifyingSecondChance: false,
+        isSubmitting: false,
+        processedQuestionCount: 0,
+
         timerInterval: null,
+        autoNextTimeout: null,
 
-        toggleFlag(soalId) {
-            this.flagged[soalId] = !this.flagged[soalId];
-            try {
-                localStorage.setItem('lp_quiz_{{ $quiz->id }}_flagged', JSON.stringify(this.flagged));
-            } catch(e) {}
+        initPlayer() {
+            this.initPowerBackend();
+
+            // Peringatan browser jika siswa mencoba menutup tab / refresh saat kuis berlangsung
+            window.addEventListener('beforeunload', (e) => {
+                if (this.isInProgress() && !this.isSubmitting) {
+                    e.preventDefault();
+                    e.returnValue = '';
+                }
+            });
         },
 
-        isFlagged(soalId) {
-            return !!this.flagged[soalId];
+        isInProgress() {
+            return this.isQuizStarted && !this.isQuizFinished && this.totalQuestions > 0;
         },
 
-        countFlagged() {
-            return Object.values(this.flagged).filter(Boolean).length;
+        unansweredCount() {
+            return Math.max(0, this.totalQuestions - this.processedQuestionCount);
         },
 
-        initTimer() {
+        // Override openPowerPanel agar hanya bisa dibuka saat soal aktif dan belum terkunci
+        openPowerPanel() {
+            if (!this.isQuizStarted || this.isQuizFinished || this.isAnswerLocked || this.isVerifyingSecondChance) {
+                return;
+            }
+            this.powerPanelOpen = true;
+        },
+
+        startQuiz() {
+            if (this.totalQuestions <= 0) return;
+            this.showReadyModal = false;
+            this.isQuizStarted = true;
+            this.isQuizFinished = false;
+            this.isAnswerLocked = false;
+            this.elapsedSeconds = 0;
+            this.questionRemainingSeconds = this.questionTimeLimitSeconds;
+            this.resumeTimer();
+        },
+
+        resumeTimer() {
+            this.pauseTimer();
             this.timerInterval = setInterval(() => {
-                this.elapsedSeconds++;
+                if (!this.isQuizStarted || this.isQuizFinished || this.isAnswerLocked || this.isVerifyingSecondChance) {
+                    return;
+                }
 
-                const durasiFormatted = this.formatElapsedTime();
+                this.elapsedSeconds++;
                 const durasiEl = document.getElementById('durasiInput');
                 if (durasiEl) {
-                    durasiEl.value = durasiFormatted;
+                    durasiEl.value = this.formatElapsedTime();
                 }
 
+                // Cek batas waktu jadwal kuis (waktu_selesai) jika ada
                 if (this.remainingSeconds !== null) {
-                    this.remainingSeconds--;
+                    this.remainingSeconds = Math.max(0, this.remainingSeconds - 1);
                     if (this.remainingSeconds <= 0) {
-                        clearInterval(this.timerInterval);
-                        this.autoSubmitOnTimeUp();
+                        this.pauseTimer();
+                        this.autoSubmitOnScheduleDeadline();
+                        return;
                     }
                 }
+
+                // Hitung mundur 60 detik per soal
+                if (this.questionRemainingSeconds > 0) {
+                    this.questionRemainingSeconds--;
+                }
+
+                if (this.questionRemainingSeconds <= 0) {
+                    this.handleQuestionTimeUp();
+                }
             }, 1000);
+        },
+
+        pauseTimer() {
+            if (this.timerInterval) {
+                clearInterval(this.timerInterval);
+                this.timerInterval = null;
+            }
+        },
+
+        questionTimerPercent() {
+            if (this.questionTimeLimitSeconds <= 0) return 0;
+            return Math.max(0, Math.min(100, (this.questionRemainingSeconds / this.questionTimeLimitSeconds) * 100));
+        },
+
+        formatQuestionCountdown() {
+            const safe = Math.max(0, this.questionRemainingSeconds);
+            const mins = Math.floor(safe / 60);
+            const secs = safe % 60;
+            return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
         },
 
         formatElapsedTime() {
@@ -640,115 +704,198 @@ function quizPlayer() {
             return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
         },
 
-        goToQuestion(index) {
-            if (index >= 0 && index < this.totalQuestions) {
-                this.currentIndex = index;
-                window.scrollTo({ top: 120, behavior: 'smooth' });
+        /**
+         * Dipanggil saat hitung mundur 60 detik pada soal aktif mencapai 00:00.
+         * Soal dianggap salah ('-') lalu otomatis lanjut ke soal berikutnya.
+         */
+        handleQuestionTimeUp() {
+            this.pauseTimer();
+            if (!this.isQuizStarted || this.isQuizFinished || this.isAnswerLocked) return;
+
+            this.closePowerPanel();
+            const soalId = this.getCurrentSoalId();
+            if (soalId) {
+                if (!this.answers[soalId]) {
+                    this.answers[soalId] = '-';
+                }
+                this.questionStatus[soalId] = 'timeout';
             }
+
+            this.isAnswerLocked = true;
+            this.processedQuestionCount++;
+
+            this.showPowerToast(
+                'warning',
+                'Waktu Habis!',
+                'Batas waktu 60 detik untuk soal ini telah habis. Soal ini dianggap salah.',
+                '00:00',
+                'fa-solid fa-hourglass-end'
+            );
+
+            this.scheduleNextQuestion();
         },
 
-        nextQuestion() {
-            if (this.currentIndex < this.totalQuestions - 1) {
-                this.goToQuestion(this.currentIndex + 1);
+        /**
+         * Memilih jawaban pada soal aktif (sama seperti Mobile):
+         * - Jika Second Chance aktif & pilihan salah -> ditahan, opsi dicoret, timer dilanjutkan.
+         * - Jika valid -> jawaban langsung dikunci dan otomatis lanjut ke soal berikutnya.
+         */
+        async selectOption(soalId, optionKey) {
+            if (
+                !this.isQuizStarted ||
+                this.isQuizFinished ||
+                this.isAnswerLocked ||
+                this.isVerifyingSecondChance
+            ) {
+                return;
             }
-        },
 
-        prevQuestion() {
-            if (this.currentIndex > 0) {
-                this.goToQuestion(this.currentIndex - 1);
-            }
-        },
-
-        async recordAnswer(soalId, optionKey) {
             const cleanOpt = String(optionKey).toLowerCase();
-
-            // Cegah memilih opsi yang sudah dieliminasi oleh Power
             if (this.isOptionEliminated(soalId, cleanOpt)) {
                 return;
             }
 
-            // Jika Perisai Second Chance sedang siaga pada soal ini, verifikasi ke backend (tanpa bocor kunci di client)
+            this.pauseTimer();
+
+            // Verifikasi Perisai Second Chance ke backend sebelum mengunci jawaban
             if (this.isSecondChanceArmed(soalId)) {
-                this.answers[soalId] = optionKey;
-                const protectedWrong = await this.verifyAndTriggerSecondChance(soalId, cleanOpt);
-                if (protectedWrong) {
-                    return;
+                this.isVerifyingSecondChance = true;
+                try {
+                    const protectedWrong = await this.verifyAndTriggerSecondChance(soalId, cleanOpt);
+                    this.isVerifyingSecondChance = false;
+                    if (protectedWrong) {
+                        // Kesalahan ditahan Second Chance: lanjutkan timer & izinkan pilih ulang
+                        this.resumeTimer();
+                        return;
+                    }
+                } catch (e) {
+                    this.isVerifyingSecondChance = false;
                 }
-            } else {
-                this.answers[soalId] = optionKey;
             }
 
+            this.closePowerPanel();
+            this.answers[soalId] = optionKey;
+            this.questionStatus[soalId] = 'answered';
+            this.isAnswerLocked = true;
+            this.processedQuestionCount++;
+
             this.persistSessionPowerSummary();
+            this.saveDraftInBackground(soalId, optionKey);
+            this.scheduleNextQuestion();
         },
 
-        isAnswered(soalId) {
-            return this.answers.hasOwnProperty(soalId) && this.answers[soalId] !== '' && this.answers[soalId] !== null;
+        saveDraftInBackground(soalId, optionKey) {
+            try {
+                fetch(draftUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({
+                        jawaban: { [soalId]: optionKey }
+                    })
+                }).catch(() => {});
+            } catch (e) {}
         },
 
-        countAnswered() {
-            return Object.values(this.answers).filter(v => v !== '' && v !== null).length;
+        scheduleNextQuestion() {
+            if (this.autoNextTimeout) {
+                clearTimeout(this.autoNextTimeout);
+            }
+            this.autoNextTimeout = setTimeout(() => {
+                if (this.isQuizFinished) return;
+
+                if (this.currentIndex < this.totalQuestions - 1) {
+                    this.currentIndex++;
+                    this.isAnswerLocked = false;
+                    this.isVerifyingSecondChance = false;
+                    this.questionRemainingSeconds = this.questionTimeLimitSeconds;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    this.resumeTimer();
+                } else {
+                    this.finishAndSubmitQuiz();
+                }
+            }, 1350);
         },
 
-        autoSubmitOnTimeUp() {
+        attemptLeaveQuiz() {
+            if (!this.isInProgress()) {
+                window.location.href = showQuizUrl;
+                return;
+            }
+            this.pauseTimer();
+            this.closePowerPanel();
+            this.showExitModal = true;
+        },
+
+        cancelLeaveQuiz() {
+            this.showExitModal = false;
+            if (this.isInProgress() && !this.isAnswerLocked && !this.isVerifyingSecondChance) {
+                this.resumeTimer();
+            }
+        },
+
+        forfeitAndSubmitQuiz() {
+            this.showExitModal = false;
+            this.finishAndSubmitQuiz();
+        },
+
+        autoSubmitOnScheduleDeadline() {
+            this.isQuizFinished = true;
+            this.isAnswerLocked = true;
+            this.closePowerPanel();
+            this.fillUnansweredWithDash();
             this.persistSessionPowerSummary();
+
             Swal.fire({
-                title: 'Waktu Habis!',
-                text: 'Batas waktu pengerjaan kuis telah tercapai. Jawaban kamu akan otomatis dikumpulkan.',
+                title: 'Waktu Kuis Berakhir!',
+                text: 'Batas jadwal pengerjaan kuis telah tercapai. Jawaban kamu akan otomatis dikumpulkan.',
                 icon: 'warning',
-                timer: 3000,
+                timer: 2500,
                 showConfirmButton: false,
                 allowOutsideClick: false
             }).then(() => {
-                document.getElementById('quizForm').submit();
+                this.submitQuizForm();
             });
         },
 
-        confirmSubmit() {
-            const answered = this.countAnswered();
-            const unanswered = this.totalQuestions - answered;
-            const flagged = this.countFlagged();
-            const powerSum = this.calculatePowerScoreSummary();
-
-            let htmlMessage = `<div style="text-align: left; font-size: 13px; line-height: 1.6;">`;
-            if (unanswered > 0) {
-                htmlMessage += `<p style="margin-bottom: 8px;">Kamu baru menjawab <strong>${answered}</strong> dari <strong>${this.totalQuestions}</strong> soal.</p>
-                    <p style="color: #e11d48; font-weight: 600;">⚠️ Masih ada ${unanswered} butir soal yang belum dijawab!</p>`;
-            } else {
-                htmlMessage += `<p style="margin-bottom: 8px;">🎉 Luar biasa! Semua <strong>${this.totalQuestions}</strong> butir soal telah kamu jawab lengkap.</p>`;
+        finishAndSubmitQuiz() {
+            this.pauseTimer();
+            if (this.autoNextTimeout) {
+                clearTimeout(this.autoNextTimeout);
+                this.autoNextTimeout = null;
             }
+            this.isQuizFinished = true;
+            this.isAnswerLocked = true;
+            this.closePowerPanel();
+            this.fillUnansweredWithDash();
+            this.persistSessionPowerSummary();
+            this.submitQuizForm();
+        },
 
-            if (powerSum.usedCount > 0) {
-                htmlMessage += `<div style="margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;">
-                    <div style="font-weight: 800; font-size: 12px; margin-bottom: 4px;">⚡ Efek Power Aktif (${powerSum.usedCount} Item Digunakan)</div>
-                    <div style="font-size: 12px;">Efek bonus & penalti Power akan dihitung otomatis setelah jawaban dikumpulkan.</div>
-                </div>`;
-            }
-
-            if (flagged > 0) {
-                htmlMessage += `<p style="margin-top: 8px; color: #d97706; font-weight: 600;">🔖 Perhatian: Terdapat <strong>${flagged}</strong> butir soal yang masih kamu tandai sebagai ragu-ragu.</p>`;
-            }
-
-            htmlMessage += `<p style="margin-top: 8px;">Apakah kamu siap mengumpulkan kuis dan melihat hasilnya?</p></div>`;
-
-            Swal.fire({
-                title: 'Kumpulkan Kuis?',
-                html: htmlMessage,
-                icon: (unanswered > 0 || flagged > 0) ? 'warning' : 'question',
-                showCancelButton: true,
-                confirmButtonColor: '#10b981',
-                cancelButtonColor: '#64748b',
-                confirmButtonText: 'Ya, Kumpulkan Sekarang!',
-                cancelButtonText: 'Periksa Kembali'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    clearInterval(this.timerInterval);
-                    this.persistSessionPowerSummary();
-                    try {
-                        localStorage.removeItem('lp_quiz_{{ $quiz->id }}_flagged');
-                    } catch(e) {}
-                    document.getElementById('durasiInput').value = this.formatElapsedTime();
-                    document.getElementById('quizForm').submit();
+        fillUnansweredWithDash() {
+            allQuestionIds.forEach((id) => {
+                if (!this.answers[id]) {
+                    this.answers[id] = '-';
                 }
+            });
+        },
+
+        submitQuizForm() {
+            if (this.isSubmitting) return;
+            this.isSubmitting = true;
+
+            const durasiEl = document.getElementById('durasiInput');
+            if (durasiEl) {
+                durasiEl.value = this.formatElapsedTime();
+            }
+
+            // Pastikan DOM hidden input tersinkronisasi oleh Alpine sebelum submit
+            this.$nextTick(() => {
+                document.getElementById('quizForm').submit();
             });
         }
     };
