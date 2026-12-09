@@ -93,7 +93,7 @@ class WaliMuridController extends Controller
         $nilaiTerbaru = Nilai::with([
             'tugas.pengampuKelas.guruMapel.mapel',
             'quiz.pengampuKelas.guruMapel.mapel',
-            'ujian.pengampuKelas.guruMapel.mapel',
+            'seleksiUjian.ujian.pengampuKelas.guruMapel.mapel',
         ])
             ->where('siswa_id', $siswa->id)
             ->whereNotNull('nilai')
@@ -113,10 +113,10 @@ class WaliMuridController extends Controller
                     $jenis = 'kuis';
                     $judul = $n->quiz->judul;
                     $mapel = $n->quiz->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-';
-                } elseif ($n->ujian) {
+                } elseif ($n->seleksiUjian?->ujian) {
                     $jenis = 'ujian';
-                    $judul = $n->ujian->judul;
-                    $mapel = $n->ujian->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-';
+                    $judul = $n->seleksiUjian->ujian->judul;
+                    $mapel = $n->seleksiUjian->ujian->pengampuKelas?->guruMapel?->mapel?->nama_mapel ?? '-';
                 }
 
                 return [

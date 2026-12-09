@@ -4,8 +4,15 @@ namespace Tests\Feature;
 
 use App\Models\AcademicPeriod;
 use App\Models\AnggotaKelas;
+use App\Models\Guru;
+use App\Models\GuruMapel;
 use App\Models\Kelas;
+use App\Models\Mapel;
+use App\Models\Nilai;
+use App\Models\PengampuKelas;
+use App\Models\SeleksiUjian;
 use App\Models\Siswa;
+use App\Models\Ujian;
 use App\Models\User;
 use App\Models\WaliMurid;
 use Database\Seeders\WaliMuridSeeder;
@@ -323,5 +330,92 @@ class WaliMuridMonitoringTest extends TestCase
         $reloginRes->assertOk()
             ->assertJsonCount(1, 'data.user.wali_murid.anak')
             ->assertJsonPath('data.user.wali_murid.anak.0.nama_siswa', 'Adik Baru');
+    }
+
+    public function test_wali_murid_dashboard_loads_nilai_ujian_via_seleksi_ujian_relation(): void
+    {
+        $ctx = $this->createOperatorAndPeriod();
+
+        $wali = WaliMurid::create(['nama' => 'Ibu Sari', 'nomor_hp' => '081277776666']);
+        $waliUser = $wali->ensureUserAccount();
+
+        $siswa = Siswa::create([
+            'nama_siswa'    => 'Rafi Pratama',
+            'nis'           => '260501',
+            'angkatan'      => 2026,
+            'jenis_kelamin' => 'L',
+            'wali_murid_id' => $wali->id,
+            'status'        => 'aktif',
+        ]);
+
+        AnggotaKelas::create([
+            'siswa_id'           => $siswa->id,
+            'kelas_id'           => $ctx['kelas7A']->id,
+            'academic_period_id' => $ctx['period']->id,
+        ]);
+
+        $guru = Guru::create([
+            'nama'   => 'Pak Agus',
+            'nip'    => '198501012010011099',
+            'status' => 'aktif',
+        ]);
+        $mapel = Mapel::create([
+            'nama_mapel' => 'Matematika',
+            'kkm'        => 75,
+            'tipe_mapel' => 'teori',
+        ]);
+        $guruMapel = GuruMapel::create([
+            'guru_id'  => $guru->id,
+            'mapel_id' => $mapel->id,
+        ]);
+        $pengampu = PengampuKelas::create([
+            'guru_mapel_id'      => $guruMapel->id,
+            'kelas_id'           => $ctx['kelas7A']->id,
+            'academic_period_id' => $ctx['period']->id,
+        ]);
+
+        $ujian = Ujian::create([
+            'judul'             => 'UTS Matematika',
+            'status'            => 'completed',
+            'jenis_ujian'       => 'reguler',
+            'durasi_menit'      => 60,
+            'waktu_mulai'       => now()->subDays(2),
+            'deadline'          => now()->subDay(),
+            'pengampu_kelas_id' => $pengampu->id,
+        ]);
+
+        $seleksi = SeleksiUjian::create([
+            'ujian_id'      => $ujian->id,
+            'siswa_id'      => $siswa->id,
+            'nilai_awal'    => 88,
+            'nilai_akhir'   => 88,
+            'jumlah_remidi' => 0,
+            'waktu_mulai'   => now()->subDays(2),
+            'waktu_selesai' => now()->subDays(2)->addMinutes(40),
+            'status'        => 'selesai',
+        ]);
+
+        Nilai::create([
+            'siswa_id'         => $siswa->id,
+            'seleksi_ujian_id' => $seleksi->id,
+            'nilai'            => 88,
+            'status'           => 'selesai',
+        ]);
+
+        $loginRes = $this->postJson('/api/login', [
+            'login'       => $waliUser->username,
+            'password'    => User::defaultPasswordForRole('wali_murid'),
+            'device_name' => 'Android Parent',
+        ])->assertOk();
+
+        $token = $loginRes->json('data.token');
+
+        $this->withHeader('Authorization', 'Bearer ' . $token)
+            ->getJson('/api/wali-murid/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.nilai_terbaru.0.jenis', 'ujian')
+            ->assertJsonPath('data.nilai_terbaru.0.judul', 'UTS Matematika')
+            ->assertJsonPath('data.nilai_terbaru.0.mapel', 'Matematika')
+            ->assertJsonPath('data.nilai_terbaru.0.nilai', 88);
     }
 }

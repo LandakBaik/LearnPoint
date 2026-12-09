@@ -37,6 +37,8 @@ class DatabaseSeeder extends Seeder
             MateriSeeder::class,
             TugasSeeder::class,
             UjianSeeder::class,
+            QuizKelas8ASeeder::class,
+            UjianKelas8ASeeder::class,
         ]);
     }
 }
