@@ -3,6 +3,11 @@
 @section('title', 'Peta Petualangan - ' . ($quiz->judul ?? 'Kuis'))
 
 @section('content')
+@php
+    $siswa = auth()->user()?->siswa;
+    $activeBanner = $siswa?->active_banner ?? ['theme' => 'light', 'gif_url' => null, 'nama' => 'Tema Bawaan'];
+    $activeBannerUrl = !empty($activeBanner['gif_url']) ? asset($activeBanner['gif_url']) : null;
+@endphp
 {{-- Komponen Modal Gacha Power & Banner --}}
 @include('siswa.kuis.partials.gacha-modal')
 
@@ -11,6 +16,23 @@
     x-data="{
         selectedLevelId: {{ $defaultSelectedLevelId ?? 1 }},
         levels: {{ Js::from($levelsData) }},
+        hasActiveBanner: {{ $activeBannerUrl ? 'true' : 'false' }},
+        mapBg: (() => {
+            try {
+                const saved = localStorage.getItem('learnpoint_map_bg');
+                if (saved === 'banner' && !{{ $activeBannerUrl ? 'true' : 'false' }}) return 'galaksi';
+                return ['galaksi', 'terang', 'banner'].includes(saved) ? saved : 'galaksi';
+            } catch (e) {
+                return 'galaksi';
+            }
+        })(),
+        get isDarkMap() {
+            return this.mapBg === 'galaksi' || (this.mapBg === 'banner' && this.hasActiveBanner);
+        },
+        setMapBg(mode) {
+            this.mapBg = mode;
+            try { localStorage.setItem('learnpoint_map_bg', mode); } catch (e) {}
+        },
         get currentLevel() {
             if (!this.levels || this.levels.length === 0) return null;
             return this.levels.find(l => l.id === this.selectedLevelId) || this.levels[0];
@@ -208,8 +230,44 @@
                         </h2>
                     </div>
 
-                    {{-- Indikator Progres & Status Pills --}}
+                    {{-- Indikator Progres, Pemilih Background Peta & Status Pills --}}
                     <div class="flex items-center gap-2 flex-wrap">
+                        {{-- Switcher Background Peta --}}
+                        <div class="inline-flex items-center p-1 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-bold">
+                            <button
+                                type="button"
+                                @click="setMapBg('galaksi')"
+                                :class="mapBg === 'galaksi' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2.5 py-1 rounded-full transition flex items-center gap-1 cursor-pointer"
+                                title="Background Peta Galaksi"
+                            >
+                                <i class="fa-solid fa-moon text-[10px]"></i>
+                                <span>Galaksi</span>
+                            </button>
+                            @if($activeBannerUrl)
+                                <button
+                                    type="button"
+                                    @click="setMapBg('banner')"
+                                    :class="mapBg === 'banner' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2.5 py-1 rounded-full transition flex items-center gap-1 cursor-pointer"
+                                    title="Gunakan Banner Aktif: {{ $activeBanner['nama'] ?? 'Banner' }}"
+                                >
+                                    <i class="fa-solid fa-image text-[10px]"></i>
+                                    <span>Banner</span>
+                                </button>
+                            @endif
+                            <button
+                                type="button"
+                                @click="setMapBg('terang')"
+                                :class="mapBg === 'terang' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2.5 py-1 rounded-full transition flex items-center gap-1 cursor-pointer"
+                                title="Background Peta Terang"
+                            >
+                                <i class="fa-solid fa-sun text-[10px] text-amber-500"></i>
+                                <span>Terang</span>
+                            </button>
+                        </div>
+
                         <div class="inline-flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-600 shrink-0">
                             <span class="flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
@@ -254,11 +312,67 @@
                 @endif
 
                 {{-- Canvas Peta Interaktif Berurutan (Single Continuous S-Curve Roadmap) --}}
-                <div class="relative w-full my-2 select-none" style="height: {{ $svgHeight }}px;">
+                <div 
+                    class="relative w-full my-3 select-none rounded-2xl overflow-hidden border transition-all duration-300"
+                    :class="isDarkMap ? 'border-slate-800/90 bg-[#090E1E] shadow-inner' : 'border-blue-100/90 bg-gradient-to-b from-[#EEF6FF] via-[#F8FAFC] to-[#E8F1FF]'"
+                    style="height: {{ $svgHeight }}px;"
+                >
+                    {{-- Background Layer 1: Tema Peta Galaksi (Default) --}}
+                    <div x-show="mapBg === 'galaksi'" class="absolute inset-0 pointer-events-none select-none overflow-hidden">
+                        {{-- Gradien Luar Angkasa & Nebula --}}
+                        <div class="absolute inset-0 bg-gradient-to-b from-[#090E1E] via-[#131C3A] to-[#0B1124]"></div>
+                        <div class="absolute -top-20 -left-16 w-72 h-72 rounded-full bg-blue-600/20 blur-3xl"></div>
+                        <div class="absolute top-1/3 -right-20 w-80 h-80 rounded-full bg-indigo-500/20 blur-3xl"></div>
+                        <div class="absolute -bottom-20 left-1/4 w-72 h-72 rounded-full bg-emerald-500/15 blur-3xl"></div>
+
+                        {{-- Pola Bintang & Orbit Konstelasi SVG --}}
+                        <svg class="absolute inset-0 w-full h-full opacity-75" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <pattern id="galaxy-stars" width="160" height="160" patternUnits="userSpaceOnUse">
+                                    <circle cx="18" cy="24" r="1.2" fill="#FFFFFF" opacity="0.7" />
+                                    <circle cx="62" cy="14" r="0.8" fill="#93C5FD" opacity="0.6" />
+                                    <circle cx="115" cy="36" r="1.5" fill="#E0E7FF" opacity="0.85" />
+                                    <circle cx="144" cy="18" r="0.9" fill="#FFFFFF" opacity="0.5" />
+                                    <circle cx="38" cy="78" r="0.9" fill="#BAE6FD" opacity="0.65" />
+                                    <circle cx="92" cy="88" r="1.3" fill="#FFFFFF" opacity="0.75" />
+                                    <circle cx="136" cy="96" r="0.8" fill="#C4B5FD" opacity="0.6" />
+                                    <circle cx="24" cy="132" r="1.4" fill="#FDE68A" opacity="0.7" />
+                                    <circle cx="76" cy="144" r="0.8" fill="#FFFFFF" opacity="0.5" />
+                                    <circle cx="128" cy="138" r="1.1" fill="#93C5FD" opacity="0.7" />
+                                </pattern>
+                            </defs>
+                            <rect width="100%" height="100%" fill="url(#galaxy-stars)" />
+                            <circle cx="88%" cy="16%" r="54" fill="none" stroke="rgba(147, 197, 253, 0.12)" stroke-width="1" stroke-dasharray="4 6" />
+                            <circle cx="12%" cy="54%" r="72" fill="none" stroke="rgba(167, 139, 250, 0.10)" stroke-width="1" stroke-dasharray="5 7" />
+                            <circle cx="84%" cy="84%" r="62" fill="none" stroke="rgba(52, 211, 153, 0.10)" stroke-width="1" stroke-dasharray="4 6" />
+                        </svg>
+                    </div>
+
+                    {{-- Background Layer 2: Banner GIF Aktif Siswa --}}
+                    @if($activeBannerUrl)
+                        <div x-show="mapBg === 'banner'" x-cloak class="absolute inset-0 pointer-events-none select-none overflow-hidden">
+                            <img src="{{ $activeBannerUrl }}" alt="{{ $activeBanner['nama'] ?? 'Banner Peta' }}" class="w-full h-full object-cover">
+                            <div class="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px]"></div>
+                        </div>
+                    @endif
+
+                    {{-- Background Layer 3: Tema Terang (Peta Kartografi Halus) --}}
+                    <div x-show="mapBg === 'terang'" x-cloak class="absolute inset-0 pointer-events-none select-none overflow-hidden">
+                        <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-blue-200/30 blur-3xl"></div>
+                        <div class="absolute bottom-0 -left-16 w-64 h-64 rounded-full bg-indigo-200/25 blur-3xl"></div>
+                        <svg class="absolute inset-0 w-full h-full opacity-60" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <pattern id="light-map-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+                                    <circle cx="12" cy="12" r="1.1" fill="#94A3B8" opacity="0.35" />
+                                </pattern>
+                            </defs>
+                            <rect width="100%" height="100%" fill="url(#light-map-dots)" />
+                        </svg>
+                    </div>
 
                     {{-- Jalur Garis Bezier SVG Dinamis --}}
                     <svg 
-                        class="w-full h-full absolute inset-0 pointer-events-none" 
+                        class="w-full h-full absolute inset-0 pointer-events-none z-10" 
                         viewBox="0 0 600 {{ $svgHeight }}" 
                         preserveAspectRatio="none"
                     >
@@ -275,7 +389,7 @@
                             @endphp
                             <path 
                                 d="M {{ $x1 }} {{ $y1 }} C {{ $x1 }} {{ $midY }}, {{ $x2 }} {{ $midY }}, {{ $x2 }} {{ $y2 }}" 
-                                stroke="{{ $isDoneLine ? '#15803D' : '#CBD5E1' }}" 
+                                :stroke="isDarkMap ? '{{ $isDoneLine ? '#34D399' : 'rgba(148, 163, 184, 0.45)' }}' : '{{ $isDoneLine ? '#15803D' : '#CBD5E1' }}'" 
                                 stroke-width="{{ $isDoneLine ? '3.5' : '3' }}" 
                                 @if(!$isDoneLine) stroke-dasharray="7,7" @endif
                                 fill="none" 
@@ -348,7 +462,10 @@
                                     <span class="absolute -top-1 -right-1 w-5 h-5 rounded-full {{ $lvl['is_final'] ? 'bg-amber-600' : 'bg-[#065F46]' }} text-white text-[10px] font-black flex items-center justify-center shadow-xs">
                                         {{ $lvl['level_num'] }}
                                     </span>
-                                    <span class="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-slate-500 whitespace-nowrap">
+                                    <span 
+                                        class="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[10px] font-bold whitespace-nowrap px-2 py-0.5 rounded-full transition"
+                                        :class="isDarkMap ? 'bg-slate-900/80 text-emerald-300 border border-white/10 backdrop-blur-xs' : 'text-slate-500'"
+                                    >
                                         {{ $lvl['arc'] }} {{ $lvl['level_num'] }}
                                     </span>
                                 </div>
@@ -374,7 +491,10 @@
                                     @else
                                         <i class="fa-solid fa-lock text-sm text-slate-400"></i>
                                     @endif
-                                    <span class="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[11px] font-bold text-slate-400 whitespace-nowrap">
+                                    <span 
+                                        class="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[11px] font-bold whitespace-nowrap px-2 py-0.5 rounded-full transition"
+                                        :class="isDarkMap ? 'bg-slate-900/80 text-slate-300 border border-white/10 backdrop-blur-xs' : 'text-slate-400'"
+                                    >
                                         {{ $lvl['arc'] }} {{ $lvl['level_num'] }}
                                     </span>
                                 </div>
